@@ -14,9 +14,6 @@ The Bambenek connector ingests indicators of compromise (IOCs) from Bambenek Con
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -46,33 +43,7 @@ Bambenek Consulting provides threat intelligence feeds focused on tracking botne
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter         | config.yml      | Docker environment variable   | Default                              | Mandatory | Description                                                                              |
-|-------------------|-----------------|-------------------------------|--------------------------------------|-----------|------------------------------------------------------------------------------------------|
-| Connector ID      | id              | `CONNECTOR_ID`                |                                      | Yes       | A unique `UUIDv4` identifier for this connector instance.                                |
-| Connector Type    | type            | `CONNECTOR_TYPE`              | EXTERNAL_IMPORT                      | No        | Should always be set to `EXTERNAL_IMPORT` for this connector.                            |
-| Connector Name    | name            | `CONNECTOR_NAME`              |                                      | Yes       | Name of the connector.                                                                   |
-| Connector Scope   | scope           | `CONNECTOR_SCOPE`             | ipv4-addr,ipv6-addr,domain,indicator | Yes       | The scope or type of data the connector is importing.                                    |
-| Duration Period   | duration_period | `CONNECTOR_DURATION_PERIOD`   |                                      | Yes       | ISO 8601 interval for scheduling (feeds updated hourly max).                             |
-| Log Level         | log_level       | `CONNECTOR_LOG_LEVEL`         | info                                 | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.               |
-
-### Connector extra parameters environment variables
-
-| Parameter     | config.yml    | Docker environment variable | Default                                                                   | Mandatory | Description                                                                                 |
-|---------------|---------------|-----------------------------|---------------------------------------------------------------------------|-----------|---------------------------------------------------------------------------------------------|
-| Username      | client_id     | `BAMBENEK_USERNAME`         |                                                                           | Yes       | Bambenek username.                                                                          |
-| Password      | client_secret | `BAMBENEK_PASSWORD`         |                                                                           | Yes       | Bambenek password.                                                                          |
-| Collections   | collections   | `BAMBENEK_COLLECTIONS`      | c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf | No        | Comma-separated list of collections to fetch.                                               |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 

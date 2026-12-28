@@ -86,9 +86,9 @@
       "type": "integer"
     },
     "IMPORT_EXTERNAL_REFERENCE_BROWSER_WORKER_COUNT": {
-      "default": 4,
-      "description": "Number of browser worker threads to use.",
-      "exclusiveMinimum": 0,
+      "default": null,
+      "deprecated": true,
+      "description": "Deprecated, no effect: the connector handles one external reference at a time.",
       "type": "integer"
     },
     "IMPORT_EXTERNAL_REFERENCE_MAX_DOWNLOAD_SIZE": {

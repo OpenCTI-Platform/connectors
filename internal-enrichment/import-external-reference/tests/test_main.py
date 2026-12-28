@@ -1,6 +1,7 @@
 import asyncio
 import importlib.util
 import os
+import threading
 from typing import Any
 
 import pytest
@@ -111,7 +112,8 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.timestamp_files is False
     assert connector.cache_size == 32
     assert connector.cache_ttl == 3600
-    assert connector.worker_count == 4
+    # `browser_worker_count` (4 in the stub config) is deprecated and ignored.
+    assert connector.worker_count == 1
     assert connector.max_download_size == 52428800
 
 
@@ -273,3 +275,234 @@ def test_process_external_reference_attaches_markdown_from_pdf(connector, monkey
     assert kwargs["file_name"] == "report.pdf.md"
     assert kwargs["mime_type"] == "text/markdown"
     assert "Hello from PDF" in kwargs["data"]
+
+
+def _run(connector, url="https://example.com/report"):
+    return asyncio.run(
+        connector._process_external_reference(
+            {"id": "external-reference--3", "url": url}
+        )
+    )
+
+
+def test_process_external_reference_raises_on_invalid_url(connector):
+    """The invalid URL error MUST be raised, not returned as a "Failed" string."""
+    with pytest.raises(ValueError, match="Invalid or missing URL"):
+        _run(connector, url="ftp://example.com/report")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncio.TimeoutError("Timeout loading https://example.com/report"),
+        RuntimeError("Page.goto: net::ERR_NAME_NOT_RESOLVED"),
+    ],
+)
+def test_process_external_reference_raises_browser_errors(
+    connector, monkeypatch, error
+):
+    """
+    Test that a timeout or a navigation error from the browser worker is re-raised
+    with its original message (they used to be returned as "Timeout" / "Browser
+    navigation error" strings).
+    """
+
+    async def failing_fetch(url, timeout=180):
+        raise error
+
+    monkeypatch.setattr(connector, "_fetch_with_browser", failing_fetch)
+
+    with pytest.raises(type(error)) as exc_info:
+        _run(connector)
+
+    assert exc_info.value is error
+    connector.helper.api.external_reference.add_file.assert_not_called()
+
+
+def test_process_external_reference_adds_url_to_empty_timeout(connector, monkeypatch):
+    """
+    Test that a timeout with no message (the `asyncio.wait_for` deadline) is raised
+    with the URL, so that the reason reported on the work is not blank.
+    """
+    error = asyncio.TimeoutError()
+
+    async def failing_fetch(url, timeout=180):
+        raise error
+
+    monkeypatch.setattr(connector, "_fetch_with_browser", failing_fetch)
+
+    with pytest.raises(asyncio.TimeoutError) as exc_info:
+        _run(connector)
+
+    assert str(exc_info.value) == "Timeout fetching https://example.com/report"
+    assert exc_info.value.__cause__ is error
+
+
+def test_process_external_reference_raises_on_invalid_pdf(connector, monkeypatch):
+    """A download that is not a PDF MUST raise instead of returning "Failed: ..."."""
+
+    async def fake_download_url(url):
+        return b"<html>not a pdf</html>"
+
+    monkeypatch.setattr(connector, "_download_url", fake_download_url)
+
+    with pytest.raises(RuntimeError, match="Downloaded file is not a valid PDF"):
+        _run(connector, url="https://example.com/report.pdf")
+
+
+def test_process_external_reference_only_logs_attach_failures(connector, monkeypatch):
+    """
+    Test that an OpenCTI API error while attaching the PDF is only logged: the
+    Markdown import is still tried and the import is not reported as failed.
+    """
+
+    async def fake_fetch_with_browser(url, timeout=180):
+        return "<html><body><h1>Report</h1></body></html>", b"%PDF-1.4 fake"
+
+    def add_file(**kwargs):
+        if kwargs["mime_type"] == "application/pdf":
+            raise RuntimeError("attach pdf failed")
+
+    monkeypatch.setattr(connector, "_fetch_with_browser", fake_fetch_with_browser)
+    connector.helper.api.external_reference.add_file.side_effect = add_file
+
+    assert _run(connector) == "Import complete."
+
+    mime_types = [
+        call.kwargs["mime_type"]
+        for call in connector.helper.api.external_reference.add_file.call_args_list
+    ]
+    assert mime_types == ["application/pdf", "text/markdown"]
+
+
+def test_browser_worker_sends_navigation_error_to_the_caller(connector):
+    """
+    Test that an error raised while the worker loads the page is set on the future,
+    so that `_fetch_with_browser` raises it to the caller.
+    """
+
+    class FailingBrowser:
+        async def new_context(self, **kwargs):
+            raise RuntimeError("browser crashed")
+
+    async def scenario():
+        connector.browser = FailingBrowser()
+        connector.task_queue = asyncio.Queue()
+        worker = asyncio.create_task(connector._browser_worker())
+        try:
+            await connector._fetch_with_browser("https://example.com/report")
+        finally:
+            connector.stop_event.set()
+            worker.cancel()
+
+    with pytest.raises(RuntimeError, match="browser crashed"):
+        asyncio.run(scenario())
+
+
+def test_on_message_raises_the_import_error_to_pycti(connector, monkeypatch):
+    """
+    Test that `_on_message` waits for the import and raises its error, so that pycti
+    can report it on the work in OpenCTI (the callback used to return "OK" at once).
+    """
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+
+    async def failing_process(external_reference):
+        raise RuntimeError("import failed")
+
+    monkeypatch.setattr(connector, "_process_external_reference", failing_process)
+
+    try:
+        with pytest.raises(RuntimeError, match="import failed"):
+            connector._on_message(
+                {"enrichment_entity": {"id": "external-reference--4", "url": "u"}}
+            )
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()
+
+
+def test_on_message_returns_the_import_result(connector, monkeypatch):
+    """A successful import MUST return its result, which pycti stores on the work."""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+
+    async def process(external_reference):
+        return "Import complete."
+
+    monkeypatch.setattr(connector, "_process_external_reference", process)
+
+    try:
+        result = connector._on_message(
+            {"enrichment_entity": {"id": "external-reference--5", "url": "u"}}
+        )
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()
+
+    assert result == "Import complete."
+
+
+def test_on_message_stops_waiting_for_a_hung_import(connector, monkeypatch):
+    """
+    Test that `_on_message` does not wait for ever: after `IMPORT_TIMEOUT` it cancels
+    the import and raises a timeout that names the URL, so the work shows a reason.
+    """
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+    cancelled = threading.Event()
+
+    async def hung_process(external_reference):
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(main_module, "IMPORT_TIMEOUT", 0.2)
+    monkeypatch.setattr(connector, "_process_external_reference", hung_process)
+
+    try:
+        with pytest.raises(TimeoutError, match="https://example.com/hung") as exc_info:
+            connector._on_message(
+                {
+                    "enrichment_entity": {
+                        "id": "external-reference--6",
+                        "url": "https://example.com/hung",
+                    }
+                }
+            )
+        assert cancelled.wait(timeout=5)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()
+
+    assert "Import timed out after 0.2s" in str(exc_info.value)
+
+
+def test_on_message_keeps_the_timeout_message_of_the_import(connector, monkeypatch):
+    """A timeout raised by the import itself MUST NOT be replaced by the wait timeout."""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+
+    async def failing_process(external_reference):
+        raise asyncio.TimeoutError("Timeout loading https://example.com/slow")
+
+    monkeypatch.setattr(connector, "_process_external_reference", failing_process)
+
+    try:
+        with pytest.raises(TimeoutError, match="Timeout loading https://example.com"):
+            connector._on_message(
+                {"enrichment_entity": {"id": "external-reference--7", "url": "u"}}
+            )
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()

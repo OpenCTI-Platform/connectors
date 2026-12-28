@@ -44,6 +44,8 @@ python main.py
 
 ## Configuration
 
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+
 All settings can be provided via environment variables or a `config.yml` file. See [`config.yml.sample`](config.yml.sample) for a fully commented example.
 
 ---

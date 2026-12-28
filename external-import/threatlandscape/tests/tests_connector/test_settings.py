@@ -1,5 +1,6 @@
 import pytest
 from connector.settings import ConnectorSettings
+from connectors_sdk import BaseExternalImportConnectorSettings
 from connectors_sdk.settings.exceptions import ConfigValidationError
 from pydantic import ValidationError
 
@@ -31,7 +32,7 @@ def test_valid_minimal_config(monkeypatch):
     assert str(settings.threatlandscape.api_base_url).startswith(
         "https://api.threatlandscape.io"
     )
-    assert settings.threatlandscape.api_key == "test-api-key"
+    assert settings.threatlandscape.api_key.get_secret_value() == "test-api-key"
     assert settings.threatlandscape.import_since.days == 30
     assert settings.threatlandscape.feed == "intelligence"
     assert settings.threatlandscape.page_size == 100
@@ -44,6 +45,40 @@ def test_default_connector_name(monkeypatch):
 
     settings = ConnectorSettings()
     assert settings.connector.name == "Threat Landscape"
+
+
+def test_connector_type_is_external_import(monkeypatch):
+    """Connector type is set by the SDK, no CONNECTOR_TYPE env var needed."""
+    for key, val in _minimal_env().items():
+        monkeypatch.setenv(key, val)
+    monkeypatch.delenv("CONNECTOR_TYPE", raising=False)
+
+    settings = ConnectorSettings()
+    assert isinstance(settings, BaseExternalImportConnectorSettings)
+    assert settings.connector.type == "EXTERNAL_IMPORT"
+    assert settings.to_helper_config()["connector"]["type"] == "EXTERNAL_IMPORT"
+
+
+def test_default_scope(monkeypatch):
+    """Connector scope has a default so it can be deployed from the catalog."""
+    env = _minimal_env()
+    env.pop("CONNECTOR_SCOPE")
+    for key, val in env.items():
+        monkeypatch.setenv(key, val)
+    monkeypatch.delenv("CONNECTOR_SCOPE", raising=False)
+
+    settings = ConnectorSettings()
+    assert "indicator" in settings.connector.scope
+    assert "report" in settings.connector.scope
+
+
+def test_api_key_is_secret(monkeypatch):
+    """The API key is never displayed in clear text."""
+    for key, val in _minimal_env().items():
+        monkeypatch.setenv(key, val)
+
+    settings = ConnectorSettings()
+    assert "test-api-key" not in repr(settings.threatlandscape)
 
 
 def test_custom_import_since(monkeypatch):

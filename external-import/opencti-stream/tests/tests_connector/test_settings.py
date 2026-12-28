@@ -1,7 +1,11 @@
 from typing import Any
 
 import pytest
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseExternalImportConnectorSettings,
+    ConfigValidationError,
+)
 from opencti_stream import ConnectorSettings
 from pydantic import ValidationError
 
@@ -209,3 +213,53 @@ def test_default_applicant_id_accepts_configured_value():
     settings = _build_settings(settings_dict)
 
     assert settings.stream.default_applicant_id == "default-user-uuid"
+
+
+def test_include_files_defaults_to_false():
+    """`stream.include_files` MUST be disabled when omitted (bundles stay small)."""
+    settings = _build_settings(_BASE_SETTINGS_DICT)
+
+    assert settings.stream.include_files is False
+
+
+def test_include_files_accepts_configured_value():
+    settings = _build_settings(
+        {**_BASE_SETTINGS_DICT, "stream": {"include_files": "true"}}
+    )
+
+    assert settings.stream.include_files is True
+
+
+def test_settings_should_default_scope_when_omitted():
+    """`connector.scope` MUST default to `["opencti-stream"]` when omitted."""
+    settings = _build_settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "connector": {"id": "connector-id", "live_stream_id": "live"},
+        }
+    )
+
+    assert settings.connector.scope == ["opencti-stream"]
+
+
+def test_settings_are_external_import_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {
+                        "id": "connector-id",
+                        "scope": "opencti-stream",
+                        "live_stream_id": "live",
+                    },
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings, BaseExternalImportConnectorSettings)
+    assert settings.connector.type == "EXTERNAL_IMPORT"

@@ -36,24 +36,10 @@ file binaries, and endpoint inventory.
 
 ## Configuration
 
-| Env var | Required | Default | Description |
-|---|---|---|---|
-| `OPENCTI_URL` | yes | — | OpenCTI base URL |
-| `OPENCTI_TOKEN` | yes | — | OpenCTI API token |
-| `CONNECTOR_ID` | yes | — | UUIDv4 for this connector |
-| `CONNECTOR_NAME` | no | `Metras-Feed` | Connector name |
-| `CONNECTOR_SCOPE` | no | `Metras` | Import scope |
-| `CONNECTOR_LOG_LEVEL` | no | `error` | Log level |
-| `CONNECTOR_DURATION_PERIOD` | no | `PT1H` | ISO-8601 poll interval |
-| `METRAS_API_BASE_URL` | no | `https://api.metras.sa/api` | Metras API base URL |
-| `METRAS_API_KEY` | yes | — | Metras API key |
-| `METRAS_VERIFY_SSL` | no | `true` | Verify TLS certificates |
-| `METRAS_IMPORT_ALERTS` | no | `true` | Import EDR alerts |
-| `METRAS_IMPORT_BINARIES` | no | `true` | Import binaries |
-| `METRAS_IMPORT_ENDPOINTS` | no | `true` | Import endpoints |
-| `METRAS_BINARY_MALICIOUS_ONLY` | no | `true` | Only import banned/unsigned binaries |
-| `METRAS_PAGE_SIZE` | no | `50` | Records per page |
-| `METRAS_TLP_LEVEL` | no | `amber` | TLP marking (`clear`/`white`/`green`/`amber`/`red`) |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
 ## Installation
 ```bash

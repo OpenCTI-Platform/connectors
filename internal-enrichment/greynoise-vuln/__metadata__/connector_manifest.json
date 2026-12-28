@@ -22,6 +22,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/greynoise-vuln",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-greynoise-vuln",
   "container_type": "INTERNAL_ENRICHMENT"

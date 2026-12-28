@@ -23,7 +23,8 @@
     },
     "CONNECTOR_SCOPE": {
       "default": [
-        "IPv4-Addr"
+        "IPv4-Addr",
+        "IPv6-Addr"
       ],
       "description": "The scope defines the set of entity types that the enrichment connector is allowed to process.",
       "items": {

@@ -1,2 +1,1 @@
-beautifulsoup4==4.15.0
-pycti==7.261008.0
+pycti==7.261224.0

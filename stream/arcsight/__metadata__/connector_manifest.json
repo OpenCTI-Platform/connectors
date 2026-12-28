@@ -20,6 +20,7 @@
   "subscription_link": "https://www.opentext.com/products/arcsight-enterprise-security-manager",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/arcsight",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-arcsight",
   "container_type": "STREAM"

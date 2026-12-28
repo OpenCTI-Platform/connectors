@@ -7,12 +7,33 @@ and sightings, with advanced galaxy mapping.
 """
 
 import re
-import traceback
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pymisp import MISPEvent, MISPObject, MISPSighting
+
+from .event_tags import build_marking_lookup
+
+EVENT_REPORT_NAME_MAX_LENGTH = 255
+
+
+def description_report_uuid(event_uuid: str) -> str:
+    """
+    Return the stable UUID of the event report holding the container description.
+
+    The UUID only depends on the MISP event UUID, so the same report is found
+    again (and updated in place) each time the container is converted.
+
+    :param event_uuid: UUID of the MISP event
+    :return: UUID string of the description event report
+    """
+    return str(
+        uuid5(
+            NAMESPACE_URL,
+            f"opencti:misp-intel:container-description:{event_uuid}",
+        )
+    )
 
 
 class STIXtoMISPConverter:
@@ -143,6 +164,8 @@ class STIXtoMISPConverter:
         self.config = config
         # Track added attribute values to prevent duplicates
         self.added_attributes = {}
+        # Marking definition id -> MISP tag, rebuilt for each bundle
+        self.marking_lookup: Dict[str, str] = {}
 
     def _should_add_attribute(self, attr_type: str, value: str) -> bool:
         """
@@ -171,104 +194,98 @@ class STIXtoMISPConverter:
 
         :param stix_bundle: STIX 2.1 bundle dictionary
         :param custom_uuid: Optional custom UUID for the MISP event
-        :return: MISP event dictionary or None
+        :return: MISP event dictionary, or None when the bundle has no objects
+            or no container. Conversion errors are raised to the caller.
         """
-        try:
-            # Reset attribute tracking for new conversion
-            self.added_attributes = {}
+        # Reset attribute tracking for new conversion
+        self.added_attributes = {}
 
-            # Validate bundle
-            if not stix_bundle or "objects" not in stix_bundle:
-                self.helper.connector_logger.error(
-                    "Invalid STIX bundle: missing objects"
-                )
-                return None
-
-            # Find the main container (report, grouping, case-incident, etc.)
-            container = self._find_container(stix_bundle)
-            if not container:
-                self.helper.connector_logger.warning("No container found in bundle")
-                return None
-
-            # Create MISP event (pass bundle for score calculation)
-            misp_event = self._create_base_event(container, custom_uuid, stix_bundle)
-
-            # Process all objects in the bundle
-            processed_ids = set()
-            for stix_obj in stix_bundle.get("objects", []):
-                if stix_obj.get("id") in processed_ids:
-                    continue
-                processed_ids.add(stix_obj.get("id"))
-
-                obj_type = stix_obj.get("type", "").lower()
-
-                # Skip the container itself and marking definitions
-                if obj_type in [
-                    "report",
-                    "grouping",
-                    "case-incident",
-                    "case-rfi",
-                    "case-rft",
-                    "x-opencti-case-incident",
-                    "x-opencti-case-rfi",
-                    "x-opencti-case-rft",
-                    "marking-definition",
-                    "relationship",
-                ]:
-                    continue
-
-                # Process based on object type
-                if obj_type == "indicator":
-                    self._process_indicator(misp_event, stix_obj)
-                elif obj_type in self.OBSERVABLE_TO_MISP_OBJECT:
-                    self._process_observable(misp_event, stix_obj)
-                elif obj_type == "hostname":
-                    # Process hostname observables specially
-                    self._process_observable(misp_event, stix_obj)
-                elif obj_type == "observed-data":
-                    self._process_observed_data(misp_event, stix_obj, stix_bundle)
-                elif obj_type == "sighting":
-                    self._process_sighting(misp_event, stix_obj, stix_bundle)
-                elif obj_type == "identity":
-                    # Skip identities that are just references (creator orgs)
-                    # They're already handled in event metadata
-                    continue
-                elif obj_type in self.ENTITY_TO_GALAXY_MAPPING:
-                    self._process_entity(misp_event, stix_obj)
-                elif obj_type.startswith("x-opencti-") or obj_type.startswith(
-                    "x-mitre-"
-                ):
-                    self._process_custom_entity(misp_event, stix_obj)
-                elif obj_type in [
-                    "channel",
-                    "event",
-                    "narrative",
-                    "capability",
-                    "grouping",
-                    "note",
-                    "opinion",
-                    "data-source",
-                    "data-component",
-                    "task",
-                ]:
-                    # Standard OpenCTI entities without galaxy mappings
-                    self._process_opencti_standard_entity(misp_event, stix_obj)
-                else:
-                    # Process as generic entity with tags
-                    self._process_generic_entity(misp_event, stix_obj)
-
-            # Add OpenCTI tags
-            self._add_opencti_tags(misp_event, container)
-
-            # Convert to dictionary
-            return misp_event.to_dict()
-
-        except Exception as e:
-            self.helper.connector_logger.error(
-                f"Error converting STIX bundle to MISP: {str(e)}",
-                {"trace": traceback.format_exc()},
-            )
+        # Validate bundle
+        if not stix_bundle or "objects" not in stix_bundle:
+            self.helper.connector_logger.error("Invalid STIX bundle: missing objects")
             return None
+
+        # Find the main container (report, grouping, case-incident, etc.)
+        container = self._find_container(stix_bundle)
+        if not container:
+            self.helper.connector_logger.warning("No container found in bundle")
+            return None
+
+        # Map marking definitions to MISP tags (allow-listed types only)
+        self.marking_lookup = build_marking_lookup(
+            stix_bundle, self.config.misp.get_marking_types_allowlist()
+        )
+
+        # Create MISP event (pass bundle for score calculation)
+        misp_event = self._create_base_event(container, custom_uuid, stix_bundle)
+
+        # Process all objects in the bundle
+        processed_ids = set()
+        for stix_obj in stix_bundle.get("objects", []):
+            if stix_obj.get("id") in processed_ids:
+                continue
+            processed_ids.add(stix_obj.get("id"))
+
+            obj_type = stix_obj.get("type", "").lower()
+
+            # Skip the container itself and marking definitions
+            if obj_type in [
+                "report",
+                "grouping",
+                "case-incident",
+                "case-rfi",
+                "case-rft",
+                "x-opencti-case-incident",
+                "x-opencti-case-rfi",
+                "x-opencti-case-rft",
+                "marking-definition",
+                "relationship",
+            ]:
+                continue
+
+            # Process based on object type
+            if obj_type == "indicator":
+                self._process_indicator(misp_event, stix_obj)
+            elif obj_type in self.OBSERVABLE_TO_MISP_OBJECT:
+                self._process_observable(misp_event, stix_obj)
+            elif obj_type == "hostname":
+                # Process hostname observables specially
+                self._process_observable(misp_event, stix_obj)
+            elif obj_type == "observed-data":
+                self._process_observed_data(misp_event, stix_obj, stix_bundle)
+            elif obj_type == "sighting":
+                self._process_sighting(misp_event, stix_obj, stix_bundle)
+            elif obj_type == "identity":
+                # Skip identities that are just references (creator orgs)
+                # They're already handled in event metadata
+                continue
+            elif obj_type in self.ENTITY_TO_GALAXY_MAPPING:
+                self._process_entity(misp_event, stix_obj)
+            elif obj_type.startswith("x-opencti-") or obj_type.startswith("x-mitre-"):
+                self._process_custom_entity(misp_event, stix_obj)
+            elif obj_type in [
+                "channel",
+                "event",
+                "narrative",
+                "capability",
+                "grouping",
+                "note",
+                "opinion",
+                "data-source",
+                "data-component",
+                "task",
+            ]:
+                # Standard OpenCTI entities without galaxy mappings
+                self._process_opencti_standard_entity(misp_event, stix_obj)
+            else:
+                # Process as generic entity with tags
+                self._process_generic_entity(misp_event, stix_obj)
+
+        # Add OpenCTI tags
+        self._add_opencti_tags(misp_event, container)
+
+        # Convert to dictionary
+        return misp_event.to_dict()
 
     def _find_container(self, stix_bundle: Dict) -> Optional[Dict]:
         """Find the main container object in the bundle"""
@@ -431,18 +448,32 @@ class STIXtoMISPConverter:
         # Set analysis status
         event.analysis = 2  # Completed
 
-        # Add description if available
-        if "description" in container:
-            event.add_attribute(
-                type="comment",
-                value=container["description"],
-                category="Other",
-                comment="Event description",
+        # Export the description as a markdown event report
+        description = (container.get("description") or "").strip()
+        if description:
+            # pymisp strips surrounding whitespace on serialization and MISP
+            # limits the report name to 255 characters: normalize both here so
+            # the stored values match what is compared on later updates
+            event.add_event_report(
+                name=str(event.info).strip()[:EVENT_REPORT_NAME_MAX_LENGTH].strip(),
+                content=description,
+                uuid=description_report_uuid(event.uuid),
+                distribution=self.config.misp.distribution_level,
             )
 
         # Process labels as tags
         for label in container.get("labels", []):
             event.add_tag(label)
+
+        # Process container markings (allow-listed types) as tags
+        for marking_ref in container.get("object_marking_refs") or []:
+            tag = self.marking_lookup.get(marking_ref)
+            if tag:
+                event.add_tag(tag)
+
+        # Process report types as tags
+        for report_type in container.get("report_types") or []:
+            event.add_tag(f"report-type:{report_type}")
 
         return event
 
@@ -1125,7 +1156,7 @@ class STIXtoMISPConverter:
         try:
             dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
             return int(dt.timestamp())
-        except:
+        except (AttributeError, TypeError, ValueError, OverflowError, OSError):
             return int(datetime.now().timestamp())
 
     def _get_category_for_type(self, misp_type: str) -> str:

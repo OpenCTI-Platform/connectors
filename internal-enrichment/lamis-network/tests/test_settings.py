@@ -4,7 +4,11 @@
 from typing import Any
 
 import pytest
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorSettings,
+    ConfigValidationError,
+)
 from connectors_sdk.models.enums import TLPLevel
 from lamis_network.settings import ConnectorSettings
 
@@ -203,3 +207,23 @@ def test_settings_should_still_normalize_default_tlp():
     settings = FakeConnectorSettings()
 
     assert settings.lamis_network.default_tlp == "TLP:GREEN"
+
+
+def test_settings_are_internal_enrichment_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "lamis_network": {"api_key": "test-api-key"},
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"

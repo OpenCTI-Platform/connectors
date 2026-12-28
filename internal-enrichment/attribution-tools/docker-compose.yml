@@ -5,14 +5,21 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=attribution-tools
-      - CONNECTOR_SCOPE=Incident
-      - CONNECTOR_AUTO=false
-      - ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC=0 0 * * *
-      - ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS=1
-      - ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE=50
-      - ATTRIBUTIONTOOLS_AUTOMATIC_RELATION_CREATION=false
-      - ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD=0.95
-      - ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID=identity--b0963901-cb74-56b2-9add-92c6d1a10332
+      #- CONNECTOR_ID=074fe435-52e5-45dd-b3eb-f840d9f2fb5d # Optional (default: '074fe435-52e5-45dd-b3eb-f840d9f2fb5d')
+      #- CONNECTOR_NAME=attribution-tools # Optional (default: 'attribution-tools')
+      #- CONNECTOR_SCOPE=Incident # Optional (default: ['Incident'])
+      #- CONNECTOR_AUTO=false # Optional (default: false)
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_MAX_TLP=TLP:RED # Optional (default: 'TLP:RED')
+      #- ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC=0 0 * * * # Optional (default: '0 0 * * *')
+      #- ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS=4 # Optional (default: 4)
+      #- ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE=50 # Optional (default: 50)
+      #- ATTRIBUTIONTOOLS_AUTOMATIC_RELATION_CREATION=false # Optional (default: false)
+      #- ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD=0.95 # Optional (default: 0.95)
+      #- ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID=identity--b0963901-cb74-56b2-9add-92c6d1a10332 # Optional
+    volumes:
+      - attribution_tools_data:/opt/opencti-connector-attribution-tools/data/training_data
     restart: always
+
+volumes:
+  attribution_tools_data:

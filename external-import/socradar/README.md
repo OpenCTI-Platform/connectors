@@ -45,7 +45,7 @@ This connector imports threat intelligence data from SOCRadar into OpenCTI. It p
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ⚠️ Please be aware that `CONNECTOR_DURATION_PERIOD` default value takes precedence over `RADAR_RUN_INTERVAL` default value if none of them are set.
 

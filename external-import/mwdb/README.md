@@ -20,7 +20,7 @@ MWDB (Malware Database) is an open-source malware repository maintained by CERT 
 
 - MWDB Documentation: https://mwdb.readthedocs.io/en/latest/
 - MWDB Repository: https://github.com/CERT-Polska/mwdb-core
-- OpenCTI Documentation: https://docs.opencti.io
+- OpenCTI Documentation: https://filigran.io/docs/opencti/
 
 ---
 
@@ -279,7 +279,7 @@ To enable detailed logging, set `CONNECTOR_LOG_LEVEL=debug` in your configuratio
 
 - [MWDB User Guide](https://mwdb.readthedocs.io/en/latest/user-guide/1-Introduction-to-MWDB.html)
 - [CERT Polska MWDB](https://mwdb.cert.pl/) - Public instance
-- [OpenCTI Connectors Documentation](https://docs.opencti.io/latest/deployment/connectors/)
+- [OpenCTI Connectors Documentation](https://filigran.io/docs/deploy/integrations/how-they-run/)
 - [STIX 2.1 Specification](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html)
 
 ### Version History

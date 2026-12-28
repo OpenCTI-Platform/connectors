@@ -188,42 +188,28 @@ class ConverterToStix:
             value=asset.mac_address,
         )
 
-    def _make_ipv4_address(self, asset: Asset) -> IPAddress:
+    def _make_ip_address(
+        self, asset: Asset, value: str | None, version: Literal["v4", "v6"]
+    ) -> IPAddress | None:
+        """Create an IP address object for the given asset, if the address is available.
+
+        Args:
+            asset (Asset): The asset the IP address belongs to (used for its MAC address).
+            value (str | None): The IP address value (asset.ipv4 or asset.ipv6).
+            version (Literal["v4", "v6"]): The IP address version.
+
+        Returns:
+            IPAddress | None: An IPAddress object if the value is available, otherwise None.
+        """
+        if not value:
+            return None
+        mac_address = self._make_mac_address(asset)
         return IPAddress(
             author=self.author,
             object_marking_refs=self.object_marking_refs,
-            version="v4",
-            value=asset.ipv4,
-            resolves_to_mac_addresses=(
-                [self._make_mac_address(asset)]
-                if asset.mac_address is not None
-                else None
-            ),
-        )
-
-    def _make_ipv6_address(self, asset: Asset) -> IPAddress | None:
-        """Create an IPv6 address object for the given asset, if available.
-
-        Args:
-            asset (Asset): The asset containing the IPv6 address.
-
-        Returns:
-            IPAddress | None: An IPAddress object for the IPv6 address if available, otherwise None.
-        """
-        return (
-            IPAddress(
-                author=self.author,
-                object_marking_refs=self.object_marking_refs,
-                version="v6",
-                value=asset.ipv6,
-                resolves_to_mac_addresses=(
-                    [self._make_mac_address(asset)]
-                    if asset.mac_address is not None
-                    else None
-                ),
-            )
-            if asset.ipv6
-            else None
+            version=version,
+            value=value,
+            resolves_to_mac_addresses=[mac_address] if mac_address else None,
         )
 
     def _make_hostname(self, asset: Asset) -> Hostname:
@@ -254,32 +240,38 @@ class ConverterToStix:
         Returns:
             DomainName | None: A DomainName object for the asset if a valid FQDN is available, otherwise None.
         """
-        if asset.fqdn and validators.domain(asset.fqdn):
-            return DomainName(
-                author=self.author,
-                object_marking_refs=self.object_marking_refs,
-                value=asset.fqdn,
-                resolves_to_domain_names=None,
-                resolves_to_ips=[self._make_ipv4_address(asset)]
-                + ([self._make_ipv6_address(asset)] if asset.ipv6 is not None else []),
-            )
-        else:
+        if not (asset.fqdn and validators.domain(asset.fqdn)):
             self.helper.connector_logger.warning(
                 "fqdn empty or non-RFC-compliant. It will be ignored.",
                 {"fqdn_value": asset.fqdn},
             )
             return None
+        ips = [
+            ip
+            for ip in (
+                self._make_ip_address(asset=asset, value=asset.ipv4, version="v4"),
+                self._make_ip_address(asset=asset, value=asset.ipv6, version="v6"),
+            )
+            if ip is not None
+        ]
+        return DomainName(
+            author=self.author,
+            object_marking_refs=self.object_marking_refs,
+            value=asset.fqdn,
+            resolves_to_domain_names=None,
+            resolves_to_ips=ips or None,
+        )
 
     def process_asset(self, asset: Asset) -> dict[str, Any]:
         system = self._make_system(asset=asset)
         observables = [
             obs
             for obs in (
-                self._make_ipv4_address(asset=asset),
+                self._make_ip_address(asset=asset, value=asset.ipv4, version="v4"),
                 self._make_hostname(asset=asset),
                 # optional
                 self._make_mac_address(asset=asset),
-                self._make_ipv6_address(asset=asset),
+                self._make_ip_address(asset=asset, value=asset.ipv6, version="v6"),
                 self._make_domain_name(asset=asset),
             )
             if obs is not None

@@ -12,6 +12,7 @@ services:
       # - CONNECTOR_MAX_TLP=TLP:AMBER
       # - ISMALICIOUS_API_URL=https://api.ismalicious.com
       - ISMALICIOUS_API_KEY=ChangeMe
+      # - ISMALICIOUS_API_SECRET=ChangeMe
       # - ISMALICIOUS_ENRICH_IPV4=true
       # - ISMALICIOUS_ENRICH_IPV6=true
       # - ISMALICIOUS_ENRICH_DOMAIN=true

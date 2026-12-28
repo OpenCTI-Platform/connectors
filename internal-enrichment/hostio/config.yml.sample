@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost:8080'
+  token: 'ChangeMe'
+
+connector:
+  #id: '271aa44a-e34c-4743-a916-ccf6d82554ab' # Optional (default: '271aa44a-e34c-4743-a916-ccf6d82554ab')
+  name: 'hostio' # Optional (default: 'hostio')
+  #scope: 'IPv4-Addr,Domain-Name,IPv6-Addr' # Optional (default: ['IPv4-Addr', 'Domain-Name', 'IPv6-Addr'])
+  #auto: false # Optional (default: false)
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:WHITE' # Optional (default: 'TLP:WHITE')
+
+hostio:
+  token: 'ChangeMe'
+  #limit: 5 # Optional (default: 5)
+  #labels: 'hostio,osint' # Optional (default: ['hostio'])
+  #marking_refs: 'TLP:WHITE' # Optional (default: 'TLP:WHITE')

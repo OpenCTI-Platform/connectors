@@ -3,7 +3,6 @@ opencti:
   token: 'CHANGEME'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'CHANGEME'                    # generate: python3 -c "import uuid; print(uuid.uuid4())"
   name: 'GreedyBear'
   scope: 'IPv4-Addr,IPv6-Addr,Domain-Name,Autonomous-System,Location,Infrastructure'

@@ -8,6 +8,7 @@ from connector.src.custom.configs.gti_config import GTIConfig
 from connector.src.custom.exceptions.connector_errors.gti_work_processing_error import (
     GTIWorkProcessingError,
 )
+from connector.src.custom.exceptions.gti_base_error import GTIBaseError
 from connector.src.custom.exceptions.gti_configuration_error import (
     GTIConfigurationError,
 )
@@ -87,10 +88,7 @@ class Connector:
                 ) from config_err
 
             try:
-                error_result = asyncio.run(self._process_gti_imports(gti_config))
-                if error_result:
-                    error_message = error_result
-                    error_flag = True
+                asyncio.run(self._process_gti_imports(gti_config))
             except (KeyboardInterrupt, asyncio.CancelledError):
                 raise KeyboardInterrupt("GTI imports processing interrupted") from None
 
@@ -118,6 +116,8 @@ class Connector:
                 meta={"prefix": LOG_PREFIX, "error": str(config_err)},
             )
             error_flag = True
+            # pycti catches the error and reports it to OpenCTI
+            raise
 
         except GTIWorkProcessingError as work_err:
             error_message = f"Work processing error: {str(work_err)}"
@@ -133,6 +133,15 @@ class Connector:
                 },
             )
             error_flag = True
+            raise
+
+        except GTIBaseError as err:
+            error_message = f"{type(err).__name__}: {str(err)}"
+            self._logger.error(
+                "GTI error", meta={"prefix": LOG_PREFIX, "error": str(err)}
+            )
+            error_flag = True
+            raise
 
         except Exception as err:
             error_message = f"Unexpected error: {str(err)}"
@@ -140,6 +149,7 @@ class Connector:
                 "Unexpected error", meta={"prefix": LOG_PREFIX, "error": str(err)}
             )
             error_flag = True
+            raise
 
         finally:
             self._logger.info(
@@ -159,7 +169,7 @@ class Connector:
                     meta={"prefix": LOG_PREFIX, "error": str(cleanup_err)},
                 )
 
-    async def _process_gti_imports(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_imports(self, gti_config: GTIConfig) -> None:
         """Process GTI imports either in parallel or sequentially based on configuration."""
         enable_parallelism = True
 
@@ -183,42 +193,29 @@ class Connector:
             self._logger.info(
                 "No GTI imports are enabled in configuration", {"prefix": LOG_PREFIX}
             )
-            return None
+            return
 
-        try:
-            if enable_parallelism and (
-                reports_enabled
-                or threat_actors_enabled
-                or campaigns_enabled
-                or malware_families_enabled
-                or vulnerabilities_enabled
-                or indicators_enabled
-                or software_toolkits_enabled
-            ):
-                return await self._process_gti_parallel(gti_config)
-            else:
-                return await self._process_gti_sequential(
-                    gti_config,
-                    reports_enabled,
-                    threat_actors_enabled,
-                    campaigns_enabled,
-                    malware_families_enabled,
-                    vulnerabilities_enabled,
-                    indicators_enabled,
-                    software_toolkits_enabled,
-                )
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            self._logger.info(
-                "GTI imports processing interrupted by user", {"prefix": LOG_PREFIX}
+        if enable_parallelism and (
+            reports_enabled
+            or threat_actors_enabled
+            or campaigns_enabled
+            or malware_families_enabled
+            or vulnerabilities_enabled
+            or indicators_enabled
+            or software_toolkits_enabled
+        ):
+            await self._process_gti_parallel(gti_config)
+        else:
+            await self._process_gti_sequential(
+                gti_config,
+                reports_enabled,
+                threat_actors_enabled,
+                campaigns_enabled,
+                malware_families_enabled,
+                vulnerabilities_enabled,
+                indicators_enabled,
+                software_toolkits_enabled,
             )
-            raise
-        except Exception as e:
-            error_msg = f"Unexpected error in GTI imports processing: {str(e)}"
-            self._logger.error(
-                "Unexpected error in GTI imports processing",
-                {"prefix": LOG_PREFIX, "error": str(e)},
-            )
-            return error_msg
 
     def _get_enabled_imports(self, gti_config: GTIConfig) -> list[str]:
         """Get list of enabled import types."""
@@ -288,37 +285,30 @@ class Connector:
 
         return tasks
 
-    def _process_completed_tasks(
-        self, done_tasks: list[asyncio.Task[Any]]
-    ) -> tuple[bool, str | None]:
-        """Process completed tasks and return error status."""
-        any_error = False
-        first_error = None
+    def _process_completed_tasks(self, done_tasks: list[asyncio.Task[Any]]) -> None:
+        """Process completed tasks and raise the error of the first failed one."""
+        first_exception = None
 
         for task in done_tasks:
             task_name = task.get_name()
             try:
-                result = task.result()
+                task.result()
                 self._logger.info(
                     "Processing completed",
                     {"prefix": LOG_PREFIX, "task_name": task_name},
                 )
 
-                if result and not any_error:
-                    first_error = f"Error in {task_name} processing: {result}"
-                    any_error = True
-
             except Exception as e:
-                error_msg = f"Error in {task_name} processing: {str(e)}"
                 self._logger.error(
                     "Error in processing",
                     {"prefix": LOG_PREFIX, "task_name": task_name, "error": str(e)},
                 )
-                if not any_error:
-                    first_error = error_msg
-                    any_error = True
+                if first_exception is None:
+                    first_exception = e
 
-        return any_error, first_error
+        # All tasks are logged first, then pycti gets the first error
+        if first_exception:
+            raise first_exception
 
     async def _cancel_remaining_tasks(self, tasks: list[asyncio.Task[Any]]) -> None:
         """Cancel any remaining tasks and wait for cleanup."""
@@ -327,7 +317,7 @@ class Connector:
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _process_gti_parallel(self, gti_config: GTIConfig) -> Any | None:
+    async def _process_gti_parallel(self, gti_config: GTIConfig) -> None:
         """Process GTI imports in parallel."""
         enabled_imports = self._get_enabled_imports(gti_config)
         self._logger.info(
@@ -339,8 +329,7 @@ class Connector:
 
         try:
             done, pending = await asyncio.wait(tasks, return_when=asyncio.ALL_COMPLETED)
-            any_error, first_error = self._process_completed_tasks(done)
-            return first_error if any_error else None
+            self._process_completed_tasks(done)
 
         except (KeyboardInterrupt, asyncio.CancelledError):
             self._logger.info(
@@ -356,19 +345,18 @@ class Connector:
         enabled: bool,
         gti_config: GTIConfig,
         processor_func: Callable[[GTIConfig], Awaitable[Any]],
-    ) -> Any | None:
+    ) -> None:
         """Process a specific import type if enabled."""
         if enabled:
             self._logger.info(
                 f"Starting GTI {import_type} processing", {"prefix": LOG_PREFIX}
             )
-            return await processor_func(gti_config)
+            await processor_func(gti_config)
         else:
             self._logger.info(
                 f"GTI {import_type} import is disabled in configuration",
                 {"prefix": LOG_PREFIX},
             )
-            return None
 
     async def _process_gti_sequential(
         self,
@@ -380,87 +368,57 @@ class Connector:
         vulnerabilities_enabled: bool,
         indicators_enabled: bool,
         software_toolkits_enabled: bool,
-    ) -> Any | None:
+    ) -> None:
         """Process GTI imports sequentially."""
         self._logger.info("Starting sequential processing...", {"prefix": LOG_PREFIX})
 
-        try:
-            error_result = await self._process_import_type(
-                "reports", reports_enabled, gti_config, self._process_gti_reports
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "reports", reports_enabled, gti_config, self._process_gti_reports
+        )
 
-            error_result = await self._process_import_type(
-                "threat actors",
-                threat_actors_enabled,
-                gti_config,
-                self._process_gti_threat_actors,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "threat actors",
+            threat_actors_enabled,
+            gti_config,
+            self._process_gti_threat_actors,
+        )
 
-            error_result = await self._process_import_type(
-                "campaigns",
-                campaigns_enabled,
-                gti_config,
-                self._process_gti_campaigns,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "campaigns",
+            campaigns_enabled,
+            gti_config,
+            self._process_gti_campaigns,
+        )
 
-            error_result = await self._process_import_type(
-                "malware families",
-                malware_families_enabled,
-                gti_config,
-                self._process_gti_malware_families,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "malware families",
+            malware_families_enabled,
+            gti_config,
+            self._process_gti_malware_families,
+        )
 
-            error_result = await self._process_import_type(
-                "vulnerabilities",
-                vulnerabilities_enabled,
-                gti_config,
-                self._process_gti_vulnerabilities,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "vulnerabilities",
+            vulnerabilities_enabled,
+            gti_config,
+            self._process_gti_vulnerabilities,
+        )
 
-            error_result = await self._process_import_type(
-                "indicators",
-                indicators_enabled,
-                gti_config,
-                self._process_gti_indicators,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "indicators",
+            indicators_enabled,
+            gti_config,
+            self._process_gti_indicators,
+        )
 
-            error_result = await self._process_import_type(
-                "software toolkits",
-                software_toolkits_enabled,
-                gti_config,
-                self._process_gti_software_toolkits,
-            )
-            if error_result:
-                return error_result
+        await self._process_import_type(
+            "software toolkits",
+            software_toolkits_enabled,
+            gti_config,
+            self._process_gti_software_toolkits,
+        )
 
-            return None
-
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            self._logger.info(
-                "Sequential processing interrupted by user", {"prefix": LOG_PREFIX}
-            )
-            raise
-        except Exception as e:
-            error_msg = f"Unexpected error in sequential processing: {str(e)}"
-            self._logger.error(
-                "Unexpected error in sequential processing",
-                {"prefix": LOG_PREFIX, "error": str(e)},
-            )
-            return error_msg
-
-    async def _process_gti_reports(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_reports(self, gti_config: GTIConfig) -> None:
         """Process GTI reports using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -478,16 +436,14 @@ class Connector:
 
             self._logger.info("Starting GTI full ingestion...", {"prefix": LOG_PREFIX})
             await orchestrator.run_report(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI reports processing failed: {str(e)}"
             self._logger.error(
                 "GTI reports processing failed", {"prefix": LOG_PREFIX, "error": str(e)}
             )
-            return error_msg
+            raise
 
-    async def _process_gti_threat_actors(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_threat_actors(self, gti_config: GTIConfig) -> None:
         """Process GTI threat actors using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -507,17 +463,15 @@ class Connector:
                 "Starting GTI threat actors ingestion...", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_threat_actor(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI threat actors processing failed: {str(e)}"
             self._logger.error(
                 "GTI threat actors processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
-    async def _process_gti_campaigns(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_campaigns(self, gti_config: GTIConfig) -> None:
         """Process GTI campaigns using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -537,17 +491,15 @@ class Connector:
                 "Starting GTI campaigns ingestion...", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_campaign(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI campaigns processing failed: {str(e)}"
             self._logger.error(
                 "GTI campaigns processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
-    async def _process_gti_malware_families(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_malware_families(self, gti_config: GTIConfig) -> None:
         """Process GTI malware families using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -567,17 +519,15 @@ class Connector:
                 "Starting GTI malware families ingestion", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_malware_family(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI malware families processing failed: {str(e)}"
             self._logger.error(
                 "GTI malware families processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
-    async def _process_gti_vulnerabilities(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_vulnerabilities(self, gti_config: GTIConfig) -> None:
         """Process GTI vulnerabilities using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -597,17 +547,15 @@ class Connector:
                 "Starting GTI vulnerabilities ingestion", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_vulnerability(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI vulnerabilities processing failed: {str(e)}"
             self._logger.error(
                 "GTI vulnerabilities processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
-    async def _process_gti_indicators(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_indicators(self, gti_config: GTIConfig) -> None:
         """Process GTI IOC indicators using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -627,17 +575,15 @@ class Connector:
                 "Starting GTI indicators ingestion", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_indicators(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI indicators processing failed: {str(e)}"
             self._logger.error(
                 "GTI indicators processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
-    async def _process_gti_software_toolkits(self, gti_config: GTIConfig) -> str | None:
+    async def _process_gti_software_toolkits(self, gti_config: GTIConfig) -> None:
         """Process GTI software toolkits using the orchestrator."""
         try:
             orchestrator = Orchestrator(
@@ -657,15 +603,13 @@ class Connector:
                 "Starting GTI software toolkits ingestion", {"prefix": LOG_PREFIX}
             )
             await orchestrator.run_software_toolkit(initial_state)
-            return None
 
         except Exception as e:
-            error_msg = f"GTI software toolkits processing failed: {str(e)}"
             self._logger.error(
                 "GTI software toolkits processing failed",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
-            return error_msg
+            raise
 
     def run(self) -> None:
         """Run the main process encapsulated in a scheduler.

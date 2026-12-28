@@ -52,13 +52,6 @@
       ],
       "type": "string"
     },
-    "CONNECTOR_CONFIDENCE_LEVEL": {
-      "default": 100,
-      "description": "The default confidence level for created entities (0-100).",
-      "maximum": 100,
-      "minimum": 0,
-      "type": "integer"
-    },
     "CONNECTOR_LIVE_STREAM_ID": {
       "default": "ChangeMe",
       "description": "The ID of the live stream to listen to.",
@@ -127,6 +120,12 @@
     "SPLUNK_SOAR_DEFAULT_STATUS": {
       "default": "new",
       "description": "Default status for SOAR entities.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "SPLUNK_SOAR_LOW_SCORE_SEVERITY": {
+      "default": "low",
+      "description": "SOAR severity of artifacts whose OpenCTI score is below 20. Must exist in SOAR, which only ships with high, medium and low (set to a custom severity such as informational if you created one).",
       "minLength": 1,
       "type": "string"
     },

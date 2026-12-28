@@ -4,19 +4,21 @@
   "type": "object",
   "properties": {
     "OPENCTI_URL": {
-      "description": "The base URL of the OpenCTI platform.",
+      "description": "The base URL of the OpenCTI instance.",
       "format": "uri",
       "maxLength": 2083,
       "minLength": 1,
       "type": "string"
     },
     "OPENCTI_TOKEN": {
-      "description": "The API token of the OpenCTI user representing the connector.",
-      "type": "string"
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "CONNECTOR_NAME": {
       "default": "Threat Landscape",
-      "description": "The name of the connector as displayed in OpenCTI.",
+      "description": "The name of the connector.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
@@ -32,20 +34,15 @@
         "identity",
         "location"
       ],
-      "description": "The STIX object types this connector imports. Adjust to match the selected feed (e.g. use 'indicator,identity' for the ioc feed).",
+      "description": "The STIX object types this connector imports. Adjust to match the selected feed (e.g. 'indicator,identity' for the 'ioc' feed).",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
-    "CONNECTOR_TYPE": {
-      "const": "EXTERNAL_IMPORT",
-      "default": "EXTERNAL_IMPORT",
-      "type": "string"
-    },
     "CONNECTOR_LOG_LEVEL": {
-      "default": "info",
-      "description": "Minimum log level to display. Use debug for troubleshooting.",
+      "default": "error",
+      "description": "The minimum level of logs to display.",
       "enum": [
         "debug",
         "info",
@@ -55,28 +52,39 @@
       ],
       "type": "string"
     },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
     "CONNECTOR_DURATION_PERIOD": {
       "default": "PT1H",
-      "description": "ISO 8601 duration defining the interval between connector runs.",
+      "description": "The period of time to await between two runs of the connector.",
       "format": "duration",
       "type": "string"
     },
     "THREATLANDSCAPE_API_BASE_URL": {
       "default": "https://api.threatlandscape.io/rest/v1",
-      "description": "Base URL of the Threat Landscape REST API. Override only if using a custom deployment.",
+      "description": "Base URL of the Threat Landscape REST API.",
       "format": "uri",
       "maxLength": 2083,
       "minLength": 1,
       "type": "string"
     },
     "THREATLANDSCAPE_API_KEY": {
-      "description": "API key for authenticating with the Threat Landscape API.",
+      "description": "API key sent in the 'apikey' request header.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
+    "THREATLANDSCAPE_IMPORT_SINCE": {
+      "default": "P30D",
+      "description": "Lookback window applied on the first run only. Expressed as an ISO 8601 duration (e.g. P30D for 30 days, P365D for 1 year). Subsequent runs use the seq_id cursor and ignore this value.",
+      "format": "duration",
+      "type": "string"
+    },
     "THREATLANDSCAPE_FEED": {
-      "description": "Feed to ingest. 'intelligence' ingests full STIX bundles from both OSINT and darknet sources. 'intelligence-osint' restricts to OSINT only. 'intelligence-darknet' restricts to darknet only. 'ioc' ingests lean actionable indicators from the IOC feed.",
+      "description": "Which Threat Landscape API feed to ingest. 'intelligence' ingests full STIX bundles from both OSINT and darknet sources. 'intelligence-osint' restricts to OSINT bundles only. 'intelligence-darknet' restricts to darknet bundles only. 'ioc' ingests lean actionable indicators from the IOC API.",
       "enum": [
         "intelligence",
         "intelligence-osint",
@@ -85,15 +93,9 @@
       ],
       "type": "string"
     },
-    "THREATLANDSCAPE_IMPORT_SINCE": {
-      "default": "P30D",
-      "description": "ISO 8601 duration for the initial lookback window on the first run only. Subsequent runs use a sequence cursor and ignore this value.",
-      "format": "duration",
-      "type": "string"
-    },
     "THREATLANDSCAPE_PAGE_SIZE": {
       "default": 100,
-      "description": "Number of records fetched per API request.",
+      "description": "Number of bundles to fetch per API request.",
       "maximum": 1000,
       "minimum": 1,
       "type": "integer"

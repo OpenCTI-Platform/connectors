@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [SophosLabs Intelix Configuration](#sophoslabs-intelix-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -55,31 +52,10 @@ Register for API credentials in the AWS Marketplace. Instructions can be found i
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
-
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Supported: `Url,IPv4-Addr,Domain,File,File-Sha256,Artifact,StixFile` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### SophosLabs Intelix Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `intelix_client_id` | `INTELIX_CLIENT_ID` | Yes | SophosLabs Intelix Client ID |
-| `intelix_client_secret` | `INTELIX_CLIENT_SECRET` | Yes | SophosLabs Intelix Client Secret |
-| `intelix_region_uri` | `INTELIX_REGION_URI` | Yes | Regional API endpoint (e.g., https://us.api.labs.sophos.com) |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding these variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
 ---
 
@@ -92,7 +68,6 @@ Build a Docker Image using the provided `Dockerfile`.
 Example `docker-compose.yml`:
 
 ```yaml
-version: '3'
 services:
   connector-sophoslabs-intelix:
     image: opencti/connector-sophoslabs-intelix:latest
@@ -100,14 +75,9 @@ services:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=SophosLabs Intelix Lookup
-      - CONNECTOR_SCOPE=Url,IPv4-Addr,Domain,File,File-Sha256,Artifact,StixFile
-      - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=50
-      - CONNECTOR_LOG_LEVEL=error
       - INTELIX_CLIENT_ID=ChangeMe
       - INTELIX_CLIENT_SECRET=ChangeMe
-      - INTELIX_REGION_URI=https://us.api.labs.sophos.com
+      # - INTELIX_REGION_URI=https://us.api.labs.sophos.com # Optional, default: 'https://us.api.labs.sophos.com'
     restart: always
 ```
 
@@ -115,7 +85,7 @@ services:
 
 1. Clone the repository
 2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
+3. Install dependencies: `pip install -r src/requirements.txt`
 4. Run the connector
 
 ---
@@ -128,7 +98,7 @@ The connector enriches observables by:
 3. Adding threat context to observables
 
 Trigger enrichment:
-- Automatically if `CONNECTOR_AUTO=true` (enabled by default due to generous free tier)
+- Automatically if `CONNECTOR_AUTO=true` (disabled by default)
 - Manually via the OpenCTI UI
 - Via playbooks
 

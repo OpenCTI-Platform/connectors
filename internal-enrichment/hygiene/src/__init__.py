@@ -1,6 +1,6 @@
-from src.connector import ConfigLoader, HygieneConnector
+from src.connector import ConnectorSettings, HygieneConnector
 
 __all__ = [
     "HygieneConnector",
-    "ConfigLoader",
+    "ConnectorSettings",
 ]

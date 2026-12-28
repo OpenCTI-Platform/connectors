@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  #name: 'SoChain' # Optional (default: 'SoChain')
+  #scope: 'Cryptocurrency-Wallet' # Optional (default: ['Cryptocurrency-Wallet'])
+  #log_level: 'error' # Optional (default: 'error')
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of OpenCTI entities
+  #max_tlp: 'amber' # Optional (default: 'amber'), entities with a higher TLP are skipped
+
+sochain:
+  #api_base_url: 'https://sochain.com/api/v3' # Optional (default: 'https://sochain.com/api/v3')
+  #api_key: 'ChangeMe' # Optional, leave commented out for keyless lookups (2,500 a day per IP); get a key at https://sochain.com/dashboard
+  #check_poisoning: true # Optional (default: true)

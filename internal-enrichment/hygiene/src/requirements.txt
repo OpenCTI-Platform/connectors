@@ -1,6 +1,5 @@
-tldextract==5.3.0
-pycti==7.261008.0
-pydantic==2.14.0
-pydantic-settings==2.15.0
-git+http://github.com/MISP/PyMISPWarningLists.git@main#egg=pymispwarninglists
+tldextract==5.4.0
+pycti==7.261224.0
+pydantic==2.14.4
+pymispwarninglists==1.7.0
 connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk

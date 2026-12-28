@@ -17,6 +17,9 @@ from .constants import (
     STATEMENT_MARKINGS,
 )
 
+# Seconds between two checks of the interval
+CHECK_PERIOD = 60
+
 
 def time_from_unixtime(timestamp):
     if not timestamp:
@@ -75,7 +78,7 @@ class Mitre:
         )
         self.interval = days_to_seconds(self.mitre_interval)
 
-    def retrieve_data(self, url: str) -> Optional[dict]:
+    def retrieve_data(self, url: str) -> dict:
         """
         Retrieve data from the given url.
 
@@ -86,8 +89,13 @@ class Mitre:
 
         Returns
         -------
-        str
-            A string with the content or None in case of failure.
+        dict
+            The STIX bundle.
+
+        Raises
+        ------
+        urllib.error.URLError
+            When the url cannot be retrieved.
         """
         try:
             # Fetch json bundle from MITRE
@@ -139,7 +147,7 @@ class Mitre:
         ) as urllib_error:
             self.helper.log_error(f"Error retrieving url {url}: {urllib_error}")
             self.helper.metric.inc("client_error_count")
-        return None
+            raise
 
     @staticmethod
     def remove_statement_marking(stix_bundle: dict):
@@ -379,47 +387,59 @@ class Mitre:
             self.helper.connect_id, friendly_name
         )
 
-        self.helper.log_info("Fetching MITRE datasets...")
-        for url in self.mitre_urls:
-            self.helper.log_debug(f"Fetching {url}...")
-            data = self.retrieve_data(url)
+        try:
+            self.helper.log_info("Fetching MITRE datasets...")
+            for url in self.mitre_urls:
+                self.helper.log_debug(f"Fetching {url}...")
+                data = self.retrieve_data(url)
 
-            if not data:
-                continue
+                if not data:
+                    continue
 
-            self.helper.send_stix2_bundle(
-                json.dumps(data),
-                entities_types=self.helper.connect_scope,
-                work_id=work_id,
-                update=True,
+                self.helper.send_stix2_bundle(
+                    json.dumps(data),
+                    entities_types=self.helper.connect_scope,
+                    work_id=work_id,
+                    update=True,
+                )
+                self.helper.metric.inc("record_send", len(data["objects"]))
+        except Exception as err:
+            # The work is closed in error, then pycti receives the error
+            self.helper.api.work.to_processed(
+                work_id, f"Connector failed: {err}", in_error=True
             )
-            self.helper.metric.inc("record_send", len(data["objects"]))
+            raise
 
         message = f"Connector successfully run, storing last_run as {time_now}"
         self.helper.log_info(message)
         self.helper.set_state({"last_run": unixtime_now})
         self.helper.api.work.to_processed(work_id, message)
 
-    def run(self):
-        get_run_and_terminate = getattr(self.helper, "get_run_and_terminate", None)
+    def process(self):
+        """One check of the connector, called by the scheduler of pycti.
 
-        if callable(get_run_and_terminate) and self.helper.get_run_and_terminate():
+        The errors of the run are logged and re-raised: pycti reports them to OpenCTI.
+        """
+        try:
             self.process_data()
-            self.helper.force_ping()
-            return
+        except (KeyboardInterrupt, SystemExit):
+            self.helper.log_info("Connector stop")
+            self.helper.metric.state("stopped")
+            sys.exit(0)
+        except Exception as e:
+            self.helper.log_error(str(e))
+            raise
+        finally:
+            self.helper.metric.state("idle")
 
-        while True:
-            try:
-                self.process_data()
-            except (KeyboardInterrupt, SystemExit):
-                self.helper.log_info("Connector stop")
-                self.helper.metric.state("stopped")
-                sys.exit(0)
-            except Exception as e:
-                self.helper.log_error(str(e))
-            finally:
-                self.helper.metric.state("idle")
-                time.sleep(60)
+    def run(self):
+        # Wake up every minute, like the `while True` loop on `master` until 7.261127.0:
+        # process_data decides if the interval since the last run has passed.
+        # pycti runs it once and exits when run_and_terminate is set.
+        self.helper.schedule_process(
+            message_callback=self.process,
+            duration_period=CHECK_PERIOD,
+        )
 
 
 if __name__ == "__main__":

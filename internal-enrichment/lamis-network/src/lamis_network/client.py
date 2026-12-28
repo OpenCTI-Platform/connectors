@@ -9,6 +9,10 @@ import requests
 logger = logging.getLogger(__name__)
 
 
+class LamisNetworkAuthError(Exception):
+    """Raised when Lamis Network rejects the API key (HTTP 401 or 403)."""
+
+
 class LamisNetworkClient:
     """Client for interacting with Lamis Network IP intelligence API."""
 
@@ -41,6 +45,7 @@ class LamisNetworkClient:
 
         :param ip_address: IPv4 or IPv6 address string
         :return: Dict with response data or None on failure
+        :raise LamisNetworkAuthError: When the API key is rejected (HTTP 401/403)
         """
         url = f"{self.base_url}/v1/ip/{ip_address}"
         try:
@@ -56,6 +61,8 @@ class LamisNetworkClient:
                 )
                 if alt_resp.status_code == 200:
                     return self._parse_response(alt_resp, ip_address)
+                if alt_resp.status_code in (401, 403):
+                    self._raise_auth_error(alt_resp.status_code)
                 logger.warning(
                     "Lamis Network: fallback request for IP %s failed (HTTP %s)",
                     ip_address,
@@ -64,12 +71,7 @@ class LamisNetworkClient:
                 return None
 
             if response.status_code in (401, 403):
-                logger.error(
-                    "Lamis Network API authentication failed (HTTP %s): "
-                    "check LAMIS_NETWORK_API_KEY",
-                    response.status_code,
-                )
-                return None
+                self._raise_auth_error(response.status_code)
 
             if response.status_code == 429:
                 retry_after = response.headers.get("Retry-After", "unknown")
@@ -101,6 +103,14 @@ class LamisNetworkClient:
                 exc,
             )
             return None
+
+    @staticmethod
+    def _raise_auth_error(status_code: int) -> None:
+        """Raise the error that makes the work fail instead of looking like "no data"."""
+        raise LamisNetworkAuthError(
+            f"Lamis Network API authentication failed (HTTP {status_code}): "
+            "check LAMIS_NETWORK_API_KEY"
+        )
 
     @staticmethod
     def _parse_response(

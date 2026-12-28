@@ -1,5 +1,5 @@
-from .models import opencti, sekoia
-from .utils import parse_stix_pattern
+from sekoia_intel_connector.models import opencti, sekoia
+from sekoia_intel_connector.utils import parse_stix_pattern
 
 
 class CTIConverter:

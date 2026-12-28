@@ -4,4 +4,4 @@
 cd /opt/opencti-connector-intezer-sandbox
 
 # Launch the worker
-python3 intezer_sandbox.py
+python3 main.py

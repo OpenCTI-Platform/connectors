@@ -140,9 +140,11 @@ class ReportBundleBuilder:
                 else:
                     intrusion_sets.append(cast(IntrusionSet, built))
 
-            except Exception:
-                logger.exception(
-                    "Failed to create IntrusionSet from report actor '%s'", actor
+            except (ValueError, TypeError):
+                logger.warning(
+                    "Failed to create IntrusionSet from report actor '%s'",
+                    actor,
+                    exc_info=True,
                 )
 
         return intrusion_sets

@@ -2,7 +2,11 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseStreamConnectorSettings,
+    ConfigValidationError,
+)
 
 
 def make_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
@@ -59,6 +63,19 @@ def test_settings_should_accept_valid_input(settings_dict):
     assert isinstance(settings.opencti, BaseConfigModel) is True
     assert isinstance(settings.connector, BaseConfigModel) is True
     assert isinstance(settings.malanta_attribution, BaseConfigModel) is True
+
+
+def test_settings_inherit_stream_connector_settings():
+    """The connector type must come from the SDK base class, not from the env."""
+    settings = make_settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "connector": {"id": "connector-id", "live_stream_id": "live"},
+        }
+    )
+
+    assert isinstance(settings, BaseStreamConnectorSettings)
+    assert settings.connector.type == "STREAM"
 
 
 def test_settings_defaults_are_applied():

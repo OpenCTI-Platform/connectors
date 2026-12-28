@@ -1,0 +1,19 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  #name: 'UnpacMe' # Optional (default: 'UnpacMe')
+  #scope: 'Artifact' # Optional (default: ['Artifact'])
+  #auto: false # Optional (default: false)
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'amber' # Optional (default: 'amber')
+
+unpac_me:
+  api_key: 'ChangeMe' # See https://www.unpac.me/account
+  #user_agent: 'UnpacMe OpenCTI Connector v1.0.0' # Optional (default: 'UnpacMe OpenCTI Connector v1.0.0')
+  #private: false # Optional (default: false). Mark samples as private (only available to PRO users)
+  #less_noise: false # Optional (default: false). Only upload unpacked samples if they matched a malware family
+  #family_color: '#0059f7' # Optional (default: '#0059f7'). Label color for family
+  #tag_color: '#54483b' # Optional (default: '#54483b'). Label color for all other labels

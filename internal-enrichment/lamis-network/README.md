@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [Lamis Network Configuration](#lamis-network-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -51,38 +48,12 @@ This internal-enrichment connector automatically enriches `IPv4-Addr` and `IPv6-
 
 ## Configuration
 
-Configuration can be provided via environment variables or `config.yml`.
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI Configuration
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter | Docker Env Var | Description | Required |
-|---|---|---|---|
-| `opencti.url` | `OPENCTI_URL` | URL of the OpenCTI platform | Yes |
-| `opencti.token` | `OPENCTI_TOKEN` | Connector user API token | Yes |
-
-### Base Connector Configuration
-
-| Parameter | Docker Env Var | Default | Description |
-|---|---|---|---|
-| `connector.id` | `CONNECTOR_ID` | | Unique UUID v4 for the connector |
-| `connector.name` | `CONNECTOR_NAME` | `Lamis Network IP Intelligence` | Display name of the connector |
-| `connector.scope` | `CONNECTOR_SCOPE` | `IPv4-Addr,IPv6-Addr` | Supported observable types |
-| `connector.auto` | `CONNECTOR_AUTO` | `false` | Enable automatic enrichment on observable creation (default: `false` for quota-based APIs) |
-| `connector.confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | `50` | Confidence level (0-100) |
-| `connector.log_level` | `CONNECTOR_LOG_LEVEL` | `info` | Log verbosity (`debug`, `info`, `warn`, `error`) |
-| `connector.max_tlp` | `CONNECTOR_MAX_TLP` | `TLP:AMBER` | Maximum TLP allowed for enrichment (skips if exceeded). Replaces the deprecated `LAMIS_NETWORK_MAX_TLP` |
-
-### Lamis Network Configuration
-
-| Parameter | Docker Env Var | Default | Description |
-|---|---|---|---|
-| `lamis_network.api_key` | `LAMIS_NETWORK_API_KEY` | | Lamis Network API key |
-| `lamis_network.api_url` | `LAMIS_NETWORK_API_URL` | `https://api.lamisnetwork.com` | Base API endpoint |
-| `lamis_network.timeout` | `LAMIS_NETWORK_TIMEOUT` | `10` | HTTP request timeout in seconds |
-| `lamis_network.suspicious_threshold` | `LAMIS_NETWORK_SUSPICIOUS_THRESHOLD` | `75` | Minimum fraud score to tag with `suspicious` label |
-| `lamis_network.create_indicator` | `LAMIS_NETWORK_CREATE_INDICATOR` | `true` | Generate STIX Indicator linked via `based-on` |
-| `lamis_network.add_relationships` | `LAMIS_NETWORK_ADD_RELATIONSHIPS` | `true` | Create ASN (`belongs-to`) and Location (`located-at`) entities |
-| `lamis_network.default_tlp` | `LAMIS_NETWORK_DEFAULT_TLP` | `TLP:CLEAR` | Default TLP marking for emitted STIX objects |
+`LAMIS_NETWORK_API_KEY` is required. `CONNECTOR_MAX_TLP` (default `TLP:AMBER`) replaces the deprecated `LAMIS_NETWORK_MAX_TLP`.
 
 ---
 

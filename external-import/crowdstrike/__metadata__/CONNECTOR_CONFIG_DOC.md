@@ -16,7 +16,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"PT1H"` | ISO8601 Duration format starting with 'P' for Period (e.g., 'PT30M' for 30 minutes). |
 | CROWDSTRIKE_BASE_URL | `string` |  | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"https://api.crowdstrike.com/"` | CrowdStrike API base URL. |
-| CROWDSTRIKE_TLP | `string` |  | `red` `amber+strict` `amber` `green` `clear` `white` |  | `"amber+strict"` | Default Traffic Light Protocol (TLP) marking for imported data. |
+| CROWDSTRIKE_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` |  | `"amber+strict"` | Default Traffic Light Protocol (TLP) marking for imported data. |
 | CROWDSTRIKE_CREATE_OBSERVABLES | `boolean` |  | boolean |  | `true` | Whether to create observables in OpenCTI. |
 | CROWDSTRIKE_CREATE_INDICATORS | `boolean` |  | boolean |  | `true` | Whether to create indicators in OpenCTI. |
 | CROWDSTRIKE_SCOPES | `array` |  | string |  | `["actor", "report", "indicator", "malware", "yara_master", "snort_suricata_master"]` | Comma-separated list of scopes to enable. Available: actor, report, indicator, malware, vulnerability, yara_master, snort_suricata_master. |
@@ -33,7 +33,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CROWDSTRIKE_REPORT_GUESS_RELATIONS | `boolean` |  | boolean |  | `false` | Whether to automatically guess and create relationships in reports. |
 | CROWDSTRIKE_REPORT_EXTRACT_IOCS | `array` |  | string |  | `[]` | Comma-separated list of IOC types to extract from report text content via regex. Extracted IOCs are created as Observables (not Indicators) and linked to the report. Supported types: ipv4, ipv6, domain, url, md5, sha1, sha256. Leave empty to disable. |
 | CROWDSTRIKE_INDICATOR_START_TIMESTAMP | `integer` |  | integer |  |  | Unix timestamp from which to start importing indicators. Default is 30 days ago. BEWARE: 0 means ALL indicators! |
-| CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES | `array` |  | string |  | `["hash_ion", "hash_md5", "hash_sha1", "password", "username"]` | Comma-separated list of indicator types to exclude from import. |
+| CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES | `array` |  | string |  | `["hash_ion", "hash_md5", "hash_sha1", "hash_sha256", "hash_sha512", "password", "username"]` | Comma-separated list of indicator types to exclude from import. |
 | CROWDSTRIKE_INDICATOR_IP_MAX_AGE | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | ISO8601 Duration format starting with 'P' for Period (e.g., 'P90D' for 90 days). Covers both IPv4 and IPv6. |
 | CROWDSTRIKE_INDICATOR_DOMAIN_MAX_AGE | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | ISO8601 Duration format starting with 'P' for Period (e.g., 'P365D' for 365 days). |
 | CROWDSTRIKE_INDICATOR_URL_MAX_AGE | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | ISO8601 Duration format starting with 'P' for Period (e.g., 'P60D' for 60 days). |

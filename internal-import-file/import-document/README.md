@@ -52,7 +52,7 @@ The connector can operate in two modes:
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ## Deployment
 
@@ -113,9 +113,12 @@ The connector will parse the document, extract entities and observables, and imp
 
 The connector supports two processing modes:
 
-> **Note**: Setting `CONNECTOR_ONLY_CONTEXTUAL` to `true` is what triggers the **Internal Analysis** mode for this connector. While this option is generic at the pycti level (it only tells the platform whether the connector processes contextual data), for this connector it is specifically used to switch it into the "Internal Analysis" use case rather than the standard "File Import" mode.
+> **Note**: `IMPORT_DOCUMENT_MODE` selects the mode, and with it the type under which the connector registers in OpenCTI:
 >
-> A deployment running in **Internal Analysis** mode must also set `CONNECTOR_TYPE` to `INTERNAL_ANALYSIS`, so that the platform registers it as an analysis connector. `CONNECTOR_TYPE` defaults to `INTERNAL_IMPORT_FILE` for the standard "File Import" mode.
+> - `import` (or not set): **File Import**, registered as `INTERNAL_IMPORT_FILE`.
+> - `analysis`: **Internal Analysis**, registered as `INTERNAL_ANALYSIS`. This is the connector that **Ask new mapping**, in the Content tab of containers, relies on.
+>
+> One instance runs in a single mode: deploy two instances to use both. `IMPORT_DOCUMENT_MODE` works for catalog deployments, which cannot set `CONNECTOR_TYPE`. When it is not set, the mode follows `CONNECTOR_TYPE` (`INTERNAL_IMPORT_FILE` or `INTERNAL_ANALYSIS`). `CONNECTOR_ONLY_CONTEXTUAL` does not select the mode: it only applies to file imports.
 
 ```mermaid
 flowchart TD
@@ -214,6 +217,16 @@ Entities are matched against the OpenCTI knowledge base using name and aliases:
 | Threat Actor | `name`, `aliases` | GRU | Based on OpenCTI entries |
 | Tool | `name`, `aliases` | cmd.exe | Linux tool `at` excluded (false positives) |
 | Vulnerability | `name` | CVE-2020-0688 | Requires CVE connector |
+
+A name or alias matches only as a whole word. Aliases of countries are case-sensitive, every other name is not.
+
+The connector keeps the names and aliases it looks for in memory. For each file, it only fetches the entities updated since the previous one, and it lists them all again once `IMPORT_DOCUMENT_ENTITY_CACHE_TTL` (one hour by default) has passed. Until then:
+
+- An entity deleted in the meantime is skipped when it is matched. One merged into another is reported as that other entity.
+- An entity that stops matching the entity filter without being updated is still looked for.
+- Each update fetches the entities updated after the newest one already seen, minus one minute. An entity whose update time is older than that when it becomes visible (indexed late, or synchronized from another platform with its original date) is only found by the next full listing.
+
+Set `IMPORT_DOCUMENT_ENTITY_CACHE_TTL=PT0S` to list them all for every file.
 
 ### Extractable observables
 

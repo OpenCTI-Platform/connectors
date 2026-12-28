@@ -135,15 +135,15 @@ class ActorBundleBuilder:
     def _get_description(self) -> str | None:
         actor = self.actor
 
-        actor_description = actor["description"]
-        actor_rich_text_description = actor["rich_text_description"]
-        actor_short_description = actor["short_description"]
+        actor_description = actor.get("description")
+        actor_rich_text_description = actor.get("rich_text_description")
+        actor_short_description = actor.get("short_description")
 
         final_description = None
 
-        if actor_description is not None and actor_description:
+        if actor_description:
             final_description = actor_description
-        elif actor_rich_text_description is not None and actor_rich_text_description:
+        elif actor_rich_text_description:
             final_description = remove_html_tags(actor_rich_text_description)
         elif actor_short_description:
             final_description = actor_short_description

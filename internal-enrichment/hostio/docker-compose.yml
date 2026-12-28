@@ -4,17 +4,15 @@ services:
     image: opencti/connector-hostio:latest
     environment:
       - OPENCTI_URL=http://localhost
-      - OPENCTI_TOKEN=#Changeme
-      # Connector's definition parameters:
-      - CONNECTOR_NAME=hostio
-      - CONNECTOR_SCOPE=IPv4-Addr,Domain-Name,IPv6-Addr
-      - CONNECTOR_ID=#Changeme
-      - CONNECTOR_CONFIDENCE_LEVEL=70 # From 0 (Unknown) to 100 (Fully trusted).
-      - CONNECTOR_LOG_LEVEL=error
-      # HostIO-Specific Parameters:
-      - HOSTIO_TOKEN=  # Token for HostIO or IPInfo API.
-      - HOSTIO_LIMIT=5  # Limit for returned results, update to match the page limit for your subscription (default 5 for Free subscription).
-      - HOSTIO_LABELS=hostio,osint  # Comma-separated list of labels to add to the entities. e.g., "hostio,osint"
-      - HOSTIO_MARKING_REFS=TLP:WHITE  # TLP Marking Reference e.g., TLP:WHITE, TLP:GREEN, TLP:AMBER, TLP:RED
-      - HOSTIO_TLP_MAX=TLP:AMBER  # Maximum TLP level to process, e.g., TLP:WHITE, TLP:GREEN, TLP:AMBER, TLP:RED
+      - OPENCTI_TOKEN=ChangeMe
+      #- CONNECTOR_ID=271aa44a-e34c-4743-a916-ccf6d82554ab # Optional (default: '271aa44a-e34c-4743-a916-ccf6d82554ab')
+      #- CONNECTOR_NAME=hostio # Optional (default: 'hostio')
+      #- CONNECTOR_SCOPE=IPv4-Addr,Domain-Name,IPv6-Addr # Optional (default: ['IPv4-Addr', 'Domain-Name', 'IPv6-Addr'])
+      #- CONNECTOR_AUTO=false # Optional (default: false)
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_MAX_TLP=TLP:WHITE # Optional (default: 'TLP:WHITE')
+      - HOSTIO_TOKEN=ChangeMe # Token for HostIO or IPInfo API.
+      #- HOSTIO_LIMIT=5 # Optional (default: 5), update to match the page limit for your subscription
+      #- HOSTIO_LABELS=hostio,osint # Optional (default: ['hostio'])
+      #- HOSTIO_MARKING_REFS=TLP:WHITE # Optional (default: 'TLP:WHITE'), one of TLP:WHITE, TLP:GREEN, TLP:AMBER, TLP:RED
     restart: always

@@ -1,6 +1,7 @@
 """Kaspersky Master YARA builder module."""
 
 import logging
+from datetime import datetime
 from typing import List, Optional, Union
 
 from kaspersky.models import YaraRule
@@ -30,6 +31,8 @@ class YaraRuleGroupBundleBuilder:
         include_report: bool,
         report_type: str,
         report_status: int,
+        report_published: Optional[datetime],
+        report_name: Optional[str] = None,
     ) -> None:
         """Initialize Kaspersky YARA rule group bundle builder."""
         self.yara_rule_group = yara_rule_group
@@ -41,6 +44,9 @@ class YaraRuleGroupBundleBuilder:
         self.include_report = include_report
         self.report_type = report_type
         self.report_status = report_status
+        self.report_published = report_published
+        # The name of the matching Kaspersky publication, when there is one.
+        self.report_name = report_name or yara_rule_group
 
     def build(self) -> Optional[Bundle]:
         """Build Kaspersky YARA rule group bundle."""
@@ -98,11 +104,13 @@ class YaraRuleGroupBundleBuilder:
     def _create_report(
         self, objects: List[Union[_DomainObject, _RelationshipObject]]
     ) -> Optional[Report]:
-        name = self.yara_rule_group
+        name = self.report_name
         if name is None or not name:
             return None
 
-        published = datetime_utc_now()
+        published = self.report_published
+        if published is None:
+            return None
 
         created_by = self.author
         object_markings = self.object_markings

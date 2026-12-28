@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Community | -    | -       |
+| Error Observability | 2026-12-02 | Partial |
 
 The Google DNS connector enriches Domain-Name observables by querying DNS records (A, NS, CNAME, MX, TXT) using Google Public DNS and creating related observables with their relationships.
 

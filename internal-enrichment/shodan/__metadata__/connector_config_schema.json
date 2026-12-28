@@ -54,6 +54,19 @@
       "description": "Whether the connector should run automatically when an entity is created or updated.",
       "type": "boolean"
     },
+    "CONNECTOR_MAX_TLP": {
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "amber"
+    },
     "SHODAN_TOKEN": {
       "description": "Shodan API Key",
       "format": "password",
@@ -61,16 +74,9 @@
       "writeOnly": true
     },
     "SHODAN_MAX_TLP": {
-      "default": "TLP:AMBER",
-      "description": "The maximal TLP of the observable being enriched.",
-      "enum": [
-        "TLP:CLEAR",
-        "TLP:WHITE",
-        "TLP:GREEN",
-        "TLP:AMBER",
-        "TLP:AMBER+STRICT",
-        "TLP:RED"
-      ],
+      "default": null,
+      "deprecated": true,
+      "description": "Use CONNECTOR_MAX_TLP instead.",
       "type": "string"
     },
     "SHODAN_DEFAULT_SCORE": {
@@ -82,6 +88,12 @@
       "default": true,
       "description": "Returns the results of the search against the enriched indicator (Search the SHODAN database).",
       "type": "boolean"
+    },
+    "SHODAN_MAX_BUNDLE_SIZE_MB": {
+      "default": 40,
+      "description": "Maximum request/STIX bundle size in MiB for indicator search enrichment. Set below the OpenCTI platform body limit (`app:max_payload_body_size`: 50 MB by default, 10 MB when `app:http:secure_by_default` is enabled) to leave room for `pycti` metadata and request envelope overhead; applies in playbooks and when `CONNECTOR_QUEUE_PROTOCOL=api`. When reached, remaining hosts are omitted and noted in the summary note.",
+      "exclusiveMinimum": 0,
+      "type": "integer"
     },
     "SHODAN_CREATE_NOTE": {
       "default": true,

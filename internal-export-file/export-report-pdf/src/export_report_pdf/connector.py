@@ -4,6 +4,8 @@ import io
 import json
 import os
 import time
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import cairosvg
 import cmarkgfm
@@ -13,13 +15,47 @@ from jinja2 import Environment, FileSystemLoader
 from pycti import OpenCTIConnectorHelper, StixCyberObservableTypes
 from pygal_maps_world.i18n import COUNTRIES
 from pygal_maps_world.maps import World
-from weasyprint import HTML
+from weasyprint import HTML as WeasyHTML
+from weasyprint.urls import URLFetcher
 
 CMARKGFM_OPTIONS = (
     cmarkgfmOptions.CMARK_OPT_GITHUB_PRE_LANG  # Use GitHub-style tags for code blocks
     | cmarkgfmOptions.CMARK_OPT_FOOTNOTES  # Parse footnotes
     | cmarkgfmOptions.CMARK_OPT_TABLE_PREFER_STYLE_ATTRIBUTES  # Use style attributes to align table cells
 )
+
+RESOURCES_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "resources"
+)
+
+
+class ResourcesOnlyURLFetcher(URLFetcher):
+    """WeasyPrint fetcher limited to ``data:`` URLs and the bundled resources."""
+
+    def __init__(self, resources_dir):
+        super().__init__(allowed_protocols={"file", "data"}, allow_redirects=False)
+        self._resources_dir = os.path.realpath(resources_dir)
+
+    def fetch(self, url, headers=None):
+        parts = urlsplit(url)
+        if parts.scheme.lower() == "file":
+            # realpath resolves "..", symlinks and URL-encoded separators
+            path = os.path.realpath(url2pathname(parts.path))
+            if (
+                parts.netloc not in ("", "localhost")
+                or os.path.commonpath([path, self._resources_dir])
+                != self._resources_dir
+            ):
+                raise ValueError(f"Not a bundled resource: {url}")
+        return super().fetch(url, headers)
+
+
+class HTML(WeasyHTML):
+    """WeasyPrint HTML restricted to the bundled resources unless told otherwise."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("url_fetcher", ResourcesOnlyURLFetcher(RESOURCES_DIR))
+        super().__init__(*args, **kwargs)
 
 
 class Connector:

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """CrowdSec builder module."""
 
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 import pycountry
 from dateutil.parser import parse
@@ -10,7 +10,6 @@ from pycti import (
     OpenCTIConnectorHelper,
     StixCoreRelationship,
     StixSightingRelationship,
-    get_config_variable,
 )
 from stix2 import (
     AttackPattern,
@@ -24,7 +23,10 @@ from stix2 import (
 )
 
 from .constants import CVE_REGEX, FAKE_INDICATOR_ID, MITRE_URL
-from .helper import clean_config, handle_none_cti_value
+from .helper import handle_none_cti_value
+
+if TYPE_CHECKING:
+    from .settings import ConnectorSettings
 
 
 def _get_confidence_level(confidence: str) -> int:
@@ -44,118 +46,37 @@ class CrowdSecBuilder:
     helper: OpenCTIConnectorHelper
 
     def __init__(
-        self, helper: OpenCTIConnectorHelper, config: Dict, cti_data: Dict
+        self,
+        helper: OpenCTIConnectorHelper,
+        config: "ConnectorSettings",
+        cti_data: Dict,
     ) -> None:
         self.helper = helper
-        self.update_existing_data = get_config_variable(
-            "CONNECTOR_UPDATE_EXISTING_DATA",
-            ["connector", "update_existing_data"],
-            config,
-            False,
-        )
+        self.update_existing_data = config.connector.update_existing_data
         self.crowdsec_ent_name = "CrowdSec"
         self.crowdsec_ent_desc = "Curated Threat Intelligence Powered by the Crowd"
         self.crowdsec_ent = None
         self.bundle_objects = []
-        self.labels_scenario_name = get_config_variable(
-            "CROWDSEC_LABELS_SCENARIO_NAME",
-            ["crowdsec", "labels_scenario_name"],
-            config,
-            default=True,
+        crowdsec_config = config.crowdsec
+        self.labels_scenario_name = crowdsec_config.labels_scenario_name
+        self.labels_scenario_label = crowdsec_config.labels_scenario_label
+        self.labels_scenario_color = crowdsec_config.labels_scenario_color
+        self.labels_cve = crowdsec_config.labels_cve
+        self.labels_cve_color = crowdsec_config.labels_cve_color
+        self.labels_behavior = crowdsec_config.labels_behavior
+        self.labels_behavior_color = crowdsec_config.labels_behavior_color
+        self.labels_mitre = crowdsec_config.labels_mitre
+        self.labels_mitre_color = crowdsec_config.labels_mitre_color
+        self.labels_reputation = crowdsec_config.labels_reputation
+        self.labels_reputation_malicious_color = (
+            crowdsec_config.labels_reputation_malicious_color
         )
-        self.labels_scenario_label = get_config_variable(
-            "CROWDSEC_LABELS_SCENARIO_LABEL",
-            ["crowdsec", "labels_scenario_label"],
-            config,
-            default=True,
+        self.labels_reputation_suspicious_color = (
+            crowdsec_config.labels_reputation_suspicious_color
         )
-        self.labels_scenario_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_SCENARIO_COLOR",
-                ["crowdsec", "labels_scenario_color"],
-                config,
-                default="#2E2A14",
-            )
-        )
-        self.labels_cve = get_config_variable(
-            "CROWDSEC_LABELS_CVE",
-            ["crowdsec", "labels_cve"],
-            config,
-            default=False,
-        )
-        self.labels_cve_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_CVE_COLOR",
-                ["crowdsec", "labels_cve_color"],
-                config,
-                default="#800080",
-            )
-        )
-        self.labels_behavior = get_config_variable(
-            "CROWDSEC_LABELS_BEHAVIOR",
-            ["crowdsec", "labels_behavior"],
-            config,
-            default=False,
-        )
-        self.labels_behavior_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_BEHAVIOR_COLOR",
-                ["crowdsec", "labels_behavior_color"],
-                config,
-                default="#808000",
-            )
-        )
-        self.labels_mitre = get_config_variable(
-            "CROWDSEC_LABELS_MITRE",
-            ["crowdsec", "labels_mitre"],
-            config,
-            default=False,
-        )
-        self.labels_mitre_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_MITRE_COLOR",
-                ["crowdsec", "labels_mitre_color"],
-                config,
-                default="#000080",
-            )
-        )
-        self.labels_reputation = get_config_variable(
-            "CROWDSEC_LABELS_REPUTATION",
-            ["crowdsec", "labels_reputation"],
-            config,
-            default=False,
-        )
-        self.labels_reputation_malicious_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_REPUTATION_MALICIOUS_COLOR",
-                ["crowdsec", "labels_reputation_malicious_color"],
-                config,
-                default="#FF0000",
-            )
-        )
-        self.labels_reputation_suspicious_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_REPUTATION_SUSPICIOUS_COLOR",
-                ["crowdsec", "labels_reputation_suspicious_color"],
-                config,
-                default="#FFA500",
-            )
-        )
-        self.labels_reputation_safe_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_REPUTATION_SAFE_COLOR",
-                ["crowdsec", "labels_reputation_safe_color"],
-                config,
-                default="#00BFFF",
-            )
-        )
-        self.labels_reputation_known_color = clean_config(
-            get_config_variable(
-                "CROWDSEC_LABELS_REPUTATION_KNOWN_COLOR",
-                ["crowdsec", "labels_reputation_known_color"],
-                config,
-                default="#808080",
-            )
+        self.labels_reputation_safe_color = crowdsec_config.labels_reputation_safe_color
+        self.labels_reputation_known_color = (
+            crowdsec_config.labels_reputation_known_color
         )
 
         # Parse data from CTI response

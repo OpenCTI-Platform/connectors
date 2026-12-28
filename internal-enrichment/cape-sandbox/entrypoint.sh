@@ -4,4 +4,4 @@
 cd /opt/opencti-connector-cape-sandbox
 
 # Launch the worker
-python3 cape-sandbox.py
+python3 main.py

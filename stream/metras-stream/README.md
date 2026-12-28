@@ -34,19 +34,12 @@ volatile STIX ID, so updates/deletes resolve to the same entry across re-imports
 
 ## Configuration
 
-| Env var | Required | Default | Description |
-|---|---|---|---|
-| `OPENCTI_URL` / `OPENCTI_TOKEN` / `CONNECTOR_ID` | yes | — | Standard connector settings |
-| `CONNECTOR_NAME` | no | `Metras-Stream` | Connector name |
-| `CONNECTOR_SCOPE` | no | `Metras` | Scope |
-| `CONNECTOR_LIVE_STREAM_ID` | yes | — | UUID of an **activated** live stream collection |
-| `CONNECTOR_LOG_LEVEL` | no | `error` | Log level |
-| `METRAS_API_BASE_URL` | no | `https://api.metras.sa/api` | Metras API base URL |
-| `METRAS_API_KEY` | yes | — | Metras API key |
-| `METRAS_VERIFY_SSL` | no | `true` | Verify TLS certificates |
-| `METRAS_BLOCKLIST_ACTION` | no | `ALERT` | `ALERT` or `BLOCK` |
-| `METRAS_BLOCKLIST_PLATFORM` | no | `windows` | `windows` / `linux` / `darwin` |
-| `METRAS_BLOCKLIST_SEVERITY` | no | `Medium` | `Informational`…`Critical` |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+
+`CONNECTOR_LIVE_STREAM_ID` must be the UUID of an **activated** live stream collection.
 
 ## Usage
 ```bash

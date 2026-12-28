@@ -1,0 +1,19 @@
+version: '3'
+services:
+  connector-offensive-agency:
+    image: opencti/connector-offensive-agency:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=Offensive Agency # optional (default: 'Offensive Agency')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_DURATION_PERIOD=PT12H # optional, ISO 8601 interval between two runs (default: 'PT12H')
+      # Parameters of the offensive.agency connector
+      # - OFFENSIVE_AGENCY_IMPORT_START_DATE=P7D # optional, first run only (default: 'P7D')
+      # - OFFENSIVE_AGENCY_MIN_LEVEL=confirmed # optional, 'confirmed' or 'probable' (default: 'confirmed')
+      # - OFFENSIVE_AGENCY_IMPORT_DOMAINS=true # optional (default: true)
+      # - OFFENSIVE_AGENCY_INDICATOR_VALIDITY=P30D # optional (default: 'P30D')
+    restart: always

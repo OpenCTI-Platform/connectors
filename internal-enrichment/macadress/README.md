@@ -29,7 +29,7 @@ Appended STIX objects:
 
 ## Behavior and safety
 
-- **Max TLP check** (`OpenCTIConnectorHelper.check_max_tlp`) - observables above `CONNECTOR_MAX_TLP` are skipped.
+- **Max TLP check** (`InternalEnrichmentConnector.is_entity_tlp_allowed` from connectors-sdk) - observables with any TLP above `CONNECTOR_MAX_TLP` are skipped.
 - A `400` from the API (not a MAC address) and an invalid result return the original bundle unchanged.
 - `401` / `403` / `429` / `5xx` are raised so the failure is visible in the OpenCTI UI.
 - Playbook compatible (`playbook_compatible=True`).
@@ -41,19 +41,12 @@ Appended STIX objects:
 
 ## Configuration
 
-| Env var | Required | Default | Description |
-|---|---|---|---|
-| `OPENCTI_URL` / `OPENCTI_TOKEN` / `CONNECTOR_ID` | yes | - | Standard connector settings |
-| `CONNECTOR_NAME` | no | `macadress.com` | Connector name |
-| `CONNECTOR_SCOPE` | no | `mac-addr` | Observable types to enrich |
-| `CONNECTOR_AUTO` | no | `false` | Auto-enrich on observable creation |
-| `CONNECTOR_LOG_LEVEL` | no | `info` | Log level |
-| `CONNECTOR_MAX_TLP` | no | `TLP:AMBER` | Max TLP to enrich. Replaces the deprecated `MACADRESS_MAX_TLP` |
-| `MACADRESS_API_BASE_URL` | no | `https://api.macadress.com` | API base URL |
-| `MACADRESS_API_KEY` | yes | - | macadress.com API key |
-| `MACADRESS_DEFAULT_SCORE` | no | `30` | Score written on the observable |
-| `MACADRESS_CREATE_NOTE` | no | `true` | Attach the analysis summary as a Note |
-| `MACADRESS_CREATE_VENDOR_IDENTITY` | no | `true` | Create and link the vendor Organization identity |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+
+`MACADRESS_API_KEY` is required. `CONNECTOR_MAX_TLP` replaces the deprecated `MACADRESS_MAX_TLP`.
 
 ## Usage
 

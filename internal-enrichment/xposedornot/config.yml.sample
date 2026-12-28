@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost:8080'
+  token: 'ChangeMe'
+
+connector:
+  id: 'c6b0f5f2-c47e-4d49-92a9-10371b40f5d8' # Optional (default: 'c6b0f5f2-c47e-4d49-92a9-10371b40f5d8'), set a unique UUIDv4 per instance
+  #name: 'XposedOrNot' # Optional (default: 'XposedOrNot')
+  #scope: 'Email-Addr' # Optional (default: ['Email-Addr'])
+  #log_level: 'error' # Optional (default: 'error')
+  #auto: false # Optional (default: false), the keyless API is rate limited; keep false or set an api_key
+  #max_tlp: 'amber' # Optional (default: 'amber'), max TLP of observables the connector may enrich
+
+xposedornot:
+  #api_key: 'ChangeMe' # Optional (default: null), leave unset to use the free keyless community API
+  api_base_url: 'https://api.xposedornot.com' # Optional (default: 'https://api.xposedornot.com'), keeps the section a mapping
+  #tlp_level: 'amber' # Optional (default: 'amber'), TLP applied to the summary note
+  #max_note_breaches: 50 # Optional (default: 50), breaches tabulated in the summary note, newest first; 0 renders every breach
+  #update_score: false # Optional (default: false)

@@ -1,2 +1,1 @@
-pycti==7.261008.0
-stix-shifter==8.0.2
+pycti==7.261224.0

@@ -8,7 +8,6 @@ services:
       - OPENCTI_TOKEN=ChangeMe
       # Connector
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
       - CONNECTOR_NAME=Vulners
       - CONNECTOR_SCOPE=Vulnerability
       - CONNECTOR_AUTO=true # Enable/disable auto-enrichment of entities

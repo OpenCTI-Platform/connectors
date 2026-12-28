@@ -1,5 +1,6 @@
 import unittest
 
+import requests
 import responses
 from src.google_client.client import GoogleDNSClient
 
@@ -148,3 +149,20 @@ class GoogleDNSClientTest(unittest.TestCase):
         )
         results = self.client.txt("google.com")
         self.assertTrue("v=spf1 include:_spf.google.com ~all" in results)
+
+    @responses.activate
+    def test_request_error_is_raised(self):
+        responses.get(
+            url="https://dns.google.com/resolve",
+            body=requests.exceptions.ConnectionError("dns.google.com unreachable"),
+        )
+        with self.assertRaisesRegex(
+            requests.exceptions.ConnectionError, "dns.google.com unreachable"
+        ):
+            self.client.a("example.com")
+
+    @responses.activate
+    def test_invalid_response_is_raised(self):
+        responses.get(url="https://dns.google.com/resolve", body="not json")
+        with self.assertRaises(requests.exceptions.JSONDecodeError):
+            self.client.ns("example.com")

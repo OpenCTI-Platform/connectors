@@ -1,0 +1,28 @@
+{
+  "title": "SiberKapan",
+  "slug": "siberkapan",
+  "description": "SiberKapan is a threat intelligence platform based in Turkey. Its IP reputation data comes only from its own sensors (honeypots, Fail2ban, nginx and web sensors), and its domain data comes from its own phishing detection (Certificate Transparency monitoring, mostly brands operating in Turkey) and from the public USOM list of the Turkish national CERT.\n\nThis connector enriches IPv4 addresses, domain names, hostnames and URLs using the public SiberKapan API, which needs no API key. A listed IPv4 address gets the SiberKapan threat score, the observed attack types and the background noise class as labels, a link to its SiberKapan page and, optionally, its autonomous system. A listed domain name, hostname or URL gets a score derived from the record criticality and labels for its category and origin. When only a parent domain is listed (for example `example.test` for `login.example.test`), the connector creates the parent domain and links the enriched entity to it.",
+  "short_description": "Enriches IPv4 addresses, domains, hostnames and URLs with SiberKapan threat intelligence: honeypot and sensor IP reputation, and phishing and malware domains (SiberKapan detection and USOM). Public API, no key needed.",
+  "logo": "internal-enrichment/siberkapan/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Brand, Digital Risk & Underground Exposure"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Free",
+  "contact": "https://github.com/OktayAlver",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://siberkapan.org",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/siberkapan",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-siberkapan",
+  "container_type": "INTERNAL_ENRICHMENT"
+}

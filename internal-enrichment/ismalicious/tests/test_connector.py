@@ -6,7 +6,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 from connector import ConnectorSettings, IsMaliciousConnector
-from connector.ismalicious import USER_AGENT
+from connector.ismalicious import USER_AGENT, build_credential
+
+# The X-API-KEY value shown on the isMalicious account page: Base64 of
+# apiKey:apiSecret (here "test-key:test-secret").
+CREDENTIAL = "dGVzdC1rZXk6dGVzdC1zZWNyZXQ="
 
 
 def _make_settings(**ismalicious: Any) -> ConnectorSettings:
@@ -22,7 +26,7 @@ def _make_settings(**ismalicious: Any) -> ConnectorSettings:
                         "token": "opencti-token",
                     },
                     "connector": {},
-                    "ismalicious": {"api_key": "test-credential", **ismalicious},
+                    "ismalicious": {"api_key": CREDENTIAL, **ismalicious},
                 }
             )
 
@@ -30,7 +34,7 @@ def _make_settings(**ismalicious: Any) -> ConnectorSettings:
 
 
 def _make_connector(
-    api_key: str = "test-credential", **ismalicious: Any
+    api_key: str = CREDENTIAL, **ismalicious: Any
 ) -> tuple[IsMaliciousConnector, MagicMock]:
     config = _make_settings(api_key=api_key, **ismalicious)
     helper = MagicMock()
@@ -44,7 +48,7 @@ def test_call_api_uses_check_endpoint_and_x_api_key(mock_get):
     mock_response.json.return_value = {"malicious": False}
     mock_get.return_value = mock_response
 
-    connector, _helper = _make_connector(api_key="base64-credential")
+    connector, _helper = _make_connector(api_key=CREDENTIAL)
 
     result = connector._call_api("8.8.8.8")
 
@@ -52,7 +56,7 @@ def test_call_api_uses_check_endpoint_and_x_api_key(mock_get):
         "https://api.ismalicious.com/check",
         params={"query": "8.8.8.8", "enrichment": "standard"},
         headers={
-            "X-API-KEY": "base64-credential",
+            "X-API-KEY": CREDENTIAL,
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         },
@@ -69,7 +73,7 @@ def test_call_api_strips_trailing_slash_from_api_url(mock_get):
 
     config = _make_settings(
         api_url="https://api.ismalicious.com/",
-        api_key="test-key",
+        api_key=CREDENTIAL,
     )
     helper = MagicMock()
     helper.api.label.read_or_create_unchecked = MagicMock()
@@ -81,7 +85,7 @@ def test_call_api_strips_trailing_slash_from_api_url(mock_get):
         "https://api.ismalicious.com/check",
         params={"query": "evil.example", "enrichment": "standard"},
         headers={
-            "X-API-KEY": "test-key",
+            "X-API-KEY": CREDENTIAL,
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         },
@@ -119,6 +123,79 @@ def test_call_api_logs_actionable_message_on_401_and_429(mock_get):
 
         assert connector._call_api("8.8.8.8") is None
         assert expected in helper.log_error.call_args.args[0]
+
+
+@patch("connector.ismalicious.requests.get")
+def test_call_api_logs_the_api_explanation_of_a_401(mock_get):
+    connector, helper = _make_connector()
+    response = requests.Response()
+    response.status_code = 401
+    response._content = (
+        b'{"error":"Unauthorized","message":"Invalid API key: the secret is missing"}'
+    )
+    mock_response = MagicMock()
+    mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "401 error", response=response
+    )
+    mock_get.return_value = mock_response
+
+    assert connector._call_api("8.8.8.8") is None
+    assert "the secret is missing" in helper.log_error.call_args.args[0]
+
+
+@pytest.mark.parametrize(
+    "api_key, api_secret, expected",
+    [
+        pytest.param(CREDENTIAL, None, CREDENTIAL, id="x_api_key_value"),
+        pytest.param(
+            f"  {CREDENTIAL}\n", None, CREDENTIAL, id="x_api_key_value_spaces"
+        ),
+        pytest.param(
+            CREDENTIAL, "ignored", CREDENTIAL, id="x_api_key_value_and_secret"
+        ),
+        pytest.param("test-key", "test-secret", CREDENTIAL, id="key_and_secret"),
+        pytest.param("test-key:test-secret", None, CREDENTIAL, id="clear_pair"),
+    ],
+)
+def test_build_credential(api_key, api_secret, expected):
+    assert build_credential(api_key, api_secret) == expected
+
+
+@pytest.mark.parametrize(
+    "api_key, api_secret",
+    [
+        pytest.param("test-key", None, id="key_alone"),
+        pytest.param("dGVzdC1rZXk=", None, id="base64_of_key_alone"),
+        pytest.param("test-key:", None, id="empty_secret"),
+        pytest.param("test-key", "  ", id="blank_api_secret"),
+        pytest.param("", None, id="empty"),
+        pytest.param("test-key:other", "test-secret", id="pair_and_api_secret"),
+        pytest.param("", "test-secret", id="empty_key_and_secret"),
+        pytest.param("  ", "test-secret", id="blank_key_and_secret"),
+    ],
+)
+def test_build_credential_refuses_a_key_without_its_secret(api_key, api_secret):
+    with pytest.raises(ValueError, match="ISMALICIOUS_API_SECRET"):
+        build_credential(api_key, api_secret)
+
+
+@patch("connector.ismalicious.requests.get")
+def test_key_without_secret_fails_at_startup_without_calling_the_api(mock_get):
+    with pytest.raises(ValueError, match="without its secret"):
+        _make_connector(api_key="test-key")
+    mock_get.assert_not_called()
+
+
+@patch("connector.ismalicious.requests.get")
+def test_key_and_secret_are_sent_as_the_x_api_key_value(mock_get):
+    mock_response = MagicMock()
+    mock_response.json.return_value = {"malicious": False}
+    mock_get.return_value = mock_response
+
+    connector, _helper = _make_connector(api_key="test-key", api_secret="test-secret")
+    connector._call_api("8.8.8.8")
+
+    assert mock_get.call_args.kwargs["headers"]["X-API-KEY"] == CREDENTIAL
 
 
 def test_user_agent_identifies_the_connector():
@@ -216,10 +293,8 @@ def _enrich(connector, api_data, value="203.0.113.7"):
     stix_entity = {"id": "ipv4-addr--test", "value": value}
     with (
         patch.object(connector, "_call_api", return_value=api_data),
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = True
         result = connector._process_message(
             {
                 "event_type": "INTERNAL_ENRICHMENT",
@@ -261,7 +336,9 @@ def test_infrastructure_only_observable_is_not_reported_as_threat():
     assert "Detected by" not in description
 
 
-def _message(entity_type="IPv4-Addr", value="203.0.113.7", from_playbook=False):
+def _message(
+    entity_type="IPv4-Addr", value="203.0.113.7", from_playbook=False, tlp=None
+):
     from connector.ismalicious import STIX_EXT_OCTI_SCO
 
     entity = {
@@ -271,7 +348,12 @@ def _message(entity_type="IPv4-Addr", value="203.0.113.7", from_playbook=False):
     }
     message = {
         "entity_id": entity["id"],
-        "enrichment_entity": {"entity_type": entity_type, "objectMarking": []},
+        "enrichment_entity": {
+            "entity_type": entity_type,
+            "objectMarking": (
+                [{"definition_type": "TLP", "definition": tlp}] if tlp else []
+            ),
+        },
         "stix_entity": entity,
         "stix_objects": [entity],
     }
@@ -291,10 +373,8 @@ def test_unknown_score_does_not_downgrade_existing_score(api_data, expected_verd
     message = _message()
     with (
         patch.object(connector, "_call_api", return_value=api_data),
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = True
         result = connector._process_message(message)
     assert message["stix_entity"]["extensions"][STIX_EXT_OCTI_SCO]["score"] == 85
     assert all(
@@ -314,10 +394,8 @@ def test_missing_or_below_threshold_score_does_not_enrich(api_data):
     connector, helper = _make_connector(min_score=60)
     with (
         patch.object(connector, "_call_api", return_value=api_data),
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = True
         result = connector._process_message(_message())
     assert "skipping" in result
     stix2_cls.put_attribute_in_extension.assert_not_called()
@@ -340,10 +418,8 @@ def test_non_malicious_response_keeps_api_score_for_supported_types(entity_type,
             "_call_api",
             return_value={"malicious": False, "riskScore": {"score": 42}},
         ),
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = True
         result = connector._process_message(_message(entity_type, value))
     written_scores = [
         call.args[3]
@@ -357,12 +433,8 @@ def test_non_malicious_response_keeps_api_score_for_supported_types(entity_type,
 
 def test_tlp_exclusion_never_calls_api():
     connector, helper = _make_connector()
-    with (
-        patch.object(connector, "_call_api") as api_call,
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
-    ):
-        helper_cls.check_max_tlp.return_value = False
-        result = connector._process_message(_message())
+    with (patch.object(connector, "_call_api") as api_call,):
+        result = connector._process_message(_message(tlp="TLP:RED"))
     assert result == "TLP too high, skipping enrichment"
     api_call.assert_not_called()
     helper.send_stix2_bundle.assert_not_called()
@@ -372,10 +444,8 @@ def test_api_failure_leaves_observable_unchanged():
     connector, helper = _make_connector()
     with (
         patch.object(connector, "_call_api", return_value=None),
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = True
         result = connector._process_message(_message())
     assert result == "API call failed for 203.0.113.7"
     stix2_cls.put_attribute_in_extension.assert_not_called()
@@ -384,12 +454,14 @@ def test_api_failure_leaves_observable_unchanged():
 
 def _playbook_skip(connector, message, api_data=None, tlp_ok=True):
     """Run a playbook message through _process_message with the given API answer."""
+    if not tlp_ok:
+        message["enrichment_entity"]["objectMarking"] = [
+            {"definition_type": "TLP", "definition": "TLP:RED"}
+        ]
     with (
         patch.object(connector, "_call_api", return_value=api_data) as api_call,
-        patch("connector.ismalicious.OpenCTIConnectorHelper") as helper_cls,
         patch("connector.ismalicious.OpenCTIStix2") as stix2_cls,
     ):
-        helper_cls.check_max_tlp.return_value = tlp_ok
         result = connector._process_message(message)
     return result, api_call, stix2_cls
 
@@ -459,3 +531,110 @@ def test_out_of_scope_entity_never_calls_api():
     assert result == "Entity not in connector scope, skipping"
     api_call.assert_not_called()
     helper.send_stix2_bundle.assert_not_called()
+
+
+def test_one_tlp_above_max_never_calls_api():
+    """Every TLP of the entity is checked, not only the last one."""
+    connector, helper = _make_connector()
+    message = _message()
+    message["enrichment_entity"]["objectMarking"] = [
+        {"definition_type": "TLP", "definition": "TLP:RED"},
+        {"definition_type": "TLP", "definition": "TLP:GREEN"},
+    ]
+    with patch.object(connector, "_call_api") as api_call:
+        result = connector._process_message(message)
+    assert result == "TLP too high, skipping enrichment"
+    api_call.assert_not_called()
+
+
+# An IP the API scores "high" from its threat listings while no scanner flags
+# it: `malicious` is false and the API's decision is
+# evidence.recommendedAction.
+HIGH_RISK_UNFLAGGED_IP = {
+    "malicious": False,
+    "riskScore": {"score": 79, "level": "high"},
+    "classification": {"primary": "malware"},
+    "sources": [
+        {"name": "Feed A", "category": "malware", "threatClass": "threat"},
+        {"name": "Feed B", "category": "botnet", "threatClass": "threat"},
+    ],
+    "evidence": {"verdict": "high", "recommendedAction": "escalate"},
+}
+
+
+def test_high_risk_ip_without_scanner_flag_is_labelled_and_described_as_high_risk():
+    connector, _helper = _make_connector()
+
+    assert connector._get_labels(HIGH_RISK_UNFLAGGED_IP) == [
+        "malicious",
+        "malware",
+        "botnet",
+    ]
+    result, description = _enrich(connector, HIGH_RISK_UNFLAGGED_IP)
+
+    assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 79)"
+    assert "**High risk** - Detected by 2 source(s)" in description
+    assert "Recommended action: escalate" in description
+    assert "Not flagged" not in description
+
+
+def test_risk_level_fallback_does_not_invent_a_recommended_action():
+    connector, _helper = _make_connector()
+    api_data = {
+        "malicious": False,
+        "riskScore": {"score": 65, "level": "high"},
+        "sources": [{"name": "Feed A", "category": "malware"}],
+    }
+
+    result, description = _enrich(connector, api_data)
+
+    assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 65)"
+    assert "**High risk** - Detected by 1 source(s)" in description
+    assert "recommend" not in description.lower()
+
+
+@pytest.mark.parametrize(
+    "action, status, label",
+    [
+        ("block", "malicious", "malicious"),
+        ("escalate", "high risk", "malicious"),
+        ("review", "suspicious", "suspicious"),
+        ("monitor", "low risk", None),
+        ("allow", "not flagged as malicious", None),
+    ],
+)
+def test_verdict_follows_the_recommended_action(action, status, label):
+    from connector.ismalicious import verdict_of
+
+    body = {"malicious": False, "evidence": {"recommendedAction": action}}
+    assert verdict_of(body) == (status, label, action)
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        (
+            {"malicious": False, "riskScore": {"score": 85, "level": "critical"}},
+            "high risk",
+        ),
+        (
+            {"malicious": False, "riskScore": {"score": 65, "level": "high"}},
+            "high risk",
+        ),
+        (
+            {"malicious": False, "riskScore": {"score": 45, "level": "medium"}},
+            "suspicious",
+        ),
+        ({"malicious": True, "riskScore": {"score": 30, "level": "low"}}, "malicious"),
+        (
+            {"malicious": False, "riskScore": {"score": 10, "level": "safe"}},
+            "not flagged as malicious",
+        ),
+        ({"evidence": None}, "unknown"),
+        ({}, "unknown"),
+    ],
+)
+def test_without_recommended_action_a_high_risk_is_never_not_flagged(body, status):
+    from connector.ismalicious import verdict_of
+
+    assert verdict_of(body)[0] == status

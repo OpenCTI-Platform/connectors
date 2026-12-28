@@ -8,17 +8,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 import stix2
 import yaml
+from connectors_sdk.models import TLPMarking
 from crowdstrike_feeds_services.client.base_api import BaseCrowdstrikeClient
 from crowdstrike_feeds_services.utils import (
+    CrowdStrikeAPIError,
     create_organization,
-    get_tlp_string_marking_definition,
     timestamp_to_datetime,
 )
 from crowdstrike_feeds_services.utils.attack_lookup import (
-    AttackTechniqueLookup,
     AttackTechniqueLookupError,
+    CustomAttackTechniqueLookup,
+    GithubAttackTechniqueLookup,
 )
-from crowdstrike_feeds_services.utils.constants import DEFAULT_TLP_MARKING_DEFINITION
 
 from .actor.importer import ActorImporter
 from .importer import BaseImporter
@@ -65,9 +66,7 @@ class CrowdStrike:
         self.helper = helper
 
         scopes = self.config.crowdstrike.scopes
-        tlp_marking = self._convert_tlp_to_marking_definition(
-            self.config.crowdstrike.tlp
-        )
+        tlp_marking = TLPMarking(level=self.config.crowdstrike.tlp).to_stix2_object()
 
         create_observables = self.config.crowdstrike.create_observables
         create_indicators = self.config.crowdstrike.create_indicators
@@ -120,19 +119,24 @@ class CrowdStrike:
         # Load MITRE ATT&CK Enterprise dataset once at startup (used for ATT&CK technique ID resolution)
         self.attack_lookup = None
         try:
-            attack_version = self.config.crowdstrike.attack_version
-            attack_url_override = (
-                str(self.config.crowdstrike.attack_enterprise_url)
-                if self.config.crowdstrike.attack_enterprise_url
-                else None
-            )
-            self.attack_lookup = AttackTechniqueLookup(
-                attack_version=attack_version,
-                enterprise_attack_url=attack_url_override,
-            )
+            attack_enterprise_url = self.config.crowdstrike.attack_enterprise_url
+            if attack_enterprise_url:
+                self.attack_lookup = CustomAttackTechniqueLookup(
+                    enterprise_attack_url=str(attack_enterprise_url)
+                )
+            else:
+                self.attack_lookup = GithubAttackTechniqueLookup(
+                    attack_version=self.config.crowdstrike.attack_version
+                )
+
+            # Sources that failed before the one that provided the dataset (e.g. a missing versioned file).
+            for retrieval_error in self.attack_lookup.retrieval_errors:
+                self.helper.log_warning(
+                    f"ATT&CK Enterprise dataset source skipped: {retrieval_error}"
+                )
 
             self.helper.log_info(
-                f"Loaded ATT&CK Enterprise dataset ({attack_version}) from {self.attack_lookup.enterprise_attack_url} "
+                f"Loaded ATT&CK Enterprise dataset from {self.attack_lookup.enterprise_attack_url} "
                 f"with {len(self.attack_lookup.attack_techniques)} techniques"
             )
         except AttackTechniqueLookupError as e:
@@ -296,14 +300,6 @@ class CrowdStrike:
         return "_".join(yaml_path).upper()
 
     @classmethod
-    def _convert_tlp_to_marking_definition(
-        cls, tlp_value: str | None
-    ) -> stix2.MarkingDefinition:
-        if tlp_value is None:
-            return DEFAULT_TLP_MARKING_DEFINITION
-        return get_tlp_string_marking_definition(tlp_value)
-
-    @classmethod
     def _convert_report_status_str_to_report_status_int(cls, report_status: str) -> int:
         return cls._CONFIG_REPORT_STATUS_MAPPING[report_status.lower()]
 
@@ -331,7 +327,7 @@ class CrowdStrike:
 
         if not self.importers:
             self._error("Scope(s) not configured.")
-            return
+            raise ValueError("Scope(s) not configured.")
 
         self._info("Running CrowdStrike connector...")
 
@@ -342,27 +338,35 @@ class CrowdStrike:
             self.helper.log_info(f"Loaded state: {current_state}")
 
             new_state = current_state.copy()
+            failed_importers: list[str] = []
 
             for importer in self.importers:
                 importer_name = importer.name or importer.__class__.__name__
-                work_id = self._initiate_work(timestamp, importer_name)
-                importer_state = importer.start(work_id, new_state)
-                new_state.update(importer_state)
-
-                self._info("Storing updated new state: {0}", new_state)
-                self.helper.set_state(new_state)
-
-                connect_name = self.helper.connect_name or "CrowdStrike"
-                message = (
-                    f"{connect_name} {importer_name} successfully run, storing last_run as "
-                    + str(timestamp)
-                )
-                self.helper.api.work.to_processed(work_id, message)
+                # keep running the other importers when one fails; the failed
+                # one's state is not updated, so it retries the same range
+                # next run, but the failure is raised at the end of the run
+                try:
+                    self._run_importer(importer, importer_name, timestamp, new_state)
+                except CrowdStrikeAPIError as e:
+                    # already logged by the CrowdStrike client
+                    failed_importers.append(f"{importer_name}: {e}")
+                    continue
+                except Exception as e:  # noqa: B902
+                    self.helper.connector_logger.error(
+                        "Importer failed, running the next one",
+                        {"importer": importer_name, "error": str(e)},
+                    )
+                    failed_importers.append(f"{importer_name}: {e}")
 
             new_state[self._STATE_LAST_RUN] = self._current_unix_timestamp()
 
             self._info("Storing new state: {0}", new_state)
             self.helper.set_state(new_state)
+
+            if failed_importers:
+                raise RuntimeError(
+                    "CrowdStrike importer(s) failed: " + "; ".join(failed_importers)
+                )
 
         except (KeyboardInterrupt, SystemExit):
             self._info("CrowdStrike connector stopping...")
@@ -370,6 +374,7 @@ class CrowdStrike:
 
         except Exception as e:  # noqa: B902
             self._error("CrowdStrike connector internal error: {0}", str(e))
+            raise
 
     def run(self):
         self.helper.schedule_iso(
@@ -377,17 +382,40 @@ class CrowdStrike:
             duration_period=self.config.connector.duration_period,  # type: ignore[arg-type]
         )
 
+    def _run_importer(
+        self,
+        importer: BaseImporter,
+        importer_name: str,
+        timestamp: int,
+        state: dict[str, Any],
+    ) -> None:
+        work_id = self._initiate_work(timestamp, importer_name)
+
+        try:
+            importer_state = importer.start(work_id, state)
+        except Exception as e:  # noqa: B902
+            self.helper.api.work.to_processed(work_id, str(e), in_error=True)
+            raise
+
+        state.update(importer_state)
+
+        self._info("Storing updated new state: {0}", state)
+        self.helper.set_state(state)
+
+        connect_name = self.helper.connect_name or "CrowdStrike"
+        message = (
+            f"{connect_name} {importer_name} successfully run, storing last_run as "
+            + str(timestamp)
+        )
+        self.helper.api.work.to_processed(work_id, message)
+
     def _initiate_work(self, timestamp: int, importer_name: str) -> str:
         datetime_str = timestamp_to_datetime(timestamp)
         friendly_name = (
             f"{self.helper.connect_name}/{importer_name} run @ {datetime_str}"
         )
-        connect_id = self.helper.connect_id
-        if not connect_id:
-            raise ValueError("OpenCTI helper connect_id is not set")
-
         work_id = self.helper.api.work.initiate_work(
-            cast(str, connect_id), friendly_name
+            self.config.connector.id, friendly_name
         )
         work_id = cast(str, work_id)
 

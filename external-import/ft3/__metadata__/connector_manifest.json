@@ -20,6 +20,7 @@
   "subscription_link": "https://github.com/stripe/ft3",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/ft3",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-ft3",
   "container_type": "EXTERNAL_IMPORT"

@@ -19,13 +19,14 @@ from abc import ABC
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from connectors_sdk.logger._class_logger import _ClassLoggerMixin
 from pydantic import BaseModel, ConfigDict, PrivateAttr, field_serializer
 
 if TYPE_CHECKING:
     from pycti import OpenCTIConnectorHelper
 
 
-class _StateClient:
+class _StateClient(_ClassLoggerMixin):
     """State client for managing states on OpenCTI.
     It is used internally by `BaseConnectorState` to handle the actual communication with OpenCTI.
     Connector developers should not interact with this class directly.
@@ -45,17 +46,24 @@ class _StateClient:
 
     def load_state(self) -> dict[str, Any]:
         """Get connector's state stored on OpenCTI."""
-        return self._helper.get_state() or {}
+        state = self._helper.get_state() or {}
+
+        self.logger.debug("Raw state loaded from OpenCTI", meta={"state": state})
+
+        return state
 
     def save_state(self, state: BaseConnectorState) -> None:
         """Save state's fields as connector's state on OpenCTI."""
         # Send both declared and extra fields (but not private attributes)
-        self._helper.set_state(state.to_json())
+        state_dict = state.to_json()
+        self._helper.set_state(state_dict)
         # Ensure the state is updated immediately on OpenCTI (instead of waiting for the next ping)
         self._helper.force_ping()
 
+        self.logger.debug("State saved to OpenCTI", meta={"state": state_dict})
 
-class BaseConnectorState(BaseModel, ABC):
+
+class BaseConnectorState(_ClassLoggerMixin, BaseModel, ABC):
     """Base class for connectors states.
     It must be subclassed per connectors types.
     All fields defined in this model MUST be JSON serializable as they will be stored as JSON
@@ -112,6 +120,8 @@ class BaseConnectorState(BaseModel, ABC):
         # Wrap the helper to prepare state API calls properly
         self._client = _StateClient(helper)
 
+        self.logger.debug("Dependencies injected into state")
+
     def to_json(self) -> dict[str, Any]:
         """Get the state as a JSON-serializable dict.
         Used before saving the state to OpenCTI, or for logging purposes.
@@ -129,6 +139,8 @@ class BaseConnectorState(BaseModel, ABC):
     def load(self, force: bool = False) -> None:
         """Load the state from OpenCTI.
         This will overwrite the instance's fields with the connector's state stored on OpenCTI.
+        The fields that the stored state does not hold go back to their default (e.g. after
+        a state reset from the OpenCTI UI).
         If the state instance has potential unsaved changes, a warning will be raised and
         the state will NOT be loaded, to prevent unintentional data loss.
 
@@ -150,14 +162,22 @@ class BaseConnectorState(BaseModel, ABC):
             )
             return
 
-        raw_state = self._client.load_state()
-        for key, value in raw_state.items():
-            # Prevent potential conflicts with private attributes
-            # (not likely but possible)
-            if key in ("_client", "_can_be_loaded"):
-                continue
-
-            setattr(self, key, value)
+        # Prevent potential conflicts with private attributes
+        # (not likely but possible)
+        raw_state = {
+            key: value
+            for key, value in self._client.load_state().items()
+            if key not in ("_client", "_can_be_loaded")
+        }
+        # Rebuild the whole state from what OpenCTI holds: missing fields take their
+        # default (e.g. after a state reset from the UI), and an invalid value raises
+        # before this instance is modified. Private attributes are kept.
+        loaded = type(self).model_validate(raw_state)
+        object.__setattr__(self, "__dict__", loaded.__dict__)
+        object.__setattr__(self, "__pydantic_extra__", loaded.__pydantic_extra__)
+        object.__setattr__(
+            self, "__pydantic_fields_set__", loaded.__pydantic_fields_set__
+        )
 
         # Prevent loading the state again before `save` is called
         # (to avoid overwriting potential unsaved changes)

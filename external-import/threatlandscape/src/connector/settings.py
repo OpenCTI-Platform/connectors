@@ -3,10 +3,11 @@ from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    ListFromString,
 )
-from pydantic import Field, HttpUrl
+from pydantic import Field, HttpUrl, SecretStr
 
 
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
@@ -18,6 +19,24 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     name: str = Field(
         description="The name of the connector.",
         default="Threat Landscape",
+    )
+    scope: ListFromString = Field(
+        description=(
+            "The STIX object types this connector imports. "
+            "Adjust to match the selected feed (e.g. 'indicator,identity' for the 'ioc' feed)."
+        ),
+        default=[
+            "indicator",
+            "report",
+            "threat-actor",
+            "malware",
+            "campaign",
+            "intrusion-set",
+            "attack-pattern",
+            "vulnerability",
+            "identity",
+            "location",
+        ],
     )
     duration_period: timedelta = Field(
         description="The period of time to await between two runs of the connector.",
@@ -34,7 +53,7 @@ class ThreatLandscapeConfig(BaseConfigModel):
         description="Base URL of the Threat Landscape REST API.",
         default="https://api.threatlandscape.io/rest/v1",
     )
-    api_key: str = Field(
+    api_key: SecretStr = Field(
         description="API key sent in the 'apikey' request header.",
     )
     import_since: timedelta = Field(
@@ -67,7 +86,7 @@ class ThreatLandscapeConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """
     Top-level settings combining standard connector config with
     Threat Landscape-specific parameters.

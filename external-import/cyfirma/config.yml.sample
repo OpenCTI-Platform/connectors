@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  #name: 'CYFIRMA' # Optional (default: 'CYFIRMA')
+  #scope: 'cyfirma' # Optional (default: ['cyfirma'])
+  #log_level: 'error' # Optional (default: 'error')
+  #duration_period: 'PT1H' # Optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+
+cyfirma:
+  api_base_url: 'ChangeMe'
+  api_key: 'ChangeMe'
+  #tlp_level: 'clear' # Optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  #tailored_iocs: true # Optional (default: true)
+  #look_back_days: 7 # Optional, between 1 and 7 (default: 7)
+  #tailored_vulnerabilities: true # Optional (default: true)

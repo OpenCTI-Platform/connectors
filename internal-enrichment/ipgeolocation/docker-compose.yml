@@ -1,0 +1,30 @@
+services:
+  connector-ipgeolocation:
+    image: opencti/connector-ipgeolocation:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      # From inside Docker, localhost is the container itself: use the URL OpenCTI is
+      # reachable at, e.g. http://opencti:8080 when both run in the same compose project.
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=IPGeolocation.io # Optional (default: 'IPGeolocation.io')
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # Optional (default: ['IPv4-Addr', 'IPv6-Addr'])
+      # - CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      # - CONNECTOR_AUTO=false # Optional (default: false)
+      # - CONNECTOR_MAX_TLP=TLP:AMBER+STRICT # Optional (default: 'TLP:AMBER+STRICT')
+      # Custom parameters for IPGeolocation.io
+      - IPGEOLOCATION_API_KEY=ChangeMe
+      # - IPGEOLOCATION_API_BASE_URL=https://api.ipgeolocation.io # Optional (default: 'https://api.ipgeolocation.io')
+      # - IPGEOLOCATION_TIMEOUT=30 # Optional (default: 30)
+      # - IPGEOLOCATION_INCLUDE_SECURITY=true # Optional (default: true)
+      # - IPGEOLOCATION_INCLUDE_ABUSE=true # Optional (default: true)
+      # - IPGEOLOCATION_INCLUDE_HOSTNAME=true # Optional (default: true)
+      # - IPGEOLOCATION_TLP_LEVEL=clear # Optional (default: 'clear')
+      # - IPGEOLOCATION_CREATE_LABELS=true # Optional (default: true)
+      # - IPGEOLOCATION_CREATE_RELATIONSHIPS=true # Optional (default: true)
+      # - IPGEOLOCATION_CREATE_INDICATOR=false # Optional (default: false)
+      # - IPGEOLOCATION_INDICATOR_THRESHOLD=50 # Optional (default: 50)
+      # - IPGEOLOCATION_CREATE_NOTE=true # Optional (default: true)
+    restart: always

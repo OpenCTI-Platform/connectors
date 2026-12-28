@@ -5,16 +5,15 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=3dc00c31-f8f4-470b-bfb4-35a11ccd5c75
-      - CONNECTOR_NAME=macadress.com
-      - CONNECTOR_SCOPE=mac-addr
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
-      - CONNECTOR_AUTO=false
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_MAX_TLP=TLP:AMBER
-      - MACADRESS_API_BASE_URL=https://api.macadress.com
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=macadress.com # Optional (default: 'macadress.com')
+      # - CONNECTOR_SCOPE=mac-addr # Optional (default: ['mac-addr'])
+      # - CONNECTOR_AUTO=false # Optional (default: false)
+      # - CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      # - CONNECTOR_MAX_TLP=amber # Optional (default: 'amber')
       - MACADRESS_API_KEY=ChangeMe
-      - MACADRESS_DEFAULT_SCORE=30
-      - MACADRESS_CREATE_NOTE=true
-      - MACADRESS_CREATE_VENDOR_IDENTITY=true
+      # - MACADRESS_API_BASE_URL=https://api.macadress.com # Optional (default: 'https://api.macadress.com')
+      # - MACADRESS_DEFAULT_SCORE=30 # Optional (default: 30)
+      # - MACADRESS_CREATE_NOTE=true # Optional (default: true)
+      # - MACADRESS_CREATE_VENDOR_IDENTITY=true # Optional (default: true)
     restart: always

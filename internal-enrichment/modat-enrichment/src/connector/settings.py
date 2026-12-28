@@ -1,16 +1,16 @@
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
     id: str = Field(
-        description="The ID of the connector.",
+        description="A UUID v4 to identify the connector in OpenCTI.",
         default="d2d7a7e3-4cb4-4f58-94c2-7bb6d2f8f643",
     )
     name: str = Field(
@@ -29,6 +29,15 @@ class ModatConfig(BaseConfigModel):
         default="https://api.magnify.modat.io",
     )
     api_key: SecretStr = Field(description="Modat API key.")
+
+    @field_validator("api_key")
+    @classmethod
+    def _api_key_not_empty(cls, value: SecretStr) -> SecretStr:
+        """Refuse a blank key at startup instead of failing with a 401 later."""
+        if not value.get_secret_value().strip():
+            raise ValueError("MODAT_API_KEY must not be empty")
+        return value
+
     max_tlp: str | None = DeprecatedField(
         deprecated="Use 'CONNECTOR_MAX_TLP' in the 'connector' section instead.",
         new_namespace="connector",
@@ -57,7 +66,7 @@ class ModatConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig
     )

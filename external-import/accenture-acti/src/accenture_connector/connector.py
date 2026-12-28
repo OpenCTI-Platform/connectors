@@ -5,10 +5,22 @@ import mimetypes
 import re
 import sys
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 import boto3
 from botocore.exceptions import ClientError
+from connectors_sdk import (
+    DataConversionError,
+    DataNotFoundError,
+    ProviderApiAuthenticationError,
+    ProviderApiError,
+    ProviderApiNotFoundError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+    ProviderApiUnknownError,
+    report_connector_errors,
+)
 from html_to_markdown import convert_to_markdown
 from pycti import OpenCTIConnectorHelper
 
@@ -21,6 +33,23 @@ INTERVAL_MINUTES = 30
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg"]
 DEFAULT_IMAGE_EXT = ".jpg"
 
+# S3 error codes meaning "no image under this key": the next extension is tried.
+# Without s3:ListBucket, S3 answers AccessDenied instead of NoSuchKey for a
+# missing key, so AccessDenied cannot be told apart from a missing image.
+S3_MISSING_KEY_CODES = {"NoSuchKey", "AccessDenied"}
+# S3 error codes that stop the search for the image, with their standardized error
+S3_ERRORS: dict[str, type[ProviderApiError]] = {
+    "InvalidAccessKeyId": ProviderApiAuthenticationError,
+    "SignatureDoesNotMatch": ProviderApiAuthenticationError,
+    "ExpiredToken": ProviderApiAuthenticationError,
+    "InvalidToken": ProviderApiAuthenticationError,
+    "NoSuchBucket": ProviderApiNotFoundError,
+    "SlowDown": ProviderApiRateLimitError,
+    "Throttling": ProviderApiRateLimitError,
+    "ThrottlingException": ProviderApiRateLimitError,
+    "RequestTimeout": ProviderApiTimeoutError,
+}
+
 # Pre-compiled regex patterns
 SHA256_PATTERN = re.compile(
     r"/api/v1/axon/files/by/sha256/([a-f0-9]{64})", re.IGNORECASE
@@ -29,6 +58,17 @@ BASE64_IMAGE_PATTERN = re.compile(
     r'<img[^>]*src=[\'"]?(data:(image/[^;]+);base64,([^\'"\s>]+))[\'"]?[^>]*/?>',
     re.IGNORECASE,
 )
+
+
+def _s3_error_class(err: ClientError) -> type[ProviderApiError]:
+    """Return the standardized error matching an S3 error that stops the search."""
+    error_code = err.response.get("Error", {}).get("Code")
+    if error_code in S3_ERRORS:
+        return S3_ERRORS[error_code]
+    status_code = err.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if status_code is not None and status_code >= 500:
+        return ProviderApiServerError
+    return ProviderApiUnknownError
 
 
 class ConnectorAccenture:
@@ -76,10 +116,12 @@ class ConnectorAccenture:
         """
         return BASE64_IMAGE_PATTERN.findall(text) if text else []
 
-    def _process_base64_image(
-        self, mime_type: str, base64_data: str
-    ) -> Optional[Dict[str, Any]]:
-        """Convert base64 data to file object."""
+    def _process_base64_image(self, mime_type: str, base64_data: str) -> Dict[str, Any]:
+        """Convert base64 data to file object.
+
+        Raises:
+            DataConversionError: The data cannot be converted.
+        """
         try:
             image_data = base64.b64decode(base64_data)
 
@@ -94,14 +136,23 @@ class ConnectorAccenture:
                 "data": base64.b64encode(image_data).decode("utf-8"),
                 "embedded": True,
             }
-        except Exception as e:
-            self.helper.connector_logger.warning(
-                f"[PROCESS] Failed to process base64 image: {e}"
-            )
-            return None
+        except Exception as err:
+            raise DataConversionError(
+                f"Failed to process base64 {mime_type} image: {err}"
+            ) from err
 
-    def _download_image_from_s3(self, hash_value: str) -> Optional[Dict[str, Any]]:
-        """Download image from S3 bucket using hash value."""
+    def _download_image_from_s3(self, hash_value: str) -> Dict[str, Any]:
+        """Download image from S3 bucket using hash value.
+
+        Each extension is tried in turn: a NoSuchKey or AccessDenied error only
+        moves on to the next. When the image cannot be downloaded, a single error is
+        raised:
+
+        - a DataNotFoundError when no extension matches;
+        - the standardized error matching any other S3 error (see S3_ERRORS), as
+          soon as S3 answers with it: the other extensions are not tried.
+        """
+        missing_key_codes = set()
         for ext in IMAGE_EXTENSIONS:
             file_key = f"document-images/{hash_value}{ext}"
             try:
@@ -119,18 +170,23 @@ class ConnectorAccenture:
                     "data": base64.b64encode(data).decode("utf-8"),
                     "embedded": True,
                 }
-            except ClientError as e:
-                error_code = e.response["Error"]["Code"]
-                if error_code != "NoSuchKey":
-                    self.helper.connector_logger.warning(
-                        f"[S3] Error accessing {file_key}: {error_code}"
-                    )
-                continue
+            except ClientError as err:
+                error_code = err.response.get("Error", {}).get("Code")
+                if error_code in S3_MISSING_KEY_CODES:
+                    missing_key_codes.add(error_code)
+                    continue
+                raise _s3_error_class(err)(
+                    f"S3 error while downloading {file_key}: {error_code}"
+                ) from err
 
-        self.helper.connector_logger.warning(
-            f"[S3] Image not found in S3 for any extension. Hash: {hash_value}"
-        )
-        return None
+        error_msg = f"Image not found in S3 for any extension. Hash: {hash_value}"
+        if "AccessDenied" in missing_key_codes:
+            error_msg += (
+                ". S3 answered AccessDenied: the image is missing, or the S3 "
+                "credentials lack s3:GetObject (without s3:ListBucket, S3 answers "
+                "AccessDenied for a missing image)"
+            )
+        raise DataNotFoundError(error_msg)
 
     def _process_description(
         self, description: str
@@ -157,7 +213,14 @@ class ConnectorAccenture:
             self.helper.connector_logger.info(
                 f"[PROCESS] Processing SHA256 hash: {hash_value}"
             )
-            image_data = self._download_image_from_s3(hash_value)
+            try:
+                image_data = self._download_image_from_s3(hash_value)
+            except (DataNotFoundError, ProviderApiError) as err:
+                self.helper.connector_logger.warning(
+                    "Error while downloading the image from S3, skipping it",
+                    {"hash": hash_value, "error": str(err)},
+                )
+                image_data = None
 
             # Determine the filename - either from successful download or use a default
             if image_data:
@@ -169,9 +232,6 @@ class ConnectorAccenture:
             else:
                 # Use a default filename pattern if download failed
                 filename = f"{hash_value}{DEFAULT_IMAGE_EXT}"
-                self.helper.connector_logger.warning(
-                    f"[PROCESS] Failed to download image for hash: {hash_value}, using default filename: {filename}"
-                )
 
             # Replace the old URL pattern with the new OpenCTI storage URL
             new_url = f"embedded/{filename}"
@@ -201,7 +261,14 @@ class ConnectorAccenture:
             )
 
             # Convert base64 to file object
-            image_data = self._process_base64_image(mime_type, base64_data)
+            try:
+                image_data = self._process_base64_image(mime_type, base64_data)
+            except DataConversionError as err:
+                self.helper.connector_logger.warning(
+                    "Error while converting the base64 image, skipping it",
+                    {"error": str(err)},
+                )
+                image_data = None
 
             if image_data:
                 results.append(image_data)
@@ -385,6 +452,27 @@ class ConnectorAccenture:
 
         return stix_bundle
 
+    def _close_work_in_error(self, work_id: str, err: Exception) -> None:
+        """Close a work in error, so that it does not stay in progress in OpenCTI.
+
+        The message of the work names the type of the error, so that the cause is
+        visible in OpenCTI without the connector logs.
+
+        A failure to close the work is logged, never raised: the caller re-raises
+        the error that made the work fail.
+        """
+        try:
+            self.helper.api.work.to_processed(
+                work_id,
+                f"Failed to send the bundle: {type(err).__name__}",
+                in_error=True,
+            )
+        except Exception as close_err:  # noqa: BLE001
+            self.helper.connector_logger.error(
+                "[CONNECTOR] Failed to close the work in error",
+                {"work_id": work_id, "error": str(err), "close_error": str(close_err)},
+            )
+
     def _send_bundle(
         self, current_timestamp: int, stix_bundle: Dict[str, Any]
     ) -> List[Any]:
@@ -397,11 +485,15 @@ class ConnectorAccenture:
             work_id = self.helper.api.work.initiate_work(
                 self.helper.connect_id, friendly_name
             )
-            bundles_sent = self.helper.send_stix2_bundle(
-                json.dumps(stix_bundle),
-                work_id=work_id,
-                cleanup_inconsistent_bundle=True,
-            )
+            try:
+                bundles_sent = self.helper.send_stix2_bundle(
+                    json.dumps(stix_bundle),
+                    work_id=work_id,
+                    cleanup_inconsistent_bundle=True,
+                )
+            except Exception as err:
+                self._close_work_in_error(work_id, err)
+                raise
             self.helper.connector_logger.info(
                 f"Sending {len(stix_bundle['objects'])} STIX objects to OpenCTI..."
             )
@@ -415,10 +507,12 @@ class ConnectorAccenture:
             self.helper.api.work.to_processed(work_id, message)
         return bundles_sent
 
+    @report_connector_errors
     def process_message(self) -> None:
         """
         Connector main process to collect intelligence
-        :return: None
+        :return: None. report_connector_errors raises, at the end of the run, an
+            ExceptionGroup of every error created during it, which pycti reports.
         """
         self.helper.connector_logger.info(
             "[CONNECTOR] Starting connector...",
@@ -515,10 +609,6 @@ class ConnectorAccenture:
                 {"connector_name": self.helper.connect_name},
             )
             sys.exit(0)
-        except Exception as err:
-            self.helper.connector_logger.error(
-                f"[ERROR] Connector failed: {err}", exc_info=True
-            )
 
     def run(self) -> None:
         """

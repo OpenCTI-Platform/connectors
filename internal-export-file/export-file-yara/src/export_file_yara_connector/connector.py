@@ -1,13 +1,12 @@
 from os.path import splitext
 
+from export_file_yara_connector.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
-
-from .config_loader import ConfigConnector
 
 
 class ConnectorExportFileYARA:
 
-    def __init__(self, config: ConfigConnector, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         """
         Initialize the Connector with necessary configurations
         """
@@ -20,7 +19,7 @@ class ConnectorExportFileYARA:
         """
         Processing the export request
         The data passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
         :param data: dict of data to process
         :return: string
         """

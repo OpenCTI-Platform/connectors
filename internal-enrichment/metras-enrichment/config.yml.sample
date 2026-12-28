@@ -4,13 +4,13 @@ opencti:
 
 connector:
   id: 'ChangeMe'  # UUIDv4
-  name: 'Metras-Enrichment'
-  scope: 'IPv4-Addr,StixFile'
-  log_level: 'error'
-  auto: false
-  max_tlp: 'TLP:AMBER+STRICT'
+  #name: 'Metras-Enrichment' # Optional (default: 'Metras-Enrichment')
+  #scope: 'IPv4-Addr,StixFile' # Optional (default: ['IPv4-Addr', 'StixFile'])
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of observables
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:AMBER+STRICT' # Optional (default: 'TLP:AMBER+STRICT')
 
 metras:
-  api_base_url: 'https://api.metras.sa/api'
   api_key: 'ChangeMe'
-  verify_ssl: true
+  #api_base_url: 'https://api.metras.sa/api' # Optional (default: 'https://api.metras.sa/api')
+  #verify_ssl: true # Optional (default: true)

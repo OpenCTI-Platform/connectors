@@ -1,3 +1,23 @@
+# v2.4.2
+
+  + Upgrade `verity471[stix]` to version [1.3.2](https://github.com/intel471/verity471-python/releases/tag/v1.3.2), which maps report locations and sectors ([#5037](https://github.com/OpenCTI-Platform/connectors/issues/5037)): victims' countries, regions and sectors, and the countries and regions a report is about, are ingested as `Location` (countries with ISO codes) and sector `Identity` entities named as in OpenCTI's reference datasets, so they merge with them. Victims are linked to their country (`located-at`) and sector (`part-of`), and in breach alerts the actor `targets` each victim and its country and sector, which feeds the targeted countries and sectors views
+  + With the same upgrade, an indicator Intel 471 revokes is now revoked in OpenCTI, also when OpenCTI already has it
+  + Fix proxy authentication failing when the proxy username or password contains a character that must be percent-encoded in `INTEL471_PROXY` (`@`, `:`, `/`, `#`, `%`): the credentials are now decoded before they are sent
+  + Skip indicators that have already expired during the initial import ([#9006](https://github.com/OpenCTI-Platform/connectors/issues/9006)) (a run that starts without a stored cursor). Later runs send every indicator, so updates and revocations still get through
+
+# v2.4.1
+
+  + Upgrade `verity471[stix]` to version [1.3.1](https://github.com/intel471/verity471-python/releases/tag/v1.3.1), which adds the Marketplaces API: watcher alerts on marketplaces and their products, resources and vendors are now resolved and mapped instead of skipped. Grant the **Marketplaces** API to your Verity471 application to ingest them
+  + With the same upgrade, watcher alerts on data-leak-site file listings are now resolved through the file-listing details endpoint and mapped with their file-listing details, instead of the target being dropped and only the generic alert information being ingested
+
+# v2.4.0
+
+  + Add a Verity471 leaked **credentials** stream that ingests from `/credentials/stream` and maps each leaked credential to STIX: a `UserAccount` (an email login is also emitted as an `EmailAddress` linked back to it), related to the affected `DomainName`s and the harvesting infostealer `Malware`. Disabled by default; enable it with a non-zero `INTEL471_INTERVAL_CREDENTIALS`. Restrict what is ingested with the optional `INTEL471_AFFILIATION_GROUP` filter (`my_employees`, `my_customers`, `third_parties`, `vip_emails`); as with the alerts stream, changing the filter discards the Verity471 cursor and re-anchors the from-date to the last processed credential minus a small margin (a filter change re-ingests a small overlapping window)
+  + Withhold the cleartext password by default; set `INTEL471_ENABLE_CREDENTIALS_PLAIN_PASSWORD=true` to store it in the `UserAccount` `credential` field. The same setting also governs leaked-credential targets surfaced through the **alerts** stream
+  + Fix the alerts and credentials streams moving the from-date to the current time, and so skipping the initial history, when the filters changed after a first request that failed before anything was ingested (for example, before API access was granted). The original from-date is now kept
+  + Upgrade `verity471[stix]` to version [1.2.2](https://github.com/intel471/verity471-python/releases/tag/v1.2.2) to pick up the credentials STIX mappings and the plaintext-password gate
+  + Upgrade `pycti` to version [7.261019.0](https://pypi.org/project/pycti/7.261019.0/) to match the version pinned by `connectors-sdk`
+
 # v2.3.0
 
   + Add a Verity471 watcher **alerts** stream that ingests alerts from `/watchers/v1/alerts/stream` and maps them to STIX (each alert target wrapped in an `Incident`). Disabled by default; enable it with a non-zero `INTEL471_INTERVAL_ALERTS`. Restrict what is ingested with the optional `INTEL471_WATCHER_GROUP_IDS`, `INTEL471_WATCHER_IDS`, `INTEL471_STATUSES` and `INTEL471_IS_TRASHED_INCLUDED` filters. Because a Verity471 cursor is only valid for the filter set it was issued against, changing any of these filters discards the cursor and re-anchors the from-date to the last processed alert minus a small margin (a filter change re-ingests a small overlapping window; widening a filter backfills only the margin)

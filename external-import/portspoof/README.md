@@ -186,7 +186,7 @@ Check connector status in OpenCTI:
 - **PortSpoofPro**: [portspoof.io](https://portspoof.io)
 - **SharpSec**: [sharpsec.io](https://sharpsec.io)
 - **Issues**: [GitHub Issues](https://github.com/sharpsec-io/portspoof-opencti-connector/issues)
-- **OpenCTI**: [docs.opencti.io](https://docs.opencti.io)
+- **OpenCTI**: [filigran.io/docs/opencti](https://filigran.io/docs/opencti/)
 
 ## License
 

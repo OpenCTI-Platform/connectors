@@ -2,8 +2,10 @@
 
 from typing import Any
 
+from connectors_sdk import OctiUnreachableError
 
-class MispWorkProcessingError(Exception):
+
+class MispWorkProcessingError(OctiUnreachableError):
     """Exception raised when there's an error processing work in the connector."""
 
     def __init__(
@@ -23,7 +25,7 @@ class MispWorkProcessingError(Exception):
 
         """
         if work_id:
-            error_msg = "Error processing work: {message}"
+            error_msg = f"Error processing work: {message}"
         else:
             error_msg = message
 

@@ -1,0 +1,21 @@
+services:
+  connector-ip2location:
+    image: opencti/connector-ip2location:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=IP2Location.io # optional (default: 'IP2Location.io')
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # optional (default: 'IPv4-Addr,IPv6-Addr')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false), every lookup counts against the IP2Location.io plan quota
+      # - CONNECTOR_MAX_TLP=amber # optional, highest TLP of the IP addresses sent to IP2Location.io (default: 'amber')
+      # Custom parameters for connector-ip2location
+      - IP2LOCATION_API_KEY=ChangeMe
+      # - IP2LOCATION_API_BASE_URL=https://api.ip2location.io # optional (default: 'https://api.ip2location.io')
+      # - IP2LOCATION_TLP_LEVEL=clear # optional, marking of the relationships and the note (default: 'clear')
+      # - IP2LOCATION_CREATE_LABELS=true # optional (default: true)
+      # - IP2LOCATION_CREATE_NOTE=true # optional (default: true)
+    restart: always

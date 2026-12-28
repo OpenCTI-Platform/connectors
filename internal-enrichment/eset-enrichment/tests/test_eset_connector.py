@@ -13,6 +13,13 @@ def find_call(calls, call_args: tuple):
             return call
 
 
+def with_max_tlp(config, max_tlp):
+    """Return a copy of the settings with another max TLP (the settings are frozen)."""
+    return config.model_copy(
+        update={"connector": config.connector.model_copy(update={"max_tlp": max_tlp})}
+    )
+
+
 @contextlib.contextmanager
 def patch_download(content):
     with mock.patch("requests.get") as mock_get:
@@ -71,13 +78,27 @@ class TestEsetConnector(object):
 
     @pytest.mark.usefixtures("enrichment_data")
     def test_skip_connector_has_lower_tlp(self, enrichment_data):
-        with mock.patch.object(self.connector, "max_tlp", "TLP:GREEN"):
+        green_config = with_max_tlp(self.connector.config, "green")
+        with mock.patch.object(self.connector, "config", green_config):
             with pytest.raises(
                 ValueError,
                 match="\[CONNECTOR\] Do not send any data, TLP of the observable is greater than MAX TLP,"
                 "the connector does not has access to this observable, please check the group of "
                 "the connector user",
             ):
+                self.connector.process_message(enrichment_data)
+
+    @pytest.mark.usefixtures("enrichment_data")
+    def test_skip_entity_with_one_tlp_above_max_tlp(self, enrichment_data):
+        # Every TLP of the entity is checked, not only the last one:
+        # TLP:AMBER+STRICT (from the fixture) is above the max, TLP:CLEAR is not
+        enrichment_data["enrichment_entity"]["objectMarking"].append(
+            {"definition_type": "TLP", "definition": "TLP:CLEAR"}
+        )
+
+        green_config = with_max_tlp(self.connector.config, "green")
+        with mock.patch.object(self.connector, "config", green_config):
+            with pytest.raises(ValueError, match="greater than MAX TLP"):
                 self.connector.process_message(enrichment_data)
 
     @pytest.mark.usefixtures("enrichment_data")
@@ -268,3 +289,53 @@ class TestEsetConnector(object):
             )
             is not None
         )
+
+    @pytest.mark.parametrize(
+        "skip_entity",
+        [
+            pytest.param(
+                lambda data: data.update(
+                    entity_id="identity--8133d9f2-79ad-52bf-9541-cde65d175ce0",
+                    entity_type="Identity",
+                ),
+                id="out_of_scope",
+            ),
+            pytest.param(
+                lambda data: data["enrichment_entity"]["createdBy"].update(name="TEST"),
+                id="not_created_by_eset",
+            ),
+            pytest.param(
+                lambda data: data["enrichment_entity"].update(
+                    objects=[], objectsIds=[]
+                ),
+                id="no_portal_link",
+            ),
+            pytest.param(
+                lambda data: data["enrichment_entity"]["importFiles"].append(
+                    {"name": "AS-2024-0005 Report.pdf"}
+                ),
+                id="report_already_attached",
+            ),
+        ],
+    )
+    @pytest.mark.usefixtures("enrichment_data")
+    def test_skipped_entity_from_playbook_sends_original_bundle(
+        self, enrichment_data, skip_entity
+    ):
+        """A playbook MUST get the original bundle back, otherwise it stalls."""
+        self.connector.helper.send_stix2_bundle.reset_mock()
+        del enrichment_data["event_type"]
+        skip_entity(enrichment_data)
+
+        with patch_download(b"") as mock_get:
+            self.connector.process_message(enrichment_data)
+
+        mock_get.assert_not_called()
+        self.connector.helper.send_stix2_bundle.assert_called_once()
+        sent_bundle = json.loads(
+            self.connector.helper.send_stix2_bundle.call_args.args[0]
+        )
+        assert [o["id"] for o in sent_bundle["objects"]] == [
+            o["id"] for o in enrichment_data["stix_objects"]
+        ]
+        assert all("x_opencti_files" not in o for o in sent_bundle["objects"])

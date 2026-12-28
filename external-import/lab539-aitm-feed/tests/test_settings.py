@@ -1,7 +1,10 @@
 """Unit tests for ConnectorSettings."""
 
+from typing import Any
+
 import pytest
-from lab539_aitm_connector.settings import AiTMFeedConfig
+from connectors_sdk import BaseExternalImportConnectorSettings
+from lab539_aitm_connector.settings import AiTMFeedConfig, ConnectorSettings
 from pydantic import SecretStr, ValidationError
 
 
@@ -35,3 +38,25 @@ class TestAiTMFeedConfig:
         for level in ["white", "green", "amber", "amber+strict", "red"]:
             cfg = AiTMFeedConfig(api_key=SecretStr("test-key"), tlp_level=level)
             assert cfg.tlp_level == level
+
+
+def test_settings_are_external_import_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "aitm_feed": {"api_key": "test-api-key"},
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings, BaseExternalImportConnectorSettings)
+    assert settings.connector.type == "EXTERNAL_IMPORT"
+    assert settings.connector.name == "Lab539 AiTM Feed"
+    assert settings.connector.scope == ["ipv4-addr", "ipv6-addr", "domain-name"]

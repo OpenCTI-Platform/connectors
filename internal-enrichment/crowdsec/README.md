@@ -46,57 +46,12 @@ This connector integrates CrowdSec CTI with OpenCTI to:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter            | config.yml           | Docker environment variable      | Default         | Mandatory | Description                                                                 |
-|----------------------|----------------------|----------------------------------|-----------------|-----------|-----------------------------------------------------------------------------|
-| Connector ID         | id                   | `CONNECTOR_ID`                   |                 | Yes       | A unique `UUIDv4` identifier for this connector instance.                   |
-| Connector Name       | name                 | `CONNECTOR_NAME`                 | CrowdSec        | No        | Name of the connector.                                                      |
-| Connector Scope      | scope                | `CONNECTOR_SCOPE`                | IPv4-Addr,IPv6-Addr | No    | The scope of observables the connector will enrich.                         |
-| Connector Type       | type                 | `CONNECTOR_TYPE`                 | INTERNAL_ENRICHMENT | Yes   | Should always be `INTERNAL_ENRICHMENT` for this connector.                  |
-| Log Level            | log_level            | `CONNECTOR_LOG_LEVEL`            | error           | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.  |
-| Confidence Level     | confidence_level     | `CONNECTOR_CONFIDENCE_LEVEL`     | 100             | No        | The default confidence level for created relationships (1-100).             |
-| Auto Mode            | auto                 | `CONNECTOR_AUTO`                 | true            | No        | Enables or disables automatic enrichment of observables.                    |
-| Update Existing Data | update_existing_data | `CONNECTOR_UPDATE_EXISTING_DATA` | false           | No        | Update existing data in database during enrichment.                         |
-
-### Connector extra parameters environment variables
-
-| Parameter                          | config.yml                                  | Docker environment variable                        | Default         | Mandatory | Description                                                                |
-|------------------------------------|---------------------------------------------|----------------------------------------------------|-----------------|-----------|----------------------------------------------------------------------------|
-| API Key                            | crowdsec.key                                | `CROWDSEC_KEY`                                     |                 | Yes       | CrowdSec CTI API key.                                                      |
-| API Version                        | crowdsec.api_version                        | `CROWDSEC_API_VERSION`                             | v2              | No        | API version (only v2 is supported).                                        |
-| Max TLP                            | crowdsec.max_tlp                            | `CROWDSEC_MAX_TLP`                                 | TLP:AMBER       | No        | Maximum TLP level for observables to be enriched.                          |
-| Labels - Scenario Name             | crowdsec.labels_scenario_name               | `CROWDSEC_LABELS_SCENARIO_NAME`                    | true            | No        | Add scenario name as label.                                                |
-| Labels - Scenario Label            | crowdsec.labels_scenario_label              | `CROWDSEC_LABELS_SCENARIO_LABEL`                   | false           | No        | Add scenario label as label.                                               |
-| Labels - Scenario Color            | crowdsec.labels_scenario_color              | `CROWDSEC_LABELS_SCENARIO_COLOR`                   | #2E2A14         | No        | Color for scenario labels.                                                 |
-| Labels - CVE                       | crowdsec.labels_cve                         | `CROWDSEC_LABELS_CVE`                              | true            | No        | Add CVE identifiers as labels.                                             |
-| Labels - CVE Color                 | crowdsec.labels_cve_color                   | `CROWDSEC_LABELS_CVE_COLOR`                        | #800080         | No        | Color for CVE labels.                                                      |
-| Labels - MITRE                     | crowdsec.labels_mitre                       | `CROWDSEC_LABELS_MITRE`                            | true            | No        | Add MITRE technique IDs as labels.                                         |
-| Labels - MITRE Color               | crowdsec.labels_mitre_color                 | `CROWDSEC_LABELS_MITRE_COLOR`                      | #000080         | No        | Color for MITRE labels.                                                    |
-| Labels - Behavior                  | crowdsec.labels_behavior                    | `CROWDSEC_LABELS_BEHAVIOR`                         | false           | No        | Add behavior names as labels.                                              |
-| Labels - Behavior Color            | crowdsec.labels_behavior_color              | `CROWDSEC_LABELS_BEHAVIOR_COLOR`                   | #808000         | No        | Color for behavior labels.                                                 |
-| Labels - Reputation                | crowdsec.labels_reputation                  | `CROWDSEC_LABELS_REPUTATION`                       | true            | No        | Add reputation as label.                                                   |
-| Labels - Reputation Malicious Color| crowdsec.labels_reputation_malicious_color  | `CROWDSEC_LABELS_REPUTATION_MALICIOUS_COLOR`       | #FF0000         | No        | Color for malicious reputation label.                                      |
-| Labels - Reputation Suspicious Color| crowdsec.labels_reputation_suspicious_color| `CROWDSEC_LABELS_REPUTATION_SUSPICIOUS_COLOR`      | #FFA500         | No        | Color for suspicious reputation label.                                     |
-| Labels - Reputation Safe Color     | crowdsec.labels_reputation_safe_color       | `CROWDSEC_LABELS_REPUTATION_SAFE_COLOR`            | #00BFFF         | No        | Color for safe reputation label.                                           |
-| Labels - Reputation Known Color    | crowdsec.labels_reputation_known_color      | `CROWDSEC_LABELS_REPUTATION_KNOWN_COLOR`           | #808080         | No        | Color for known reputation label.                                          |
-| Indicator Create From              | crowdsec.indicator_create_from              | `CROWDSEC_INDICATOR_CREATE_FROM`                   | malicious,suspicious,known | No | Comma-separated reputations to create indicators from.                |
-| Attack Pattern from MITRE          | crowdsec.attack_pattern_create_from_mitre   | `CROWDSEC_ATTACK_PATTERN_CREATE_FROM_MITRE`        | true            | No        | Create Attack Pattern entities from MITRE techniques.                      |
-| Create Note                        | crowdsec.create_note                        | `CROWDSEC_CREATE_NOTE`                             | true            | No        | Create a Note with enrichment summary.                                     |
-| Create Sighting                    | crowdsec.create_sighting                    | `CROWDSEC_CREATE_SIGHTING`                         | true            | No        | Create sighting relationship for CrowdSec.                                 |
-| Target Countries Sightings         | crowdsec.create_targeted_countries_sightings| `CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS`     | true            | No        | Create sightings for targeted countries.                                   |
-| Last Enrichment in Description     | crowdsec.last_enrichment_date_in_description| `CROWDSEC_LAST_ENRICHMENT_DATE_IN_DESCRIPTION`     | true            | No        | Save last enrichment date in observable description.                       |
-| Min Delay Between Enrichments      | crowdsec.min_delay_between_enrichments      | `CROWDSEC_MIN_DELAY_BETWEEN_ENRICHMENTS`           | 300             | No        | Minimum seconds between enrichments (uses description date).               |
-| Vulnerability from CVE             | crowdsec.vulnerability_create_from_cve      | `CROWDSEC_VULNERABILITY_CREATE_FROM_CVE`           | true            | No        | Create Vulnerability entities from CVEs.                                   |
+`CROWDSEC_MAX_TLP` is deprecated: use `CONNECTOR_MAX_TLP` instead. `CONNECTOR_TYPE` no longer needs to be set.
 
 ## Deployment
 
@@ -121,10 +76,10 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr
       - CONNECTOR_LOG_LEVEL=error
       - CONNECTOR_AUTO=true
+      - CONNECTOR_MAX_TLP=TLP:AMBER
       - CONNECTOR_UPDATE_EXISTING_DATA=false
       - CROWDSEC_KEY=ChangeMe
       - CROWDSEC_API_VERSION=v2
-      - CROWDSEC_MAX_TLP=TLP:AMBER
       - CROWDSEC_LABELS_SCENARIO_NAME=true
       - CROWDSEC_LABELS_CVE=true
       - CROWDSEC_LABELS_MITRE=true

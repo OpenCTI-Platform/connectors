@@ -2,7 +2,11 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorSettings,
+    ConfigValidationError,
+)
 from connectors_sdk.models.enums import TLPLevel
 
 
@@ -178,3 +182,85 @@ def test_settings_should_migrate_deprecated_modat_max_tlp_to_connector_max_tlp()
 
     # Then: The value is used as connector.max_tlp
     assert settings.connector.max_tlp == TLPLevel.RED
+
+
+def test_settings_should_use_internal_enrichment_settings_and_defaults():
+    """
+    Test that `ConnectorSettings` is an internal enrichment settings class (as required by the catalog)
+    and that the optional settings fall back to the documented defaults.
+    """
+
+    # Given: A config dict with only the required settings
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "modat": {"api_key": "test-api-key"},
+                }
+            )
+
+    # When: The settings are loaded
+    settings = FakeConnectorSettings()
+
+    # Then: The defaults are applied
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"
+    assert settings.connector.name == "Modat Enrichment"
+    assert settings.connector.scope == ["ipv4-addr"]
+    assert settings.connector.auto is False
+    assert settings.connector.max_tlp == TLPLevel.AMBER
+    assert str(settings.modat.api_base_url) == "https://api.magnify.modat.io/"
+    assert settings.modat.api_key.get_secret_value() == "test-api-key"
+    assert settings.modat.default_score == 50
+    assert settings.modat.create_note is True
+    assert settings.modat.include_cves is False
+    assert settings.modat.max_services_in_summary == 25
+
+
+def test_settings_should_prefer_connector_max_tlp_over_deprecated_modat_max_tlp():
+    """
+    Test that `connector.max_tlp` (`CONNECTOR_MAX_TLP`) wins over the deprecated `modat.max_tlp` (`MODAT_MAX_TLP`)
+    when both are set.
+    """
+
+    # Given: A config dict that sets max_tlp in both sections
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id", "max_tlp": "TLP:GREEN"},
+                    "modat": {"api_key": "test-api-key", "max_tlp": "TLP:RED"},
+                }
+            )
+
+    # When: The settings are loaded
+    with pytest.warns(UserWarning, match="modat.max_tlp"):
+        settings = FakeConnectorSettings()
+
+    # Then: The new key wins
+    assert settings.connector.max_tlp == TLPLevel.GREEN
+
+
+@pytest.mark.parametrize("api_key", ["", "   "])
+def test_settings_should_reject_a_blank_api_key_with_a_clear_message(api_key):
+    """A blank key is refused at startup and the message names the variable."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "modat": {"api_key": api_key},
+                }
+            )
+
+    with pytest.raises(ConfigValidationError) as err:
+        FakeConnectorSettings()
+    assert "MODAT_API_KEY must not be empty" in str(err.value.__cause__)

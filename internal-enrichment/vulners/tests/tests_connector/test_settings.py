@@ -2,7 +2,11 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorSettings,
+    ConfigValidationError,
+)
 from connectors_sdk.models.enums import TLPLevel
 
 
@@ -143,3 +147,23 @@ def test_settings_should_migrate_deprecated_vulners_max_tlp_level_to_connector_m
         settings = FakeConnectorSettings()
 
     assert settings.connector.max_tlp == TLPLevel.RED
+
+
+def test_settings_are_internal_enrichment_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "vulners": {"api_key": "test-api-key"},
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"

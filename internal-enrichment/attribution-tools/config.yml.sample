@@ -1,0 +1,19 @@
+opencti:
+  url: 'http://localhost:8080'
+  token: 'ChangeMe'
+
+connector:
+  #id: '074fe435-52e5-45dd-b3eb-f840d9f2fb5d' # Optional (default: '074fe435-52e5-45dd-b3eb-f840d9f2fb5d')
+  name: 'attribution-tools' # Optional (default: 'attribution-tools')
+  #scope: 'Incident' # Optional (default: ['Incident'])
+  #auto: false # Optional (default: false)
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:RED' # Optional (default: 'TLP:RED')
+
+attributiontools:
+  model_training_cron_utc: '0 0 * * *' # Optional (default: '0 0 * * *'), model retraining schedule (UTC)
+  #n_training_query_threads: 4 # Optional (default: 4), must be > 0
+  #default_relation_confidence: 50 # Optional (default: 50), 0-100
+  #automatic_relation_creation: false # Optional (default: false)
+  #relation_creation_probability_treshold: 0.95 # Optional (default: 0.95), 0.0-1.0
+  #creator_org_identity_id: 'identity--b0963901-cb74-56b2-9add-92c6d1a10332' # Optional (default: 'identity--b0963901-cb74-56b2-9add-92c6d1a10332')

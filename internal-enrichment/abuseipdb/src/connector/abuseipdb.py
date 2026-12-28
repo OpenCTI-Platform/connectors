@@ -1,8 +1,10 @@
 from collections import defaultdict
+from copy import deepcopy
 from typing import Dict
 
 import requests
 import stix2
+from connectors_sdk import InternalEnrichmentConnector
 from dateutil.parser import parse
 from pycti import (
     STIX_EXT_OCTI_SCO,
@@ -56,15 +58,34 @@ class ConnectorAbuseIPDB:
         return mapping.get(str(category_number), "unknown category")
 
     def _process_message(self, data: Dict) -> str:
+        original_stix_objects = deepcopy(data["stix_objects"])
+        try:
+            self._enrich(data)
+        except Exception:
+            # A playbook waits for one bundle, even when the enrichment fails.
+            # Then pycti gets the error and reports it to OpenCTI.
+            if not data.get("event_type"):
+                self.helper.send_stix2_bundle(
+                    self.helper.stix2_create_bundle(original_stix_objects)
+                )
+            raise
+        serialized_bundle = self.helper.stix2_create_bundle(data["stix_objects"])
+        self.helper.send_stix2_bundle(serialized_bundle)
+        return "IP found in AbuseIPDB, knowledge attached."
+
+    def _enrich(self, data: Dict) -> None:
         opencti_entity = data["enrichment_entity"]
 
         # Extract TLP
-        tlp = "TLP:CLEAR"
-        for marking_definition in opencti_entity.get("objectMarking", []):
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in opencti_entity.get("objectMarking", [])
+            if marking_definition["definition_type"] == "TLP"
+        ]
 
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.config.abuseipdb.max_tlp):
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.config.abuseipdb.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
@@ -170,9 +191,6 @@ class ConnectorAbuseIPDB:
                     custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
                 )
                 stix_objects.append(sighting)
-        serialized_bundle = self.helper.stix2_create_bundle(stix_objects)
-        self.helper.send_stix2_bundle(serialized_bundle)
-        return "IP found in AbuseIPDB, knowledge attached."
 
     # Start the main loop
     def run(self):

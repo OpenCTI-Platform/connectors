@@ -96,6 +96,9 @@ class Intel471Stream(ABC):
 
     def get_bundles(self) -> Iterator[Bundle]:
         cursor = self._get_cursor()
+        # Decided once per run: the cursors saved while this run pages through the
+        # stream don't end the backfill.
+        backfill = cursor is None
         offsets = self._get_offsets()
         with self.client_wrapper.module.ApiClient(
             self.client_wrapper.config
@@ -137,13 +140,30 @@ class Intel471Stream(ABC):
                     if not api_payload_objects:
                         break
                     cursor = self._get_cursor_value(api_response)
+                    settings_kwargs = {
+                        "ioc_opencti_score": self.ioc_score,
+                        "report_full_content": True,
+                        **self._extra_stix_settings(backfill),
+                    }
+                    # Verity471's STIXMapperSettings gates the cleartext credential
+                    # password; Titan's has no such field. The one connector setting
+                    # governs both the credentials stream and the watcher-alerts stream
+                    # (the alerts mapper re-dispatches credential targets through these
+                    # same settings).
+                    if self.client_wrapper.backend_name == "verity471":
+                        settings_kwargs["credentials_include_plain_password"] = bool(
+                            getattr(
+                                self.connector_config,
+                                "enable_credentials_plain_password",
+                                False,
+                            )
+                        )
                     try:
                         bundle = api_response.to_stix(
                             self.client_wrapper.stix_mapper_settings_class(
                                 self.client_wrapper.module,
                                 api_client,
-                                ioc_opencti_score=self.ioc_score,
-                                report_full_content=True,
+                                **settings_kwargs,
                             )
                         )
                     except self.client_wrapper.empty_bundle_exception:
@@ -159,6 +179,13 @@ class Intel471Stream(ABC):
                     continue
                 self._update_cursor(cursor)
                 break
+
+    def _extra_stix_settings(self, backfill: bool) -> dict:
+        """
+        Stream-specific `STIXMapperSettings` kwargs. `backfill` is True on a run that
+        started without a stored cursor, i.e. the initial history import.
+        """
+        return {}
 
     def _is_unentitled_report_type(self, exc: Exception) -> bool:
         """

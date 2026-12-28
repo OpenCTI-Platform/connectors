@@ -5,8 +5,9 @@ from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    ListFromString,
 )
 from pydantic import Field, SecretStr
 
@@ -17,6 +18,10 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     name: str = Field(
         description="The name of the connector.",
         default="Lab539 AiTM Feed",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector, e.g. 'ipv4-addr,ipv6-addr,domain-name'.",
+        default=["ipv4-addr", "ipv6-addr", "domain-name"],
     )
     log_level: Literal["debug", "info", "warn", "warning", "error"] = Field(
         description="The minimum level of logs to display.",
@@ -48,7 +53,7 @@ class AiTMFeedConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """Root settings for the Lab539 AiTM Feed connector."""
 
     connector: ExternalImportConnectorConfig = Field(

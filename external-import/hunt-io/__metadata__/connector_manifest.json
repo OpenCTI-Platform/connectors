@@ -20,6 +20,7 @@
   "subscription_link": "https://hunt.io",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/hunt-io",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-hunt-io",
   "container_type": "EXTERNAL_IMPORT"

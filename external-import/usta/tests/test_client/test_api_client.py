@@ -140,12 +140,12 @@ class TestPagePagination:
         )
         assert not list(client._fetch_page_paginated("/ep"))
 
-    def test_custom_order_param(self, client):
+    def test_ordering_param(self, client):
         client._request = MagicMock(return_value={"results": [], "next": None})
-        list(client._fetch_page_paginated("/ep", start="s", order_param_name="order"))
+        list(client._fetch_page_paginated("/ep", start="s"))
         params = client._request.call_args[1]["params"]
-        assert "order" in params
-        assert "ordering" not in params
+        assert params["ordering"] == "created"
+        assert "order" not in params
 
     def test_no_start(self, client):
         client._request = MagicMock(return_value={"results": [], "next": None})
@@ -190,9 +190,6 @@ class TestPublicMethods:
         client._fetch_page_paginated = MagicMock(return_value=iter([[{"id": 1}]]))
         pages = list(client.get_compromised_credentials("2026-01-01"))
         assert len(pages) == 1
-        # Verify order_param_name="order" is passed
-        call_kwargs = client._fetch_page_paginated.call_args[1]
-        assert call_kwargs["order_param_name"] == "order"
 
     def test_get_credit_card_tickets(self, client):
         client._fetch_page_paginated = MagicMock(return_value=iter([[{"id": 1}]]))

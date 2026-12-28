@@ -5,8 +5,8 @@ from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     DeprecatedField,
     ListFromString,
 )
@@ -98,7 +98,7 @@ class LamisNetworkConfig(BaseConfigModel):
         return normalized
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """Top-level settings combining base connector config with Lamis Network config."""
 
     connector: InternalEnrichmentConnectorConfig = Field(

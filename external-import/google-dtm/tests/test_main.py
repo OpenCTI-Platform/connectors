@@ -1,3 +1,5 @@
+from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -100,3 +102,85 @@ def test_connector_is_instantiated(mock_opencti_connector_helper):
 
     assert connector.config == settings
     assert connector.helper == helper
+
+
+@pytest.mark.parametrize(
+    "monitor_ids, alerts, monitor_ids_changed, expect_warning",
+    [
+        (["monitorA"], [], True, True),
+        (["monitorA"], [], False, False),
+        (
+            ["monitorA"],
+            [{"id": "1", "updated_at": "2026-01-01T00:00:00Z"}],
+            True,
+            False,
+        ),
+        ([], [], True, False),
+    ],
+)
+def test_collect_intelligence_warns_when_monitor_filter_matches_nothing(
+    mock_opencti_connector_helper,
+    monitor_ids,
+    alerts,
+    monitor_ids_changed,
+    expect_warning,
+):
+    settings = StubConnectorSettings()
+    connector = GoogleDTMConnector(
+        config=settings,
+        helper=OpenCTIConnectorHelper(config=settings.to_helper_config()),
+    )
+    connector.helper = MagicMock()
+    connector.config = SimpleNamespace(
+        google_dtm=SimpleNamespace(
+            alert_severity=[], alert_type=[], monitor_ids=monitor_ids
+        )
+    )
+    connector.client = MagicMock()
+    connector.client.get_dtm_alerts.return_value = alerts
+    connector.converter_to_stix = MagicMock()
+    connector.converter_to_stix.create_incident.return_value = []
+
+    connector._collect_intelligence(
+        "2026-01-01T00:00:00Z", monitor_ids_changed=monitor_ids_changed
+    )
+
+    assert connector.helper.connector_logger.warning.called is expect_warning
+
+
+@pytest.mark.parametrize(
+    "state, configured, expect_changed",
+    [
+        (None, ["b", "a"], True),
+        ({"last_alert_date": "x", "monitor_ids": ["a", "b"]}, ["b", "a"], False),
+        ({"last_alert_date": "x", "monitor_ids": ["a"]}, ["a", "b"], True),
+        ({"last_alert_date": "x"}, ["a"], True),
+        ({"last_alert_date": "x"}, [], False),
+    ],
+)
+def test_process_message_tracks_monitor_ids_in_state(
+    mock_opencti_connector_helper, state, configured, expect_changed
+):
+    settings = StubConnectorSettings()
+    connector = GoogleDTMConnector(
+        config=settings,
+        helper=OpenCTIConnectorHelper(config=settings.to_helper_config()),
+    )
+    connector.helper = MagicMock()
+    connector.helper.get_state.return_value = state
+    connector.config = SimpleNamespace(
+        google_dtm=SimpleNamespace(
+            import_start_date=timedelta(days=1), monitor_ids=configured
+        )
+    )
+    connector._collect_intelligence = MagicMock(return_value=([], None))
+
+    connector.process_message()
+
+    assert (
+        connector._collect_intelligence.call_args.kwargs["monitor_ids_changed"]
+        is expect_changed
+    )
+    assert connector.helper.set_state.call_args.args[0]["monitor_ids"] == sorted(
+        configured
+    )

@@ -14,9 +14,6 @@ The CAPEv2 Sandbox connector enriches File and Artifact observables by submittin
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -65,41 +62,12 @@ This connector integrates CAPEv2 with OpenCTI to:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding these variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-### Base connector environment variables
-
-| Parameter          | config.yml       | Docker environment variable   | Default         | Mandatory | Description                                                                   |
-|--------------------|------------------|-------------------------------|-----------------|-----------|-------------------------------------------------------------------------------|
-| Connector ID       | id               | `CONNECTOR_ID`                |                 | Yes       | A unique `UUIDv4` identifier for this connector instance.                     |
-| Connector Name     | name             | `CONNECTOR_NAME`              |                 | Yes       | Name of the connector.                                                        |
-| Connector Scope    | scope            | `CONNECTOR_SCOPE`             | StixFile,Artifact | Yes     | The scope of observables the connector will enrich.                           |
-| Connector Type     | type             | `CONNECTOR_TYPE`              | INTERNAL_ENRICHMENT | Yes   | Should always be `INTERNAL_ENRICHMENT` for this connector.                    |
-| Log Level          | log_level        | `CONNECTOR_LOG_LEVEL`         | info            | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.    |
-| Confidence Level   | confidence_level | `CONNECTOR_CONFIDENCE_LEVEL`  | 50              | No        | The default confidence level for created relationships (1-100).               |
-| Auto Mode          | auto             | `CONNECTOR_AUTO`              | false           | No        | Enables or disables automatic enrichment of observables.                      |
-
-### Connector extra parameters environment variables
-
-| Parameter        | config.yml                | Docker environment variable       | Default      | Mandatory | Description                                                              |
-|------------------|---------------------------|-----------------------------------|--------------|-----------|--------------------------------------------------------------------------|
-| CAPE URL         | cape_sandbox.url          | `CAPE_SANDBOX_URL`                |              | Yes       | Base URL for the CAPEv2 API (e.g., `https://cape.example.com/apiv2`).    |
-| API Token        | cape_sandbox.token        | `CAPE_SANDBOX_TOKEN`              |              | No        | API token for authentication (if enabled on CAPEv2).                     |
-| Max TLP          | cape_sandbox.max_tlp      | `CAPE_SANDBOX_MAX_TLP`            | TLP:AMBER    | No        | Maximum TLP level for observables to be submitted for analysis.          |
-| Route            | cape_sandbox.route        | `CAPE_SANDBOX_ROUTE`              | tor          | No        | Network routing: `none`, `internet`, `tor`, `vpn0`, etc.                 |
-| Timeout          | cape_sandbox.timeout      | `CAPE_SANDBOX_TIMEOUT`            | 300          | No        | Maximum analysis time in seconds.                                        |
-| Enforce Timeout  | cape_sandbox.enforce_timeout | `CAPE_SANDBOX_ENFORCE_TIMEOUT` | false        | No        | Force analysis to run for full timeout duration.                         |
-| Priority         | cape_sandbox.priority     | `CAPE_SANDBOX_PRIORITY`           | 1            | No        | Task priority: 1-3 (3 is highest).                                       |
-| Try Extract      | cape_sandbox.try_extract  | `CAPE_SANDBOX_TRY_EXTRACT`        | false        | No        | Attempt static config extraction before dynamic analysis.                |
-| Options          | cape_sandbox.options      | `CAPE_SANDBOX_OPTIONS`            | procmemdump=1,import_reconstruction=1,fake-rdtsc=1 | No | Analysis package options (comma-separated).            |
-| Less Noise       | cape_sandbox.less_noise   | `CAPE_SANDBOX_LESS_NOISE`         | true         | No        | Only upload artifacts with YARA rule matches.                            |
-| Cooldown Time    | cape_sandbox.cooldown_time| `CAPE_SANDBOX_COOLDOWN_TIME`      | 20           | No        | Seconds to wait between API retries.                                     |
-| Max Retries      | cape_sandbox.max_retries  | `CAPE_SANDBOX_MAX_RETRIES`        | 10           | No        | Maximum API retry attempts before failing.                               |
+> **Note:** `CAPE_SANDBOX_MAX_TLP` (`cape_sandbox.max_tlp`) is deprecated. Use `CONNECTOR_MAX_TLP` (`connector.max_tlp`) instead.
 
 ## Deployment
 
@@ -120,22 +88,8 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe_UUID4
-      - CONNECTOR_NAME=CAPEv2 Sandbox
-      - CONNECTOR_SCOPE=StixFile,Artifact
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_AUTO=false
       - CAPE_SANDBOX_URL=https://cape.example.com/apiv2
-      - CAPE_SANDBOX_TOKEN=ChangeMe
-      - CAPE_SANDBOX_MAX_TLP=TLP:AMBER
-      - CAPE_SANDBOX_ROUTE=tor
-      - CAPE_SANDBOX_TIMEOUT=300
-      - CAPE_SANDBOX_ENFORCE_TIMEOUT=false
-      - CAPE_SANDBOX_PRIORITY=1
-      - CAPE_SANDBOX_TRY_EXTRACT=false
-      - CAPE_SANDBOX_OPTIONS=procmemdump=1,import_reconstruction=1,fake-rdtsc=1
-      - CAPE_SANDBOX_LESS_NOISE=true
-      - CAPE_SANDBOX_COOLDOWN_TIME=20
-      - CAPE_SANDBOX_MAX_RETRIES=10
+      #- CAPE_SANDBOX_TOKEN=ChangeMe # Only if token authentication is enabled on CAPEv2
     restart: always
 ```
 
@@ -147,18 +101,18 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Copy and configure `config.yml` from the provided `config.yml.sample`.
+1. Copy and configure `config.yml` from the provided `config.yml.sample` (in the connector root directory).
 
 2. Install dependencies:
 
 ```bash
-pip3 install -r requirements.txt
+pip3 install -r src/requirements.txt
 ```
 
 3. Start the connector from the `src` directory:
 
 ```bash
-python3 cape-sandbox.py
+python3 main.py
 ```
 
 ## Usage

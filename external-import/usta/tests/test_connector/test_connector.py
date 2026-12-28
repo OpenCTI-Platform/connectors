@@ -15,6 +15,14 @@ from usta_client import UstaClientError
 # ---- Helpers ----
 
 
+class _StixObj(dict):
+    """Minimal stand-in for a stix2 object: a mapping with an ``id`` attribute."""
+
+    @property
+    def id(self):
+        return self["id"]
+
+
 def _make_config(**overrides):
     """Build a minimal mock ConnectorSettings."""
     cfg = MagicMock()
@@ -148,6 +156,49 @@ class TestSendStixObjects:
         sent = conn._send_stix_objects(objs, "w1", "Test")
         assert sent == 7
         assert mock_helper.send_stix2_bundle.call_count == 3  # 3+3+1
+
+    def test_batch_includes_refs_sent_in_other_batches(self, mock_helper):
+        """A relationship whose endpoints were sent in an earlier batch gets
+        them added to its own batch, so pycti does not drop it."""
+        conn = _make_connector(mock_helper)
+        conn.BUNDLE_BATCH_SIZE = 2
+        malware = _StixObj(id="malware--1")
+        domain = _StixObj(id="domain-name--1")
+        rel = _StixObj(
+            id="relationship--1",
+            source_ref="domain-name--1",
+            target_ref="malware--1",
+        )
+        sent = conn._send_stix_objects([malware, domain, rel], "w1", "Test")
+        assert sent == 3
+        second_batch = mock_helper.stix2_create_bundle.call_args_list[1][0][0]
+        assert rel in second_batch
+        assert malware in second_batch
+        assert domain in second_batch
+
+    def test_missing_refs_follows_lists_and_skips_unknown(self, mock_helper):
+        conn = _make_connector(mock_helper)
+        incident = _StixObj(id="incident--1", created_by_ref="identity--x")
+        account = _StixObj(id="user-account--1", object_marking_refs=["m--1"])
+        note = _StixObj(
+            id="note--1",
+            object_refs=["incident--1", "user-account--1", "unknown--1"],
+        )
+        objects_by_id = {o.id: o for o in (incident, account, note)}
+        missing = conn._missing_refs([note], objects_by_id)
+        assert sorted(o.id for o in missing) == ["incident--1", "user-account--1"]
+
+    def test_missing_refs_follows_added_objects(self, mock_helper):
+        conn = _make_connector(mock_helper)
+        malware = _StixObj(id="malware--1")
+        rel = _StixObj(
+            id="relationship--1", source_ref="url--1", target_ref="malware--1"
+        )
+        url = _StixObj(id="url--1")
+        sighting_note = _StixObj(id="note--1", object_refs=["relationship--1"])
+        objects_by_id = {o.id: o for o in (malware, rel, url, sighting_note)}
+        missing = conn._missing_refs([sighting_note], objects_by_id)
+        assert {o.id for o in missing} == {"relationship--1", "url--1", "malware--1"}
 
 
 # =====================================================================

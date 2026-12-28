@@ -1,0 +1,32 @@
+# OpenCTI AssemblyLine Connector Configuration
+# Copy this file to config.yml and fill in your values
+# Environment variables take precedence over this file
+
+opencti:
+  url: 'http://localhost:8080'
+  token: 'ChangeMe'
+
+connector:
+  #id: 'ChangeMe' # Optional (default: 'c1d327f4-ce1e-4994-bc4c-3b2e6fd238ba')
+  name: 'AssemblyLine' # Optional (default: 'AssemblyLine')
+  #scope: 'Artifact,StixFile' # Optional (default: ['Artifact', 'StixFile'])
+  #auto: false # Optional (default: false), enable/disable auto-enrichment
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:AMBER' # Optional (default: 'TLP:AMBER'), observables marked above this TLP are skipped
+
+assemblyline:
+  url: 'https://assemblyline.example.com'
+  user: 'ChangeMe'
+  apikey: 'ChangeMe'
+  #verify_ssl: true # Optional (default: true), set to false for self-signed certificates
+  #submission_profile: 'static_with_dynamic' # Optional (default: 'static_with_dynamic'), static, dynamic, static_with_dynamic
+  #classification: 'TLP:C' # Optional (default: 'TLP:C'), AssemblyLine classification marker attached to every submission
+  #timeout: 600 # Optional (default: 600), maximum wait time for analysis (seconds)
+  #force_resubmit: false # Optional (default: false), force new analysis even if file was already analyzed
+  #max_file_size_mb: 1 # Optional (default: 1), skip files larger than this (MB)
+  #include_suspicious: false # Optional (default: false), include suspicious IOCs (not just malicious)
+  #create_attack_patterns: true # Optional (default: true)
+  #create_malware_analysis: true # Optional (default: true)
+  #create_observables: true # Optional (default: true)
+  #sequential_mode: true # Optional (default: true), wait for AssemblyLine to be idle before submitting
+  #poll_interval: 30 # Optional (default: 30), seconds between checks when AssemblyLine is busy

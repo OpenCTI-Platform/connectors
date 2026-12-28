@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [Intezer Sandbox Configuration](#intezer-sandbox-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -51,35 +48,9 @@ Key features:
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
-
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Must be `Artifact` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### Intezer Sandbox Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `intezer_sandbox_api_key` | `INTEZER_SANDBOX_API_KEY` | Yes | Intezer API key |
-| `intezer_sandbox_family_color` | `INTEZER_SANDBOX_FAMILY_COLOR` | No | Label color for malware family |
-| `intezer_sandbox_malicious_color` | `INTEZER_SANDBOX_MALICIOUS_COLOR` | No | Label color for malicious verdict |
-| `intezer_sandbox_trusted_color` | `INTEZER_SANDBOX_TRUSTED_COLOR` | No | Label color for trusted verdict |
-| `intezer_sandbox_unknown_color` | `INTEZER_SANDBOX_UNKNOWN_COLOR` | No | Label color for unknown verdict |
-| `intezer_sandbox_suspicious_color` | `INTEZER_SANDBOX_SUSPICIOUS_COLOR` | No | Label color for suspicious verdict |
-| `intezer_sandbox_max_tlp` | `INTEZER_SANDBOX_MAX_TLP` | No | Maximum TLP for submission |
+> **Note**: `INTEZER_SANDBOX_MAX_TLP` is deprecated. Use `CONNECTOR_MAX_TLP` instead (default: `TLP:AMBER`).
 
 ---
 
@@ -89,38 +60,18 @@ Key features:
 
 Build a Docker Image using the provided `Dockerfile`.
 
-Example `docker-compose.yml`:
+Configure the connector in `docker-compose.yml` (see [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)), then run:
 
-```yaml
-version: '3'
-services:
-  connector-intezer-sandbox:
-    image: opencti/connector-intezer-sandbox:latest
-    environment:
-      - OPENCTI_URL=http://localhost
-      - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=Intezer_Sandbox
-      - "CONNECTOR_NAME=IntezerSandbox"
-      - CONNECTOR_SCOPE=Artifact
-      - CONNECTOR_AUTO=false
-      - CONNECTOR_CONFIDENCE_LEVEL=50
-      - CONNECTOR_LOG_LEVEL=error
-      - INTEZER_SANDBOX_API_KEY=ChangeMe
-      - INTEZER_SANDBOX_FAMILY_COLOR=#0059f7
-      - INTEZER_SANDBOX_MALICIOUS_COLOR=#d90e18
-      - INTEZER_SANDBOX_TRUSTED_COLOR=#06c93a
-      - INTEZER_SANDBOX_UNKNOWN_COLOR=#ffff00
-      - INTEZER_SANDBOX_SUSPICIOUS_COLOR=#f79e00
-      - INTEZER_SANDBOX_MAX_TLP=TLP:AMBER
-    restart: always
+```shell
+docker compose up -d
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run: `python intezer_sandbox.py`
+2. Copy `src/config.yml.sample` to `src/config.yml` and configure it
+3. Install dependencies: `pip install -r src/requirements.txt`
+4. Run from the `src` directory: `python main.py`
 
 ---
 

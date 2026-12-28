@@ -12,6 +12,9 @@ connector:
 greynoise_feed:
   api_key: 'ChangeMe'
   feed_type: 'malicious' # set to benign, malicious, suspicious, benign+malicious, malicious+suspicious, benign+suspicious+malicious, or all
+  feed_scope: 'greynoise' # greynoise, community, personal, or a + combination such as greynoise+community
+  callback_enabled: false
+  callback_days: 7
   limit: 10000
   indicator_score_malicious: 75
   indicator_score_suspicious: 50

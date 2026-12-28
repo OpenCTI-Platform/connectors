@@ -20,6 +20,7 @@
   "subscription_link": "https://www.sekoia.io/en/product/cti/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/sekoia",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-sekoia",
   "container_type": "EXTERNAL_IMPORT"

@@ -1,0 +1,29 @@
+{
+  "title": "InternetData",
+  "slug": "internetdata",
+  "description": "Enrich IPv4 and IPv6 observables on demand with InternetData. Each enrichment links the address to its autonomous system and country, labels it with what it is (VPN, privacy relay, Tor node, residential, datacenter, mobile, ISP or public proxy, hosting, CDN, bot), creates an anonymization Infrastructure for each VPN or proxy provider named, and attaches a note with every detection, its confidence and the date it was last seen, the company and the abuse contact. It works without an API key, answering the country, the autonomous system, Tor and privacy relays; a key on a paid plan adds the VPN, proxy, hosting, CDN and bot detections, the providers, the city, the company and the abuse contact.",
+  "short_description": "Enrich IP addresses with InternetData: the country, autonomous system, company and abuse contact, and VPN, privacy relay, Tor, proxy, hosting, CDN and bot detection with the provider behind each. Works with no API key.",
+  "logo": "internal-enrichment/internetdata/__metadata__/logo.png",
+  "use_cases": [
+    "Fraud, Financial Crime & Cryptocurrency Monitoring",
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation",
+    "Network Security"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@internetdata.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://internetdata.io/pricing",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/internetdata",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-internetdata",
+  "container_type": "INTERNAL_ENRICHMENT"
+}

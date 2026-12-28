@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from .common_fixtures import (  # noqa: F401 # pylint:disable=unused-import
@@ -15,6 +17,9 @@ class TestCrowdstrikeConnector(object):
     ipv6_pattern = "[ipv6-addr:value = '2a02:2f01:7504:5000:0:0:7429:4782']"
     sha256_pattern = "[file:hashes.'SHA-256' = '37c09c95f77e5677332de338b7e972cff67347ed2c807c15b415c41b0d4a9ac4']"
     md5_pattern = "[file:hashes.'MD5' = '7a465344a58a6c67d5a733a815ef4cb7']"
+    # Unquoted object paths, as OpenCTI stores MD5 patterns (#8809)
+    sha256_unquoted_pattern = "[file:hashes.SHA-256 = '37c09c95f77e5677332de338b7e972cff67347ed2c807c15b415c41b0d4a9ac4']"
+    md5_unquoted_pattern = "[file:hashes.MD5 = '7a465344a58a6c67d5a733a815ef4cb7']"
     bad_pattern = "[url:value = 'https://t.me/karl3on']"
 
     def test_parse_indicator_pattern(self) -> None:
@@ -26,6 +31,15 @@ class TestCrowdstrikeConnector(object):
 
         assert pattern_parsed == expected_result
 
+    @pytest.mark.parametrize("pattern", [md5_pattern, md5_unquoted_pattern])
+    def test_parse_indicator_pattern_strips_quotes(self, pattern: str) -> None:
+        """
+        Check that quoted and unquoted hash object paths parse the same way
+        """
+        pattern_parsed = self.mock_client._parse_indicator_pattern(pattern)
+
+        assert pattern_parsed == "file:hashes.MD5"
+
     @pytest.mark.parametrize(
         "pattern, expected_result",
         [
@@ -34,6 +48,8 @@ class TestCrowdstrikeConnector(object):
             (ipv6_pattern, "ipv6"),
             (sha256_pattern, "sha256"),
             (md5_pattern, "md5"),
+            (sha256_unquoted_pattern, "sha256"),
+            (md5_unquoted_pattern, "md5"),
         ],
     )
     def test_correct_ioc_type_mapping(self, pattern: str, expected_result: str) -> None:
@@ -136,6 +152,22 @@ class TestCrowdstrikeConnector(object):
         assert indicator["action"] == "prevent"
         assert indicator["mobile_action"] == "prevent"
 
+    def test_generate_indicator_body_unquoted_md5(self) -> None:
+        """
+        Check that an MD5 pattern without quotes gives an md5 IOC body (#8809)
+        """
+        self.mock_helper.get_attribute_in_extension.return_value = 50
+        self.mock_helper.get_attribute_in_mitre_extension.return_value = None
+
+        md5 = "7a465344a58a6c67d5a733a815ef4cb7"
+        data = {"pattern": f"[file:hashes.MD5 = '{md5}']"}
+        body = self.mock_client._generate_indicator_body(data, md5)
+
+        assert body is not None
+        indicator = body["indicators"][0]
+        assert indicator["type"] == "md5"
+        assert indicator["value"] == md5
+
     def test_generate_indicator_body_default_detect_for_ip(self) -> None:
         """
         Check that _generate_indicator_body defaults to detect for IP
@@ -153,3 +185,50 @@ class TestCrowdstrikeConnector(object):
         indicator = body["indicators"][0]
         assert indicator["action"] == "detect"
         assert indicator["mobile_action"] == "detect"
+
+    @pytest.mark.parametrize(
+        "method, search_result, api_call, message",
+        [
+            (
+                "create_indicator",
+                [],
+                "indicator_create",
+                "[API] IOC cannot be created in Crowdstrike, unsupported pattern",
+            ),
+            (
+                "update_indicator",
+                ["existing-ioc-id"],
+                "indicator_update",
+                "[API] IOC cannot be updated in Crowdstrike, unsupported pattern",
+            ),
+        ],
+    )
+    def test_unsupported_pattern_logs_warning(
+        self,
+        monkeypatch,
+        method: str,
+        search_result: list,
+        api_call: str,
+        message: str,
+    ) -> None:
+        """
+        Check that an unsupported pattern is skipped with a WARNING log
+        and no create or update call to Crowdstrike
+        """
+        helper = Mock()
+        cs = Mock()
+        cs.indicator_search.return_value = {
+            "status_code": 200,
+            "body": {"resources": search_result},
+        }
+        monkeypatch.setattr(self.mock_client, "helper", helper)
+        monkeypatch.setattr(self.mock_client, "cs", cs)
+
+        data = {"pattern": self.bad_pattern}
+        getattr(self.mock_client, method)(data)
+
+        getattr(cs, api_call).assert_not_called()
+        helper.connector_logger.warning.assert_called_once_with(
+            message,
+            {"ioc_value": "https://t.me/karl3on", "pattern": self.bad_pattern},
+        )

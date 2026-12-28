@@ -1,8 +1,16 @@
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from connectors_sdk import ListFromString
 from models.configs.base_settings import ConfigBaseSettings
-from pydantic import Field, PositiveInt, SecretStr, field_validator
+from pydantic import (
+    Field,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+)
+
+# Recorded Future risk score, from 0 to 100
+RiskScore = Annotated[int, Field(ge=0, le=100)]
 
 
 class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
@@ -14,7 +22,10 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     initial_lookback: PositiveInt = Field(
         default=240,
-        description="Initial lookback period in hours when first running the connector.",
+        description=(
+            "Initial lookback period in hours when first running the connector "
+            "(alerts and analyst notes)."
+        ),
     )
     tlp: Literal["clear", "white", "green", "amber", "amber+strict", "red"] = Field(
         default="amber+strict",
@@ -39,7 +50,11 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     last_published_notes: PositiveInt = Field(
         default=24,
-        description="Time window in hours for fetching recently published analyst notes.",
+        deprecated=True,
+        description=(
+            "Deprecated, ignored: analyst notes are now fetched from the most recent "
+            "published date already imported."
+        ),
     )
     topic: Optional[ListFromString] = Field(
         default=[
@@ -93,13 +108,26 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         default=True,
         description="Whether to import risk scores as confidence scores in OpenCTI.",
     )
-    risk_threshold: Optional[PositiveInt] = Field(
+    risk_threshold: Optional[RiskScore] = Field(
         default=60,
-        description="Minimum risk score threshold (0-100) for importing entities.",
+        description=(
+            "Minimum risk score (0-100) for the indicators (IP address, domain, URL, hash) "
+            "found in analyst notes. Indicators with a lower risk score, or without any risk score, "
+            "are not imported. Set to 0 to disable this filtering and import all indicators. "
+            "Only applies to analyst notes: risk lists use `risk_list_threshold`."
+        ),
     )
     analyst_notes_guess_relationships: bool = Field(
         default=False,
         description="Enable or disable the automatic guessing of relationships between entities when processing analyst notes.",
+    )
+    analyst_notes_include_context_entities: bool = Field(
+        default=False,
+        description=(
+            "Whether to also import the context entities of analyst notes, "
+            "i.e. entities referenced in the note's context but not tagged as primary. "
+            "Disabled by default as they can add a lot of noise and false positives."
+        ),
     )
 
     # Risk List configuration
@@ -111,9 +139,48 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         default=False,
         description="Whether to import risk rules as labels in OpenCTI.",
     )
-    risk_list_threshold: Optional[PositiveInt] = Field(
+    risk_list_threshold: Optional[RiskScore] = Field(
         default=70,
-        description="Minimum risk score threshold (0-100) for importing risk list entities.",
+        description=(
+            "Minimum risk score (0-100) for importing risk list entities. "
+            "Applies to every risk list without a threshold of its own "
+            "(`risk_list_threshold_<list>`). Set to 0 to import all entities."
+        ),
+    )
+    risk_list_threshold_ip: Optional[RiskScore] = Field(
+        default=None,
+        description=(
+            "Minimum risk score (0-100) for the IP address risk list. "
+            "Overrides `risk_list_threshold` for this list when set."
+        ),
+    )
+    risk_list_threshold_domain: Optional[RiskScore] = Field(
+        default=None,
+        description=(
+            "Minimum risk score (0-100) for the domain risk list. "
+            "Overrides `risk_list_threshold` for this list when set."
+        ),
+    )
+    risk_list_threshold_url: Optional[RiskScore] = Field(
+        default=None,
+        description=(
+            "Minimum risk score (0-100) for the URL risk list. "
+            "Overrides `risk_list_threshold` for this list when set."
+        ),
+    )
+    risk_list_threshold_hash: Optional[RiskScore] = Field(
+        default=None,
+        description=(
+            "Minimum risk score (0-100) for the hash risk list. "
+            "Overrides `risk_list_threshold` for this list when set."
+        ),
+    )
+    risk_list_threshold_vulnerability: Optional[RiskScore] = Field(
+        default=None,
+        description=(
+            "Minimum risk score (0-100) for the vulnerability risk list. "
+            "Overrides `risk_list_threshold` for this list when set."
+        ),
     )
     risklist_related_entities: Optional[ListFromString] = Field(
         default=["Malware", "Hash", "URL", "Threat Actor", "MitreAttackIdentifier"],
@@ -128,6 +195,34 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         default=False,
         description="Whether to import Threat Actors and Malware from Recorded Future threat maps.",
     )
+    threat_maps_links_sources: ListFromString = Field(
+        default=["insikt"],
+        description=(
+            "Limits the search based on the source type: technical links, links from Insikt notes or both. "
+            "Leave an empty string or add 'technical,insikt' to fetch all. "
+            "Allowed: technical or insikt."
+        ),
+    )
+
+    @field_validator("threat_maps_links_sources", mode="before")
+    @classmethod
+    def validate_threat_maps_links_sources(cls, v: str | list[str]) -> list:
+        """Check threat_maps_links_sources value."""
+        if isinstance(v, str):
+            v = [
+                stripped
+                for string in v.split(",")
+                if (stripped := string.strip())
+                and stripped not in frozenset({'""', "''"})
+            ]
+
+        for value in v:
+            if value not in ["technical", "insikt"]:
+                raise ValueError(
+                    f"Invalid value for threat_maps_links_sources: {value}. "
+                    f"Allowed values: 'technical', 'insikt'."
+                )
+        return v
 
 
 class _ConfigLoaderAlert(ConfigBaseSettings):
@@ -157,8 +252,9 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     categories: Optional[ListFromString] = Field(
         default=["domain_abuse", "identity_novel_exposures", "code_repo_leakage"],
         description=(
-            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence."
-            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage'."
+            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence, except 'third_party_risk'. "
+            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage', 'cyber_vulnerability', "
+            "'third_party_risk' (requires the Third-Party Intelligence module)."
         ),
     )
     severity_threshold_domain_abuse: Literal["Informational", "Moderate", "High"] = (
@@ -184,6 +280,12 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     ] = Field(
         default="Informational",
         description="Minimum severity threshold for cyber vulnerabilities playbook alerts.",
+    )
+    severity_threshold_third_party_risk: Literal[
+        "Informational", "Moderate", "High"
+    ] = Field(
+        default="Informational",
+        description="Minimum severity threshold for third-party risk playbook alerts.",
     )
     debug: bool = Field(
         default=False,

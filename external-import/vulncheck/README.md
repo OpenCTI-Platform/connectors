@@ -195,9 +195,11 @@ The connector retrieves data from VulnCheck's API and imports it into OpenCTI
 as STIX objects. The following types of data are processed:
 
 - **VulnCheck KEV**: Populates OpenCTI with vulnerabilities actively exploited
-in the wild, focusing on high-priority risks.
+in the wild, focusing on high-priority risks. Each vulnerability is labeled `VulnCheck KEV`.
 - **NVD-2**: Imports vulnerability information enriched with CVSS scores,
-descriptions, and associated CPEs. Additionally includes MITRE ATT&CK
+SSVC decision points (exploitation, automatable, technical impact),
+descriptions, and associated CPEs. For VulnCheck NVD-2, the VulnCheck SSVC
+assessment is preferred over CISA-ADP's. Additionally includes MITRE ATT&CK
 enrichments such as attack patterns (CAPEC and MITRE techniques), course of
 actions (mitigations), and data sources for detection. (VulnCheck NVD-2 is
 available for subscribers, NIST NVD-2 is available for community users)
@@ -293,5 +295,5 @@ logging messages can be added using
 OpenCTI documentation for connectors:
 
 - [OpenCTI Ecosystem](https://filigran.notion.site/OpenCTI-Ecosystem-868329e9fb734fca89692b2ed6087e76)
-- [Connectors Deployment](https://docs.opencti.io/latest/deployment/connectors/)
-- [Connectors Development](https://docs.opencti.io/latest/development/connectors/)
+- [Connectors Deployment](https://filigran.io/docs/deploy/integrations/how-they-run/)
+- [Connectors Development](https://filigran.io/docs/develop/build/connector/)

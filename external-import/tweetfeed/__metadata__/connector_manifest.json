@@ -20,6 +20,7 @@
   "subscription_link": "https://tweetfeed.live",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/tweetfeed",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-tweetfeed",
   "container_type": "EXTERNAL_IMPORT"

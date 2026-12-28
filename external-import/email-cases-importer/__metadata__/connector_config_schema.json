@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/email-cases-importer_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Email Cases Importer",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "email-cases-importer"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT5M",
+      "description": "The period of time to await between two runs of the connector.",
+      "format": "duration",
+      "type": "string"
+    },
+    "EMAIL_CASES_PROTOCOL": {
+      "default": "imap",
+      "description": "Email protocol to use.",
+      "enum": [
+        "imap",
+        "microsoft_graph",
+        "gmail",
+        "ews"
+      ],
+      "type": "string"
+    },
+    "EMAIL_CASES_IMAP_HOST": {
+      "default": null,
+      "description": "IMAP server hostname.",
+      "type": "string"
+    },
+    "EMAIL_CASES_IMAP_PORT": {
+      "default": 993,
+      "description": "IMAP server port.",
+      "type": "integer"
+    },
+    "EMAIL_CASES_IMAP_USERNAME": {
+      "default": null,
+      "description": "IMAP username.",
+      "type": "string"
+    },
+    "EMAIL_CASES_IMAP_PASSWORD": {
+      "default": null,
+      "description": "IMAP password.",
+      "type": "string"
+    },
+    "EMAIL_CASES_IMAP_FOLDER": {
+      "default": "INBOX",
+      "description": "IMAP folder to monitor.",
+      "type": "string"
+    },
+    "EMAIL_CASES_IMAP_USE_SSL": {
+      "default": true,
+      "description": "Use SSL/TLS for IMAP.",
+      "type": "boolean"
+    },
+    "EMAIL_CASES_GRAPH_TENANT_ID": {
+      "default": null,
+      "description": "Azure AD tenant ID.",
+      "type": "string"
+    },
+    "EMAIL_CASES_GRAPH_CLIENT_ID": {
+      "default": null,
+      "description": "Azure AD client ID.",
+      "type": "string"
+    },
+    "EMAIL_CASES_GRAPH_CLIENT_SECRET": {
+      "default": null,
+      "description": "Azure AD client secret.",
+      "type": "string"
+    },
+    "EMAIL_CASES_GRAPH_USER_ID": {
+      "default": null,
+      "description": "Mailbox user ID or UPN.",
+      "type": "string"
+    },
+    "EMAIL_CASES_GMAIL_CREDENTIALS_FILE": {
+      "default": null,
+      "description": "Path to Google service account credentials JSON.",
+      "type": "string"
+    },
+    "EMAIL_CASES_GMAIL_USER_ID": {
+      "default": "me",
+      "description": "Gmail user ID (default: 'me').",
+      "type": "string"
+    },
+    "EMAIL_CASES_EWS_SERVER": {
+      "default": null,
+      "description": "Exchange server URL. Leave empty to use Autodiscover.",
+      "type": "string"
+    },
+    "EMAIL_CASES_EWS_USERNAME": {
+      "default": null,
+      "description": "Exchange username.",
+      "type": "string"
+    },
+    "EMAIL_CASES_EWS_PASSWORD": {
+      "default": null,
+      "description": "Exchange password.",
+      "type": "string"
+    },
+    "EMAIL_CASES_EWS_AUTH_TYPE": {
+      "default": "NTLM",
+      "description": "EWS auth type.",
+      "enum": [
+        "NTLM",
+        "OAuth2"
+      ],
+      "type": "string"
+    },
+    "EMAIL_CASES_SENDER_ADDRESS": {
+      "description": "Sender email address to monitor.",
+      "type": "string"
+    },
+    "EMAIL_CASES_SUBJECT_FILTERS": {
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "items": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "description": "JSON array of subject filters. An empty array (\"[]\") means \"accept any subject\" (no subject-level filtering). Example: [{\"type\":\"exact\",\"value\":\"Security Alert\"},{\"type\":\"regex\",\"value\":\"INC-\\\\d+\"}]",
+      "type": "string"
+    },
+    "EMAIL_CASES_THREAD_TRACKING_STRATEGY": {
+      "default": "provider_thread_id",
+      "description": "Thread tracking strategy.",
+      "enum": [
+        "provider_thread_id",
+        "message_headers",
+        "subject_matching"
+      ],
+      "type": "string"
+    },
+    "EMAIL_CASES_START_DATE": {
+      "default": null,
+      "description": "Optional starting date used ONLY on the first fetch cycle (when no prior state exists), as an ISO-8601 date (e.g. '2026-04-01') or duration relative to now (e.g. 'P30D' for 30 days ago). Later cycles resume from the last run timestamp stored in state. Leave empty to let the email server return the most recent N emails on first run.",
+      "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+      "type": "string"
+    },
+    "EMAIL_CASES_PASSWORD_PREFIX": {
+      "default": "---BEGIN PASSWORD---",
+      "description": "Prefix marker for password in email body.",
+      "type": "string"
+    },
+    "EMAIL_CASES_PASSWORD_SUFFIX": {
+      "default": "---END PASSWORD---",
+      "description": "Suffix marker for password in email body.",
+      "type": "string"
+    },
+    "EMAIL_CASES_PASSWORD_STRIP_WHITESPACE": {
+      "default": false,
+      "description": "Strip all spaces, tabs, and newlines from extracted passwords. Useful when HTML rendering or email line wrapping inserts whitespace within the password between the prefix and suffix markers.",
+      "type": "boolean"
+    },
+    "EMAIL_CASES_DISPLAY_SENDER_NAMES": {
+      "default": true,
+      "description": "Show sender and recipient display names in case content (e.g. 'NCSC UK <contact@ncsc.gov.uk>' instead of just 'contact@ncsc.gov.uk').",
+      "type": "boolean"
+    },
+    "EMAIL_CASES_EMAIL_FETCH_TIMEOUT": {
+      "default": 120,
+      "description": "Timeout in seconds for a single email fetch cycle. Prevents the connector from hanging on unresponsive mail servers.",
+      "type": "integer"
+    },
+    "EMAIL_CASES_DEFAULT_SEVERITY": {
+      "default": "medium",
+      "description": "Default severity for created cases.",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "type": "string"
+    },
+    "EMAIL_CASES_DEFAULT_PRIORITY": {
+      "default": "P3",
+      "description": "Default priority for created cases.",
+      "enum": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "type": "string"
+    },
+    "EMAIL_CASES_CASE_PREFIX": {
+      "default": null,
+      "description": "Optional prefix for case names.",
+      "type": "string"
+    },
+    "EMAIL_CASES_LABELS": {
+      "default": [],
+      "description": "Comma-separated labels always added to cases (e.g. 'NCSC UK,Email Alert').",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "EMAIL_CASES_SUBJECT_RULES": {
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "default": "[]",
+      "description": "JSON array of subject-based rules. Each rule can add labels, set response_types, severity, priority, and apply a case_template. Example: [{\"match_type\":\"contains\",\"value\":\"Threat Alert\",\"labels\":[\"Threat Alert\"],\"response_types\":[\"ransomware\"],\"severity\":\"critical\",\"priority\":\"P1\",\"case_template\":\"My Template\"}]",
+      "type": "string"
+    },
+    "EMAIL_CASES_SENDER_RULES": {
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "default": "[]",
+      "description": "JSON array of sender-based rules. Each rule matches on sender email and can set author, marking, assignees, and participants. Example: [{\"sender\":\"alerts@ncsc.gov.uk\",\"author\":\"NCSC UK\",\"marking\":\"TLP:AMBER\",\"assignees\":[\"analyst@company.com\"],\"participants\":[\"soc-team@company.com\"]}]",
+      "type": "string"
+    },
+    "EMAIL_CASES_MAX_EMAILS_PER_CYCLE": {
+      "default": 50,
+      "description": "Maximum emails to process per import cycle.",
+      "type": "integer"
+    },
+    "EMAIL_CASES_TLS_VERIFY": {
+      "default": true,
+      "description": "Verify TLS certificates.",
+      "type": "boolean"
+    },
+    "EMAIL_CASES_MAX_ATTACHMENT_SIZE_MB": {
+      "default": 25,
+      "description": "Maximum attachment size in MB.",
+      "type": "integer"
+    },
+    "EMAIL_CASES_ATTACHMENT_STORE_IN_OPENCTI": {
+      "default": true,
+      "description": "Upload attachments as Artifacts to OpenCTI.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "EMAIL_CASES_SENDER_ADDRESS",
+    "EMAIL_CASES_SUBJECT_FILTERS"
+  ],
+  "additionalProperties": true
+}
