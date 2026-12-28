@@ -1,0 +1,18 @@
+services:
+  connector-aikido-security:
+    image: opencti/connector-aikido-security:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=Aikido Security # optional
+      # - CONNECTOR_LOG_LEVEL=error # optional
+      # - CONNECTOR_DURATION_PERIOD=PT6H # optional, ISO 8601 interval between two runs
+      # Aikido Security parameters
+      - AIKIDO_SECURITY_CLIENT_ID=ChangeMe
+      - AIKIDO_SECURITY_CLIENT_SECRET=ChangeMe
+      # - AIKIDO_SECURITY_API_BASE_URL=https://app.aikido.dev # optional, region host
+      # - AIKIDO_SECURITY_IMPORT_START_DATE=P30D # optional, start of the first import
+    restart: always
