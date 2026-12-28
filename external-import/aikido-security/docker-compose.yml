@@ -15,4 +15,5 @@ services:
       - AIKIDO_SECURITY_CLIENT_SECRET=ChangeMe
       # - AIKIDO_SECURITY_API_BASE_URL=https://app.aikido.dev # optional, region host
       # - AIKIDO_SECURITY_IMPORT_START_DATE=P30D # optional, start of the first import
+      # - AIKIDO_SECURITY_TLP_LEVEL=clear # optional, TLP marking of every object
     restart: always

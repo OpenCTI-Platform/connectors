@@ -9,6 +9,7 @@ from connectors_sdk import (
     DatetimeFromIsoString,
     ListFromString,
 )
+from connectors_sdk.models.enums import TLPLevel
 from pydantic import Field, HttpUrl, SecretStr
 
 
@@ -54,6 +55,10 @@ class AikidoSecurityConfig(BaseConfigModel):
         "(e.g. `2026-01-01T00:00:00Z`) or a duration before now (e.g. `P30D`). "
         "Later runs resume from the connector state.",
         default="P30D",
+    )
+    tlp_level: TLPLevel = Field(
+        description="TLP marking applied to every object the connector creates.",
+        default=TLPLevel.CLEAR,
     )
 
 

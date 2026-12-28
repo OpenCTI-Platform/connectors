@@ -14,3 +14,4 @@ aikido_security:
   client_secret: 'ChangeMe'
   api_base_url: 'https://app.aikido.dev' # optional, region host (default: EU)
   import_start_date: 'P30D' # optional, start of the first import (default: 30 days ago)
+  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')

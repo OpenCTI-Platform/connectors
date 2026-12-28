@@ -56,6 +56,27 @@ stops at the first record older than the checkpoint of the previous run. The fir
 The OAuth2 token is requested with the client credentials and reused until it expires. Requests answered
 with 429 are retried after `Retry-After`.
 
+### STIX mapping
+
+Each `MALWARE` record becomes (records with another status are skipped):
+
+| Aikido | OpenCTI |
+|--------|---------|
+| `package_name`, `version` | `Software` (name, version) |
+| same | `Indicator` with pattern `[software:name = '…' AND software:version = '…']`, type `malicious-activity` |
+| `detected_on` | Indicator `valid_from` |
+| `reasons` (markdown) | Indicator description |
+| `id` | External reference `Aikido Intel` |
+| `ecosystem`, `status` | Labels on both objects, with `aikido` |
+
+The Indicator is linked to the Software with `based-on`. Every object carries the `Aikido Security`
+organization author and the TLP marking set in `AIKIDO_SECURITY_TLP_LEVEL`.
+
+A version `*` (every version is malicious) drops the version from the Software and the pattern.
+
+POC limitation: the ecosystem is only a label, so the same package name in two ecosystems
+(`requests` on npm and on PyPI) maps to one Software and one Indicator.
+
 ## Debugging
 
 Set `CONNECTOR_LOG_LEVEL=debug` to log every fetched page.
