@@ -44,23 +44,6 @@ Find all the configuration variables available here: [Connector Configurations](
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-The connector-specific options are:
-
-| Parameter                                 | config.yml                                     | Docker environment variable                     | Default | Description                                                                                         |
-|-------------------------------------------|------------------------------------------------|-------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------|
-| MISP URL                                  | `misp.url`                                     | `MISP_URL`                                      |         | Base URL of the MISP instance.                                                                      |
-| MISP API key                              | `misp.api_key`                                 | `MISP_API_KEY`                                  |         | MISP automation API key.                                                                            |
-| SSL verification                          | `misp.ssl_verify`                              | `MISP_SSL_VERIFY`                               | `true`  | Verify the SSL certificate of the MISP instance.                                                    |
-| Attribute tags as labels                  | `misp.import_attribute_tags_as_labels`         | `MISP_IMPORT_ATTRIBUTE_TAGS_AS_LABELS`          | `true`  | Apply the tags of the matched MISP attributes as labels on the entity.                              |
-| Event tags as labels                      | `misp.import_associated_events_tags_as_labels` | `MISP_IMPORT_ASSOCIATED_EVENTS_TAGS_AS_LABELS`  | `false` | Apply the tags of the matched MISP events as labels on the entity.                                  |
-| Creator organisations to include          | `misp.event_filter_creator_orgs`               | `MISP_EVENT_FILTER_CREATOR_ORGS`                |         | Comma-separated names or UUIDs. If set, only events created by one of these organisations are kept. |
-| Creator organisations to exclude          | `misp.event_filter_creator_orgs_not`           | `MISP_EVENT_FILTER_CREATOR_ORGS_NOT`            |         | Comma-separated names or UUIDs.                                                                     |
-| Owner organisations to include            | `misp.event_filter_owner_orgs`                 | `MISP_EVENT_FILTER_OWNER_ORGS`                  |         | Comma-separated names or UUIDs. If set, only events owned by one of these organisations are kept.   |
-| Owner organisations to exclude            | `misp.event_filter_owner_orgs_not`             | `MISP_EVENT_FILTER_OWNER_ORGS_NOT`              |         | Comma-separated names or UUIDs.                                                                     |
-| Event name regex                          | `misp.event_filter_name_regex`                 | `MISP_EVENT_FILTER_NAME_REGEX`                  |         | Only events whose name (`Event.info`) matches the regex are kept.                                   |
-| Attribute comment regex                   | `misp.attribute_comment_filter_regex`          | `MISP_ATTRIBUTE_COMMENT_FILTER_REGEX`           |         | The comment of a matched attribute is written in the note only if it matches the regex.             |
-| Import events as reports                  | `misp.import_events`                           | `MISP_IMPORT_EVENTS`                            | `false` | Create one report per matched MISP event, containing the entity.                                    |
-
 The maximum TLP of the entities the connector sends to MISP is `CONNECTOR_MAX_TLP` (default `TLP:AMBER+STRICT`).
 
 ## Deployment
@@ -172,6 +155,11 @@ graph LR
   attribute is always written.
 - **Reports** (optional): one per matched event, named after the event and containing the entity. Its ID is computed
   like the one of the MISP import connector, so both connectors converge on the same report.
+
+MISP `tlp:*` and `pap:*` tags are markings, never labels. The note and the report of an event carry the event's TLP
+(the most restrictive TLP tag of the event and of its matched attributes) when it is more restrictive than the entity's,
+in place of the entity's TLP; otherwise, they carry the markings of the entity. Such an event adds no label to the
+entity, and its external reference leaves out the event name.
 
 An entity out of the connector scope, whose TLP is above `CONNECTOR_MAX_TLP`, or that has no MISP match, is left
 unchanged: it is never sent to MISP in the first two cases, and its work completes with the reason. In a playbook, it
