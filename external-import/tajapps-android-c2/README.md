@@ -84,8 +84,8 @@ the connector ID are needed.
 | API URL            | `tajapps_android_c2.api_base_url`      | `TAJAPPS_ANDROID_C2_API_BASE_URL`       | `https://feed.tajapps.com/v1` | No    | The real-time API. |
 | Free feed URL      | `tajapps_android_c2.free_feed_url`     | `TAJAPPS_ANDROID_C2_FREE_FEED_URL`      | `https://tajapps.com/research/iocs/feed/all.json` | No | The free feed. |
 
-When the API key is added or removed, or a filter changes, the next run imports the feed again from
-`import_since`.
+When the API key is added or removed, or any setting of the feed changes, the next run imports the feed again from
+`import_since`, with the indicators withdrawn since then.
 
 ## What is imported
 
@@ -113,7 +113,7 @@ graph LR
 |-----------------------------|------------|
 | Live                        | Active, with the feed's confidence as its score. OpenCTI's decay rules apply as usual. |
 | No longer answering         | `valid_until` is set to the date it stopped, so OpenCTI revokes it. The score becomes 30 or less. Use it for hunting, not for blocking. |
-| Answering again             | Active again. The score is 5 lower than before: OpenCTI ignores an update that repeats a score already sent by the same source. |
+| Answering again             | Active again. Its scores are 1 lower after each comeback: OpenCTI ignores an update that repeats a score already sent by the same source. |
 | Withdrawn (false positive...) | Revoked, with a score of 0 and a description that says so. |
 
 An IP address can host several servers on different ports. When one of them stops, only its indicator is revoked:

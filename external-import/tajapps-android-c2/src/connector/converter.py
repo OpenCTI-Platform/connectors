@@ -263,19 +263,17 @@ class StixConverter:
 def compute_score(indicator: FeedIndicator) -> int:
     """Live: the feed's confidence. Over: low. Withdrawn: 0.
 
-    An indicator that is live again after it was over scores 5 less. OpenCTI ignores
-    an update when the same source already sent the same score for that indicator (it
-    is in the decay history): with an unchanged score, the indicator would stay
-    revoked although the server is live again.
+    Each time an indicator comes back after it was over, its scores are 1 lower.
+    OpenCTI ignores an update when the same source already sent the same score for that
+    indicator (it is in the decay history). With the same scores in every cycle, the
+    indicator would stay revoked although the server is live again, or the opposite.
     """
     if indicator.status == "withdrawn":
         return 0
     score = indicator.certainty
     if indicator.status == "dead":
         score = min(score, 90) * 3 // 10
-    if indicator.revived:
-        score -= 5
-    return max(score, 1)
+    return max(score - indicator.revivals, 1)
 
 
 def stix_pattern(value_type: str, value: str) -> str:
@@ -325,6 +323,6 @@ def _description(indicator: FeedIndicator) -> str:
         text += f" First seen on {indicator.first_seen:%Y-%m-%d}."
     if indicator.status == "dead":
         text += " No longer active: for hunting, not for blocking."
-    elif indicator.revived:
+    elif indicator.revivals:
         text += " It was offline before and is active again."
     return text

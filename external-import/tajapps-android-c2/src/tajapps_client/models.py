@@ -31,7 +31,8 @@ class FeedIndicator(BaseModel):
     family: str | None = None
     certainty: int = Field(default=80, ge=0, le=100)
     """How sure the feed is, from 0 to 100."""
-    revived: bool = False
+    revivals: int = Field(default=0, ge=0)
+    """How many times it came back after it was over."""
     first_seen: datetime | None = None
     last_seen: datetime | None = None
     ended_at: datetime | None = None
@@ -54,7 +55,7 @@ class FeedIndicator(BaseModel):
             status="dead" if dead else "live",
             family=_family(row.get("family")),
             certainty=_or_default(row.get("confidence"), 80),
-            revived=bool(row.get("revived")),
+            revivals=_revivals(row),
             first_seen=row.get("first_seen"),
             last_seen=row.get("last_seen"),
             ended_at=(row.get("last_seen") or row.get("first_seen")) if dead else None,
@@ -96,7 +97,7 @@ class FeedIndicator(BaseModel):
             status=status,
             family=_family(row.get("malpedia") or row.get("family")),
             certainty=_or_default(row.get("confidence"), 80),
-            revived=bool(row.get("revived")),
+            revivals=_revivals(row),
             first_seen=row.get("first_seen") or row.get("valid_from"),
             last_seen=row.get("last_seen"),
             ended_at=ended_at,
@@ -131,6 +132,11 @@ def _family(name: str | None) -> str | None:
 
 def _or_default(value: int | None, default: int) -> int:
     return default if value is None else value
+
+
+def _revivals(row: dict[str, Any]) -> int:
+    """The number of revivals, or 1 when the feed only says that there was one."""
+    return row.get("revivals") or int(bool(row.get("revived")))
 
 
 def _apks(row: dict[str, Any], linked: list[str]) -> list[str]:

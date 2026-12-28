@@ -104,18 +104,26 @@ def test_an_expired_indicator_always_ends_after_it_starts():
 
 
 def test_every_step_of_a_revival_has_its_own_score():
-    scores = [
-        compute_score(FeedIndicator.from_free_feed(free_row(status=s, revived=r)))
-        for s, r in (
-            ("live", False),
-            ("historical", False),
-            ("live", True),
-            ("historical", True),
-        )
-    ]
+    live, dead = (
+        [
+            compute_score(FeedIndicator.from_free_feed(row))
+            for row in (free_row(status=status, revivals=n) for n in range(6))
+        ]
+        for status in ("live", "historical")
+    )
 
-    assert len(set(scores)) == 4
-    assert min(scores[0], scores[2]) > max(scores[1], scores[3])
+    assert len(set(live + dead)) == 12
+    assert min(live) > max(dead)
+
+
+def test_a_feed_without_the_number_of_revivals_still_works():
+    row = free_row(revived=True)
+
+    assert FeedIndicator.from_free_feed(row).revivals == 1
+    assert (
+        "active again"
+        in only(convert(FeedIndicator.from_free_feed(row)), Indicator).description
+    )
 
 
 @pytest.mark.parametrize(

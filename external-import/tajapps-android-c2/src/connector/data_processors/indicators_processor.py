@@ -71,7 +71,12 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     def _selection(self) -> str:
         """Identify the source and the filters. The API key itself is not part of it."""
         parts = [
-            str(self.options.api_base_url) if self.options.api_key else "free",
+            str(
+                self.options.api_base_url
+                if self.options.api_key
+                else self.options.free_feed_url
+            ),
+            f"observables={self.options.create_observables}",
             *sorted(self.options.indicator_classes),
             *sorted(self.options.target_countries),
         ]
@@ -87,16 +92,12 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             self.logger.info("The free feed has not changed since the last run")
             return
 
-        def changed(rows: list[dict[str, Any]], key: str, since: datetime) -> list:
-            return [row for row in rows if _date(row.get(key), feed) > since]
-
         if checkpoint:
-            rows = changed(feed.rows, "updated_at", checkpoint)
-            withdrawn = changed(feed.withdrawn, "withdrawn_at", checkpoint)
+            rows = self._newer(feed.rows, "updated_at", checkpoint)
+            withdrawn = self._newer(feed.withdrawn, "withdrawn_at", checkpoint)
         else:
-            # First run: nothing was imported, so there is nothing to withdraw.
-            rows = changed(feed.rows, "public_at", self.options.import_since)
-            withdrawn = []
+            rows = self._newer(feed.rows, "public_at", self.options.import_since)
+            withdrawn = [] if self._never_ran() else feed.withdrawn
 
         indicators = [
             *self._parse(rows, FeedIndicator.from_free_feed),
@@ -110,6 +111,33 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         for start in range(0, len(indicators), BATCH_SIZE):
             yield indicators[start : start + BATCH_SIZE]
         self.state.free_feed_checkpoint = feed.generated_at
+
+    def _never_ran(self) -> bool:
+        """On the very first run nothing was imported, so there is nothing to withdraw.
+
+        After a change of settings the feed is imported again from the start date, but
+        the indicators of the previous runs are still in the platform: withdrawals count.
+        """
+        return self.state.last_run is None
+
+    def _newer(
+        self, rows: list[dict[str, Any]], key: str, since: datetime
+    ) -> list[dict[str, Any]]:
+        """Keep the rows whose date is after `since`, or that have no date.
+
+        A row with a date that cannot be read is skipped, with a warning.
+        """
+        newer = []
+        for row in rows:
+            try:
+                if not row.get(key) or _date(row[key]) > since:
+                    newer.append(row)
+            except (TypeError, ValueError) as err:
+                self.logger.warning(
+                    "Indicator skipped: unexpected date",
+                    meta={"value": row.get("value"), "field": key, "error": str(err)},
+                )
+        return newer
 
     def _is_selected(self, indicator: FeedIndicator) -> bool:
         """Apply the filters to the free feed (the real-time API applies them itself)."""
@@ -144,7 +172,6 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         cursor: str | None,
     ) -> Generator[list[FeedIndicator], None, str | None]:
         """Yield the pages of one collection and return the cursor for the next run."""
-        first_run = cursor is None
         while True:
             try:
                 page = client.get_page(
@@ -162,8 +189,7 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 cursor = None
                 continue
             indicators = self._parse(page.rows, FeedIndicator.from_real_time)
-            if first_run:
-                # Nothing was imported, so there is nothing to withdraw.
+            if self._never_ran():
                 indicators = [i for i in indicators if i.status != "withdrawn"]
             self.logger.info(
                 "Page of the real-time feed fetched",
@@ -223,9 +249,7 @@ def _score(stix_object: BaseIdentifiedObject) -> int:
     return -1 if value is None else value
 
 
-def _date(value: str | None, feed: Any) -> datetime:
-    """Read a date of the free feed. Without a date, the row counts as just changed."""
-    if not value:
-        return feed.generated_at
+def _date(value: str) -> datetime:
+    """Read a date of the free feed."""
     date = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return date if date.tzinfo else date.replace(tzinfo=timezone.utc)

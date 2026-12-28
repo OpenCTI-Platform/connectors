@@ -157,6 +157,53 @@ def test_a_failed_download_is_not_hidden(make_processor):
     assert processor.state.free_feed_checkpoint is None
 
 
+@pytest.mark.parametrize("field", ["public_at", "updated_at"])
+def test_a_row_with_a_bad_date_is_skipped(make_processor, field):
+    processor = make_processor(import_since="2026-12-01T00:00:00Z")
+    if field == "updated_at":
+        processor.state.selection = processor._selection()
+        processor.state.free_feed_checkpoint = date("2026-12-01T00:00:00")
+    set_free_feed(processor, [free_row("bad.example.com", **{field: "?"}), free_row()])
+
+    assert values(processor.collect()) == ["c2.example.com"]
+    assert "warning" in [message[0] for message in processor.logger.messages]
+    assert processor.state.free_feed_checkpoint == date("2026-12-28T10:00:00")
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"create_observables": False},
+        {"free_feed_url": "https://mirror.example/all.json"},
+        {"indicator_classes": "c2"},
+        {"target_countries": "IN"},
+    ],
+)
+def test_any_setting_that_changes_the_result_imports_the_feed_again(
+    make_processor, changed
+):
+    before = make_processor()
+    after = make_processor(**changed)
+
+    assert before._selection() != after._selection()
+
+
+def test_an_import_after_a_change_of_settings_applies_the_withdrawals(make_processor):
+    withdrawn = {
+        "value": "gone.example.com",
+        "type": "domain",
+        "class": "c2",
+        "withdrawn_at": "2026-12-20T00:00:00Z",
+    }
+    state = ConnectorState(
+        selection="other settings", last_run=date("2026-12-28T09:00:00")
+    )
+    processor = make_processor(state=state, import_since="2026-12-01T00:00:00Z")
+    set_free_feed(processor, [free_row()], withdrawn=[withdrawn])
+
+    assert values(processor.collect()) == ["c2.example.com", "gone.example.com"]
+
+
 # ----------------------------------------------------------------------- real time
 
 
@@ -195,8 +242,25 @@ def test_withdrawn_rows_are_skipped_on_the_first_run_only(make_processor):
     )
     assert values(processor.collect()) == []
 
+    processor.state.last_run = date("2026-12-28T09:00:00")  # saved by the SDK
     set_real_time(processor, {"live": [page([withdrawn])], "historical": [page([])]})
     assert values(processor.collect()) == ["fp.example.com"]
+
+
+def test_real_time_applies_the_withdrawals_after_a_change_of_settings(make_processor):
+    state = ConnectorState(
+        selection="other settings",
+        live_cursor="old",
+        last_run=date("2026-12-28T09:00:00"),
+    )
+    processor = make_processor(state=state, api_key="tcf_test")
+    withdrawn = real_time_row("fp.example.com", revoked=True, state="revoked")
+    calls = set_real_time(
+        processor, {"live": [page([withdrawn])], "historical": [page([])]}
+    )
+
+    assert values(processor.collect()) == ["fp.example.com"]
+    assert calls[0]["cursor"] is None
 
 
 def test_a_refused_cursor_starts_again_from_the_date(make_processor):
