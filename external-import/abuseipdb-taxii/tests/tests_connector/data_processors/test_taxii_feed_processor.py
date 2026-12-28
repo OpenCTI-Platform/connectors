@@ -6,7 +6,10 @@ from abuseipdb_taxii_client import TaxiiBadRequestError, TaxiiPage
 from conftest import COLLECTION_ID, CONFIGURED_COLLECTION_ID, make_processor
 from connector import ConnectorState
 from connector.data_processors import TaxiiFeedProcessor
-from connector.data_processors.taxii_feed_processor import ABUSEIPDB_IDENTITY_ID
+from connector.data_processors.taxii_feed_processor import (
+    ABUSEIPDB_IDENTITY_ID,
+    TaxiiPullInterruptedError,
+)
 from connectors_sdk import ProviderApiServerError
 
 IMPORT_SINCE = "2026-08-19T04:00:00Z"
@@ -49,6 +52,15 @@ def page(
 
 def run_pull(processor: TaxiiFeedProcessor) -> list[list[Any]]:
     return list(processor.transform(processor.collect()))
+
+
+def run_interrupted_pull(processor: TaxiiFeedProcessor) -> list[list[Any]]:
+    """Run a pull that must stop early, and return what it handed over."""
+    bundles = []
+    with pytest.raises(TaxiiPullInterruptedError):
+        for bundle in processor.transform(processor.collect()):
+            bundles.append(bundle)
+    return bundles
 
 
 def final_meta(processor: TaxiiFeedProcessor) -> dict[str, Any]:
@@ -158,7 +170,7 @@ def test_interrupted_first_pull_saves_its_start():
         ]
     )
 
-    run_pull(processor)
+    run_interrupted_pull(processor)
 
     assert processor.state.added_after == IMPORT_SINCE
     assert processor.state.next_cursor == "c1"
@@ -174,7 +186,7 @@ def test_failure_mid_drain_saves_the_resume_cursor():
         state=state,
     )
 
-    run_pull(first)
+    run_interrupted_pull(first)
 
     first.logger.exception.assert_called_once()
     assert state.next_cursor == "c1"
@@ -225,7 +237,7 @@ def test_repeated_cursor_delivers_the_page_then_stops():
         state=state,
     )
 
-    bundles = run_pull(processor)
+    bundles = run_interrupted_pull(processor)
 
     assert delivered_ids(bundles) == {indicator(1)["id"], indicator(2)["id"]}
     assert len(processor.client.requests) == 2
@@ -275,7 +287,7 @@ def test_rejected_saved_cursor_is_dropped():
         state=state,
     )
 
-    run_pull(processor)
+    run_interrupted_pull(processor)
 
     assert state.next_cursor is None
     assert state.added_after == MARK_1
@@ -306,6 +318,54 @@ def test_process_opens_no_work_for_an_exhausted_feed():
 
     helper.api.work.initiate_work.assert_not_called()
     helper.send_stix2_bundle.assert_not_called()
+
+
+def test_interrupted_pull_fails_the_work_and_keeps_the_cursor():
+    helper = MagicMock()
+    helper.api.work.initiate_work.return_value = "work-id"
+    processor = make_processor(
+        [
+            page([indicator(1)], next_cursor="c1"),
+            ProviderApiServerError("server error"),
+        ],
+        state=ConnectorState(added_after=MARK_1),
+        helper=helper,
+    )
+
+    # Returning normally is what lets the SDK save the state after the run.
+    processor.process()
+
+    helper.send_stix2_bundle.assert_called_once()
+    helper.api.work.to_processed.assert_called_once()
+    call = helper.api.work.to_processed.call_args
+    assert call.args[0] == "work-id"
+    assert "server error" in call.args[1]
+    assert call.kwargs == {"in_error": True}
+    assert processor.state.next_cursor == "c1"
+    assert processor.state.added_after == MARK_1
+
+
+def test_rejected_saved_cursor_lets_process_return_without_a_work():
+    helper = MagicMock()
+    processor = make_processor(
+        [TaxiiBadRequestError("rejected")],
+        state=ConnectorState(added_after=MARK_1, next_cursor="stale"),
+        helper=helper,
+    )
+
+    processor.process()
+
+    helper.api.work.initiate_work.assert_not_called()
+    assert processor.state.next_cursor is None
+
+
+def test_failure_before_any_page_escapes_process():
+    processor = make_processor(
+        [ProviderApiServerError("server error")], helper=MagicMock()
+    )
+
+    with pytest.raises(ProviderApiServerError):
+        processor.process()
 
 
 def test_failed_send_escapes_process_without_advancing_the_cursor():

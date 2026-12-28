@@ -24,6 +24,14 @@ class TaxiiRepeatedCursorError(ProviderApiInvalidResponseError):
     """The TAXII server returned a continuation cursor already seen in this pull."""
 
 
+class TaxiiPullInterruptedError(Exception):
+    """The pull stopped early, but its position is recorded and must be saved.
+
+    Not a ``ConnectorError``: the SDK records each of those when it is created,
+    and the error that stopped the pull is already recorded.
+    """
+
+
 class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     """Drain the account's TAXII feed and relay every page unchanged.
 
@@ -59,6 +67,20 @@ class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             timeout=config.request_timeout_seconds,
             ssl_verify=config.verify_ssl,
         )
+
+    def process(self) -> None:
+        """Run the pull, and keep its position when it stops early.
+
+        The error crosses the SDK's work handling first, so the work is marked
+        as failed. It stops here because the SDK only saves the state when
+        ``process()`` returns.
+        """
+        try:
+            super().process()
+        except TaxiiPullInterruptedError:
+            self.logger.warning(
+                "AbuseIPDB TAXII pull interrupted; the run ends and its state is saved"
+            )
 
     def collect(self) -> Generator[TaxiiPage, None, None]:
         config = self.settings.abuseipdb_taxii
@@ -111,6 +133,7 @@ class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         page_count = 0
         objects_submitted = 0
         drained = False
+        interruption: ConnectorError | None = None
         try:
             for page in pages:
                 if page.objects:
@@ -127,8 +150,8 @@ class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     if page.added_last is not None:
                         self.state.added_after = page.added_last
                     drained = True
-        # Only connector errors end the pull here; any other error must reach the
-        # SDK so the work fails and no state from this run is saved.
+        # Only connector errors keep the position; any other error must reach the
+        # SDK as is, so the work fails and no state from this run is saved.
         except ConnectorError as err:
             cursor_refused = (
                 isinstance(err, (TaxiiBadRequestError, TaxiiRepeatedCursorError))
@@ -144,6 +167,7 @@ class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 "AbuseIPDB TAXII pull stopped early",
                 meta={"error_type": type(err).__name__, "error": str(err)},
             )
+            interruption = err
         self.logger.info(
             "AbuseIPDB TAXII pull finished",
             meta={
@@ -152,3 +176,7 @@ class TaxiiFeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 "objects_submitted": objects_submitted,
             },
         )
+        if interruption is not None:
+            raise TaxiiPullInterruptedError(
+                f"AbuseIPDB TAXII pull stopped early: {interruption}"
+            ) from interruption

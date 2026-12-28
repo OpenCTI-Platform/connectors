@@ -35,7 +35,7 @@ own identity, on pages where the feed does not send it (see [Behavior](#behavior
 ### Requirements
 
 - Python >= 3.11
-- OpenCTI Platform >= 7.261210.0
+- OpenCTI Platform >= 7.261224.0
 - [`pycti`](https://pypi.org/project/pycti/) library matching your OpenCTI version
 - [`connectors-sdk`](https://github.com/OpenCTI-Platform/connectors/tree/master/connectors-sdk) library matching your OpenCTI version
 - An AbuseIPDB account with STIX/TAXII access and at least one TAXII feed, created on the
@@ -165,11 +165,11 @@ graph LR
   server's `X-TAXII-Date-Added-Last` header. If the header is missing or unreadable, the
   previous value is kept. The connector never substitutes its own clock for it.
 - **Interrupted pulls.** State is saved once, at the end of a run. If a request still fails
-  after its retries, the connector logs the error, ends the run, and saves the cursor of
-  the first page that was not yet handed to OpenCTI; the next run resumes there. A failure
-  before any page was handed over (wrong credentials, no usable feed, a server that does
-  not answer) fails the run instead, and nothing is saved. A position
-  is recorded only after its page was handed to OpenCTI. If the process is killed, nothing
+  after its retries, the connector logs the error, marks the work as failed if one was
+  opened, ends the run, and saves the cursor of the first page that was not yet handed to
+  OpenCTI; the next run resumes there. A failure before any page was handed over (wrong
+  credentials, no usable feed, a server that does not answer) fails the run instead, and
+  nothing is saved. A position is recorded only after its page was handed to OpenCTI. If the process is killed, nothing
   from that run is saved, so the next run starts again from the last saved position (the
   timestamp, or the cursor an earlier run recorded): pages already sent are sent again and
   merged by ID, never skipped. If AbuseIPDB rejects a saved cursor (HTTP 400), or returns a
@@ -186,7 +186,8 @@ graph LR
 - **Invalid objects.** An object without a `type` or an `id` cannot be relayed. It is
   skipped, the number skipped is logged as a warning, and the rest of the page is sent.
 - **Works.** A work is opened only when the feed serves objects, with one bundle per page.
-  A pull that stops early is reported in the connector log, not on the work.
+  A pull that stops early marks its work as failed, with the reason, and is also reported
+  in the connector log. The bundles already sent are still imported.
 - **Run summary.** At `info` level each run logs `pages`, `objects_submitted` and
   `drained`. These numbers describe what was submitted to OpenCTI, not what the workers
   finally persisted: workers may merge, reject, or still be processing objects.
