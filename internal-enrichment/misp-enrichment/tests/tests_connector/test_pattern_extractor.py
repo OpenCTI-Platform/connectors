@@ -30,6 +30,16 @@ from connector.pattern_extractor import extract_values_from_pattern
             ["http://evil.com/it's"],
             id="escaped_quote",
         ),
+        pytest.param(
+            "[ipv4-addr:value IN ('1.2.3.4', '5.6.7.8')]",
+            ["1.2.3.4", "5.6.7.8"],
+            id="set_membership",
+        ),
+        pytest.param(
+            "[file:hashes.MD5 in('abc','it\\'s')] AND [domain-name:value = 'evil.com']",
+            ["evil.com", "abc", "it's"],
+            id="set_membership_lowercase_escaped",
+        ),
         pytest.param("[file:name = 'evil.exe']", [], id="unsupported_path"),
         pytest.param("[network-traffic:dst_port = 443]", [], id="no_string_value"),
         pytest.param("", [], id="empty_pattern"),

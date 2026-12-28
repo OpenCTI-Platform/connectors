@@ -2,19 +2,27 @@
 
 import re
 
-# Object paths supported in a pattern comparison `<object path> = '<value>'`
-_PATTERN_RULES: list[re.Pattern] = [
-    re.compile(r"ipv4-addr:value\s*=\s*'((?:\\.|[^'\\])+)'", re.IGNORECASE),
-    re.compile(r"ipv6-addr:value\s*=\s*'((?:\\.|[^'\\])+)'", re.IGNORECASE),
-    re.compile(r"domain-name:value\s*=\s*'((?:\\.|[^'\\])+)'", re.IGNORECASE),
-    re.compile(r"url:value\s*=\s*'((?:\\.|[^'\\])+)'", re.IGNORECASE),
-    re.compile(r"email-addr:value\s*=\s*'((?:\\.|[^'\\])+)'", re.IGNORECASE),
+# A quoted STIX string literal, with its escaped characters
+_LITERAL = r"'((?:\\.|[^'\\])*)'"
+# Object paths supported in a comparison `<object path> = '<value>'`
+# or `<object path> IN ('<value>', ...)`
+_OBJECT_PATHS = [
+    r"ipv4-addr:value",
+    r"ipv6-addr:value",
+    r"domain-name:value",
+    r"url:value",
+    r"email-addr:value",
     # file:hashes.MD5, file:hashes.'SHA-1', file:hashes.'SHA-256', file:hashes.'SHA-512'
-    re.compile(
-        r"file:hashes\.(?:'[\w-]+'|\"[\w-]+\"|[\w-]+)\s*=\s*'((?:\\.|[^'\\])+)'",
-        re.IGNORECASE,
-    ),
+    r"file:hashes\.(?:'[\w-]+'|\"[\w-]+\"|[\w-]+)",
 ]
+_PATTERN_RULES: list[re.Pattern] = [
+    re.compile(
+        rf"{path}\s*(?:=\s*{_LITERAL}|IN\s*\(((?:\s*{_LITERAL}\s*,?)+)\s*\))",
+        re.IGNORECASE,
+    )
+    for path in _OBJECT_PATHS
+]
+_LITERAL_RULE = re.compile(_LITERAL)
 
 
 def _unescape(value: str) -> str:
@@ -25,13 +33,18 @@ def extract_values_from_pattern(pattern: str) -> list[str]:
     """
     Return the distinct values of the supported comparisons of a STIX pattern, in order.
 
-    Example: `[ipv4-addr:value = '1.2.3.4'] OR [file:hashes.MD5 = 'abc']`
-    returns `["1.2.3.4", "abc"]`.
+    Example: `[ipv4-addr:value = '1.2.3.4'] OR [file:hashes.MD5 IN ('abc', 'def')]`
+    returns `["1.2.3.4", "abc", "def"]`.
     """
     values: list[str] = []
     for regex in _PATTERN_RULES:
         for match in regex.finditer(pattern):
-            value = _unescape(match.group(1)).strip()
-            if value and value not in values:
-                values.append(value)
+            if match.group(1) is not None:
+                literals = [match.group(1)]
+            else:
+                literals = _LITERAL_RULE.findall(match.group(2))
+            for literal in literals:
+                value = _unescape(literal).strip()
+                if value and value not in values:
+                    values.append(value)
     return values
