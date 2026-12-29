@@ -6,7 +6,7 @@ from collections.abc import Generator
 from datetime import datetime, timezone
 from typing import Any
 
-from connector.client import OdinClient
+from connector.client import OdinClient, ThreatFeedPage
 from connector.converter import OdinConversionError, OdinConverter
 from connector.settings import ConnectorSettings
 from connector.state import ConnectorState
@@ -89,6 +89,26 @@ class PublicDisclosuresProcessor(_OdinProcessor):
                     )
                     continue
                 marked = dict(obj)
+                if marked.get("type") == "vulnerability" and not marked.get(
+                    "description"
+                ):
+                    extensions = marked.get("extensions")
+                    if isinstance(extensions, dict):
+                        for extension in extensions.values():
+                            if not isinstance(extension, dict):
+                                continue
+                            description = extension.get("detail") or extension.get(
+                                "summary"
+                            )
+                            if description:
+                                marked["description"] = description
+                                break
+                if (
+                    marked.get("type") == "report"
+                    and not marked.get("published")
+                    and marked.get("created")
+                ):
+                    marked["published"] = marked["created"]
                 marking_refs = list(marked.get("object_marking_refs") or [])
                 if marking_id not in marking_refs:
                     marking_refs.append(marking_id)
@@ -124,23 +144,31 @@ class ThreatFeedProcessor(_OdinProcessor):
         """Return the incremental sync lower bound."""
         if self.state.threat_feed_last_updated:
             return self.state.threat_feed_last_updated
-        if self.state.last_run:
-            return self.state.last_run
         return self.settings.odin.import_since
 
-    def collect(self) -> Generator[list[Any], None, None]:
+    def collect(self) -> Generator[ThreatFeedPage, None, None]:
         """Fetch pages of threat feed reports since the last checkpoint."""
         return self.client.iter_threat_feed(since=self._since())
 
     def transform(
-        self, pages: Generator[list[Any], None, None]
+        self, pages: Generator[ThreatFeedPage, None, None]
     ) -> Generator[list[Any], None, None]:
-        """Convert threat feed report pages and advance the checkpoint."""
-        latest = self.state.threat_feed_last_updated
+        """Convert threat feed report pages and advance the checkpoint.
+
+        The checkpoint only advances to a timestamp that precedes every report
+        that failed validation or conversion in this run.
+        """
+        baseline = self.state.threat_feed_last_updated
+        latest = baseline
+        earliest_failure: datetime | None = None
         for page in pages:
+            for failed_at in page.failed_timestamps:
+                normalized = _to_utc(failed_at)
+                if earliest_failure is None or normalized < earliest_failure:
+                    earliest_failure = normalized
             stix_objects: list[Any] = []
-            page_latest = latest
-            for report in page:
+            for report in page.reports:
+                timestamp = report.updated_at or report.disclosed_at
                 try:
                     converted = self.converter.convert_threat_feed_report(report)
                 except OdinConversionError as err:
@@ -151,15 +179,24 @@ class ThreatFeedProcessor(_OdinProcessor):
                             "error": str(err),
                         },
                     )
+                    if timestamp is not None:
+                        normalized = _to_utc(timestamp)
+                        if earliest_failure is None or normalized < earliest_failure:
+                            earliest_failure = normalized
                     continue
                 stix_objects.extend(converted)
-                timestamp = report.updated_at or report.disclosed_at
                 if timestamp is not None:
                     normalized = _to_utc(timestamp)
-                    if page_latest is None or normalized > page_latest:
-                        page_latest = normalized
+                    if latest is None or normalized > latest:
+                        latest = normalized
 
             if stix_objects:
-                latest = page_latest
-                self.state.threat_feed_last_updated = latest
                 yield [self.author, self.tlp_marking, *stix_objects]
+
+        if (
+            earliest_failure is not None
+            and latest is not None
+            and latest >= earliest_failure
+        ):
+            latest = baseline
+        self.state.threat_feed_last_updated = latest

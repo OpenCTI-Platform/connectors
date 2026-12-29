@@ -87,9 +87,14 @@ python main.py
   timestamps) are passed through as-is with the configured TLP marking applied
   to each object, so repeated imports stay idempotent via the source STIX IDs.
 - The gated feed is fetched with the `since` parameter set from the
-  connector state (`threat_feed_last_updated`), falling back to `last_run`
-  and then `ODIN_IMPORT_SINCE`. The checkpoint advances only past reports
-  that converted successfully.
+  connector state (`threat_feed_last_updated`), falling back directly to
+  `ODIN_IMPORT_SINCE` when no gated-feed checkpoint exists. The checkpoint
+  advances only past reports that converted successfully; a report that
+  fails validation or conversion holds the checkpoint before it so it is
+  retried on the next run.
+- Reaching `ODIN_MAX_PAGES` before the last page fails the run with a
+  `DataRetrievalError` instead of saving a checkpoint past unread pages;
+  increase `ODIN_MAX_PAGES` to import the remaining pages.
 - A malformed item is logged at WARNING and skipped; it does not fail the
   run.
 - Every bundle includes the 0DIN author identity and the configured TLP

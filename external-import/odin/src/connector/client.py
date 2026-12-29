@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Callable, Generator
 
 import requests
@@ -56,6 +57,33 @@ class ThreatFeedReport(BaseModel):
     models: list[ThreatFeedModel] = Field(default_factory=list)
     taxonomies: list[ThreatFeedTaxonomy] = Field(default_factory=list)
     messages: list[ThreatFeedMessage] = Field(default_factory=list)
+
+
+@dataclass
+class ThreatFeedPage:
+    """A page of validated threat feed reports and rejected report timestamps."""
+
+    reports: list[ThreatFeedReport]
+    failed_timestamps: list[datetime] = field(default_factory=list)
+
+
+def _parse_report_timestamp(raw: Any) -> datetime | None:
+    """Parse a raw report's updated/disclosed timestamp into UTC."""
+    if not isinstance(raw, dict):
+        return None
+    value = raw.get("updated_at") or raw.get("disclosed_at")
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 class OdinClient(BaseClientApi):
@@ -194,17 +222,11 @@ class OdinClient(BaseClientApi):
         """Yield pages of the public STIX 2.1 disclosures bundle.
 
         The API exposes the bundle with ``page``/``per_page`` and
-        ``x-total-pages`` response headers. Pages stop at ``max_pages``.
+        ``x-total-pages`` response headers. Raises when more pages remain
+        beyond ``max_pages`` so callers do not silently save an incomplete run.
         """
         page = 1
         while True:
-            if page > self._max_pages:
-                self._logger.warning(
-                    "[0DIN API] Reached max_pages limit for public disclosures",
-                    meta={"max_pages": self._max_pages},
-                )
-                return
-
             body, headers = self._fetch_page(
                 self.PUBLIC_DISCLOSURES_PATH,
                 {"page": page, "per_page": self._page_size},
@@ -221,12 +243,21 @@ class OdinClient(BaseClientApi):
             total_pages = self._total_pages(headers, body, default=page)
             if page >= total_pages:
                 return
+            if page >= self._max_pages:
+                raise DataRetrievalError(
+                    f"Reached ODIN_MAX_PAGES={self._max_pages} for public "
+                    f"disclosures with {total_pages} total pages; increase "
+                    "ODIN_MAX_PAGES to import all pages"
+                )
             page += 1
 
     def iter_threat_feed(
         self, since: datetime | str | None = None
-    ) -> Generator[list[ThreatFeedReport], None, None]:
+    ) -> Generator[ThreatFeedPage, None, None]:
         """Yield pages of reports from the gated JSON threat feed.
+
+        Rejected malformed reports keep their timestamp so the processor can
+        avoid advancing the checkpoint past them.
 
         Args:
             since: Optional ISO-8601 lower bound for incremental sync.
@@ -239,13 +270,6 @@ class OdinClient(BaseClientApi):
         path = self.THREAT_FEED_PATH
         page = 1
         while True:
-            if page > self._max_pages:
-                self._logger.warning(
-                    "[0DIN API] Reached max_pages limit for threat feed",
-                    meta={"max_pages": self._max_pages},
-                )
-                return
-
             params: dict[str, Any] = {"page": page, "per_page": self._page_size}
             if since:
                 params["since"] = self._format_since(since)
@@ -258,6 +282,7 @@ class OdinClient(BaseClientApi):
                 )
 
             reports: list[ThreatFeedReport] = []
+            failed_timestamps: list[datetime] = []
             for raw_report in raw_reports:
                 try:
                     reports.append(ThreatFeedReport.model_validate(raw_report))
@@ -266,15 +291,27 @@ class OdinClient(BaseClientApi):
                         "[0DIN API] Skipping malformed threat feed report",
                         meta={"error": str(err)},
                     )
+                    failed_at = _parse_report_timestamp(raw_report)
+                    if failed_at is not None:
+                        failed_timestamps.append(failed_at)
 
-            if reports:
-                yield reports
+            if reports or failed_timestamps:
+                yield ThreatFeedPage(
+                    reports=reports,
+                    failed_timestamps=failed_timestamps,
+                )
 
             if not raw_reports:
                 return
             total_pages = self._total_pages(headers, body, default=page)
             if page >= total_pages:
                 return
+            if page >= self._max_pages:
+                raise DataRetrievalError(
+                    f"Reached ODIN_MAX_PAGES={self._max_pages} for the threat "
+                    f"feed with {total_pages} total pages; increase "
+                    "ODIN_MAX_PAGES to import all pages"
+                )
             page += 1
 
     @staticmethod

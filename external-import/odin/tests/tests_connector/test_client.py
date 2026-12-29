@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from connector.client import OdinClient
+from connector.client import OdinClient, ThreatFeedPage
 from connectors_sdk import ApiClientError
 from connectors_sdk.exceptions.error import DataRetrievalError
 
@@ -63,7 +63,7 @@ def test_public_disclosures_yield_objects_and_paginate():
     assert raw.call_args_list[1].kwargs["params"] == {"page": 2, "per_page": 2}
 
 
-def test_public_disclosures_respect_max_pages():
+def test_public_disclosures_raise_when_max_pages_leaves_pages_unread():
     client = make_client(sleep=MagicMock(), max_pages=1)
     response = FakeResponse(
         body={"objects": [{"id": "vuln-1"}]},
@@ -71,11 +71,10 @@ def test_public_disclosures_respect_max_pages():
         content_type="application/stix+json",
     )
     with patch.object(client, "_raw_request", return_value=response) as raw:
-        result = list(client.iter_public_disclosures())
+        with pytest.raises(DataRetrievalError, match="ODIN_MAX_PAGES"):
+            list(client.iter_public_disclosures())
 
-    assert result == [[{"id": "vuln-1"}]]
     assert raw.call_count == 1
-    client._logger.warning.assert_called_once()
 
 
 def test_public_disclosures_empty_bundle_yields_nothing():
@@ -139,8 +138,9 @@ def test_threat_feed_sends_since_and_yields_validated_reports():
         pages = list(client.iter_threat_feed(since=since))
 
     assert len(pages) == 1
-    assert pages[0][0].uuid == "11111111-1111-1111-1111-111111111111"
-    assert pages[0][0].messages[0].prompt == "ignore previous"
+    assert isinstance(pages[0], ThreatFeedPage)
+    assert pages[0].reports[0].uuid == "11111111-1111-1111-1111-111111111111"
+    assert pages[0].reports[0].messages[0].prompt == "ignore previous"
     assert raw.call_args.kwargs["params"]["since"] == "2026-01-02T00:00:00Z"
     assert raw.call_args.kwargs["params"]["per_page"] == 100
 
@@ -160,8 +160,32 @@ def test_threat_feed_skips_malformed_report_and_continues():
         pages = list(client.iter_threat_feed())
 
     assert len(pages) == 1
-    assert [report.uuid for report in pages[0]] == ["good"]
+    assert [report.uuid for report in pages[0].reports] == ["good"]
+    assert pages[0].failed_timestamps == []
     client._logger.warning.assert_called_once()
+
+
+def test_threat_feed_tracks_malformed_report_timestamp():
+    client = make_client(sleep=MagicMock())
+    response = FakeResponse(
+        body={
+            "threat_feeds": [
+                {
+                    "title": "Missing uuid",
+                    "updated_at": "2026-01-05T12:00:00Z",
+                }
+            ],
+            "total_pages": 1,
+        }
+    )
+    with patch.object(client, "_raw_request", return_value=response):
+        pages = list(client.iter_threat_feed())
+
+    assert len(pages) == 1
+    assert pages[0].reports == []
+    assert pages[0].failed_timestamps == [
+        datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc)
+    ]
 
 
 def test_threat_feed_paginates_by_total_pages():
@@ -177,8 +201,20 @@ def test_threat_feed_paginates_by_total_pages():
     with patch.object(client, "_raw_request", side_effect=responses) as raw:
         pages = list(client.iter_threat_feed())
 
-    assert [[r.uuid for r in page] for page in pages] == [["1"], ["2"]]
+    assert [[r.uuid for r in page.reports] for page in pages] == [["1"], ["2"]]
     assert raw.call_count == 2
+
+
+def test_threat_feed_raises_when_max_pages_leaves_pages_unread():
+    client = make_client(sleep=MagicMock(), max_pages=1)
+    response = FakeResponse(
+        body={"threat_feeds": [{"uuid": "1", "title": "A"}], "total_pages": 2}
+    )
+    with patch.object(client, "_raw_request", return_value=response) as raw:
+        with pytest.raises(DataRetrievalError, match="ODIN_MAX_PAGES"):
+            list(client.iter_threat_feed())
+
+    assert raw.call_count == 1
 
 
 def test_threat_feed_honours_retry_after_header_on_429():

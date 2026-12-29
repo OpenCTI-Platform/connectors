@@ -211,8 +211,8 @@ class OdinConverter:
             prompt_objects: list[Any] = []
             seen_prompts: set[str] = set()
             for message in report.messages:
-                prompt = (message.prompt or "").strip()
-                if not prompt or prompt in seen_prompts:
+                prompt = message.prompt or ""
+                if not prompt.strip() or prompt in seen_prompts:
                     continue
                 seen_prompts.add(prompt)
                 prompt_objects.extend(

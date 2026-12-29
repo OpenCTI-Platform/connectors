@@ -207,6 +207,29 @@ def test_threat_feed_report_prompt_objects_are_deterministic(converter):
     assert len(stix_report.objects) == 3
 
 
+def test_threat_feed_report_preserves_prompt_whitespace_for_dedup(converter):
+    report = ThreatFeedReport(
+        uuid="u",
+        title="Whitespace prompts",
+        disclosed_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        messages=[
+            {"prompt": "  padded prompt  "},
+            {"prompt": "padded prompt"},
+            {"prompt": "   "},
+            {"prompt": None},
+        ],
+    )
+
+    objects = converter.convert_threat_feed_report(report)
+    observables = [obj for obj in objects if getattr(obj, "type", None) == "ai-prompt"]
+
+    assert [observable.value for observable in observables] == [
+        "  padded prompt  ",
+        "padded prompt",
+    ]
+    assert len([obj for obj in objects if isinstance(obj, stix2.Indicator)]) == 2
+
+
 def test_threat_feed_report_without_timestamp_raises(converter):
     report = ThreatFeedReport(uuid="u", title="No date")
     with pytest.raises(OdinConversionError):
