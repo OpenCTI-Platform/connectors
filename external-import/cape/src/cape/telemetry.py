@@ -45,7 +45,6 @@ class openCTIInterface:
         report: cuckooReport,
         identity,
         helper: OpenCTIConnectorHelper,
-        update,
         labels=[],
         CreateIndicator=False,
         CuckooURL="",
@@ -59,7 +58,6 @@ class openCTIInterface:
         self.CreateIndicator = CreateIndicator
         self.report = report
         self.labels = labels
-        self.update = update
         self.cuckoo_url = (
             CuckooURL.rstrip("/") if isinstance(CuckooURL, str) else CuckooURL
         )

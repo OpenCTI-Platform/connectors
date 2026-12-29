@@ -1,12 +1,11 @@
-import os
 import sys
 import time
 from datetime import datetime, timezone
 
-import yaml
 from cape.cape import cuckoo, cuckooReport
 from cape.telemetry import openCTIInterface
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 
 class CapeConnector:
@@ -15,14 +14,8 @@ class CapeConnector:
     def __init__(self):
         """Read in config variables"""
 
-        config_file_path = os.path.dirname(os.path.abspath(__file__))
-        config_file_path += "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         self.identity = self.helper.api.identity.create(
             type="Organization",
@@ -30,58 +23,20 @@ class CapeConnector:
             description="CAPEv2 Sandbox.",
         )["standard_id"]
 
-        self.cape_api_url = get_config_variable(
-            "CAPE_API_URL", ["cape", "api_url"], config
-        )
-
-        self.cape_url = get_config_variable(
-            "CAPE_BASE_URL", ["cape", "base_url"], config
-        )
-
-        self.EnableNetTraffic = get_config_variable(
-            "CAPE_ENABLE_NETWORK_TRAFFIC",
-            ["cape", "enable_network_traffic"],
-            config,
-            default=False,
-        )
-        self.EnableRegKeys = get_config_variable(
-            "CAPE_ENABLE_REGISTRY_KEYS",
-            ["cape", "enable_registry_keys"],
-            config,
-            default=False,
-        )
-
-        self.verify_ssl = get_config_variable(
-            "VERIFY_SSL", ["cape", "verify_ssl"], config, default=True
-        )
-
-        self.interval = get_config_variable(
-            "CAPE_INTERVAL", ["cape", "interval"], config, True, 30
-        )
-
-        self.start_id = get_config_variable(
-            "CAPE_START_TASK_ID", ["cape", "start_task_id"], config, True, 0
-        )
-
-        self.report_score = get_config_variable(
-            "CAPE_REPORT_SCORE", ["cape", "report_score"], config, True, 0
-        )
-
-        self.create_indicators = get_config_variable(
-            "CAPE_CREATE_INDICATORS", ["cape", "create_indicators"], config
-        )
-
-        self.update_existing_data = get_config_variable(
-            "CONNECTOR_UPDATE_EXISTING_DATA",
-            ["connector", "update_existing_data"],
-            config,
-        )
+        self.cape_api_url = self.config.cape.api_url
+        self.cape_url = self.config.cape.base_url
+        self.EnableNetTraffic = self.config.cape.enable_network_traffic
+        self.EnableRegKeys = self.config.cape.enable_registry_keys
+        self.verify_ssl = self.config.cape.verify_ssl
+        self.start_id = self.config.cape.start_task_id
+        self.report_score = self.config.cape.report_score
+        self.create_indicators = self.config.cape.create_indicators
 
         self.cape_api: cuckoo = cuckoo(self.helper, self.cape_api_url, self.verify_ssl)
 
     def get_interval(self):
-        """Converts interval hours to seconds"""
-        return int(self.interval) * 60
+        """Returns the interval between two runs, in seconds"""
+        return int(self.config.connector.duration_period.total_seconds())
 
     @property
     def first_run(self):
@@ -164,7 +119,6 @@ class CapeConnector:
                             taskSummary,
                             self.identity,
                             self.helper,
-                            self.update_existing_data,
                             [],
                             self.create_indicators,
                             self.cape_url,
@@ -184,7 +138,7 @@ class CapeConnector:
             self.helper.log_info("Finished grabbing Cape Reports")
 
             self.helper.log_info(
-                f"Run Complete. Sleeping until next run in " f"{self.interval} Minutes"
+                f"Run Complete. Sleeping until next run in {self.get_interval()} seconds"
             )
 
             if self.helper.connect_run_and_terminate:
