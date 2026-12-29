@@ -1,0 +1,28 @@
+{
+  "title": "Athar",
+  "slug": "athar",
+  "description": "Athar is an open library of YAML rules that fingerprint Internet-facing services: command-and-control servers, malware panels, phishing kits and offensive tools. This connector adds the `athar` pattern type to OpenCTI and keeps one indicator per rule, carrying the rule unchanged, linked to the malware it identifies and to its ATT&CK techniques. Updated rules update the same indicator; withdrawn rules are revoked. Rules are published under the Detection Rule License 1.1.",
+  "short_description": "Import Athar service fingerprint rules as indicators to support adversary infrastructure hunting.",
+  "logo": "external-import/athar/__metadata__/logo.png",
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility",
+    "Detection & Response Enablement"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Free",
+  "contact": "https://github.com/Athar-HQ/Athar/issues",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 80,
+  "support_version": ">=7.261215.0",
+  "subscription_link": null,
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/athar",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-athar",
+  "container_type": "EXTERNAL_IMPORT"
+}
