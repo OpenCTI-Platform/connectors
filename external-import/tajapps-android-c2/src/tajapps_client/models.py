@@ -7,14 +7,22 @@ connector does not need to know where an indicator came from.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal
+from datetime import datetime, timezone
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 IndicatorClass = Literal["c2", "delivery", "payload"]
 Status = Literal["live", "dead", "withdrawn"]
 ValueType = Literal["domain", "ipv4", "ipv4_port", "ipv6", "ipv6_port", "url", "sha256"]
+
+
+def _as_utc(value: datetime) -> datetime:
+    """A date without a time zone is in UTC, like every date of the feeds."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 _FREE_FEED_TYPES = {"ip": "ipv4", "ip:port": "ipv4_port"}
 
@@ -33,11 +41,11 @@ class FeedIndicator(BaseModel):
     """How sure the feed is, from 0 to 100."""
     revivals: int = Field(default=0, ge=0)
     """How many times it came back after it was over."""
-    first_seen: datetime | None = None
-    last_seen: datetime | None = None
-    ended_at: datetime | None = None
+    first_seen: UtcDatetime | None = None
+    last_seen: UtcDatetime | None = None
+    ended_at: UtcDatetime | None = None
     """When it stopped being live, or when it was withdrawn."""
-    valid_until: datetime | None = None
+    valid_until: UtcDatetime | None = None
     countries: list[str] = Field(default_factory=list)
     apk_sha256: list[str] = Field(default_factory=list)
     """The APKs that use this C2 server, or that this site delivers."""
@@ -111,7 +119,7 @@ class FeedIndicator(BaseModel):
 class FreeFeed(BaseModel):
     """The free feed file."""
 
-    generated_at: datetime
+    generated_at: UtcDatetime
     rows: list[dict[str, Any]] = Field(alias="iocs")
     withdrawn: list[dict[str, Any]] = Field(default_factory=list)
 

@@ -85,7 +85,7 @@ the connector ID are needed.
 | Free feed URL      | `tajapps_android_c2.free_feed_url`     | `TAJAPPS_ANDROID_C2_FREE_FEED_URL`      | `https://tajapps.com/research/iocs/feed/all.json` | No | The free feed. |
 
 When the API key is added or removed, or any setting of the feed changes, the next run imports the feed again from
-`import_since`, with the indicators withdrawn since then.
+`import_since`. The withdrawn indicators are always included, also on the first run, so that none stays active.
 
 ## What is imported
 
@@ -112,7 +112,7 @@ graph LR
 | In the feed                 | In OpenCTI |
 |-----------------------------|------------|
 | Live                        | Active, with the feed's confidence as its score. OpenCTI's decay rules apply as usual. |
-| No longer answering         | `valid_until` is set to the date it stopped, so OpenCTI revokes it. The score becomes 30 or less. Use it for hunting, not for blocking. |
+| No longer answering         | `valid_until` is set to the date it stopped, so OpenCTI revokes it. The score becomes 20 or less. Use it for hunting, not for blocking. |
 | Answering again             | Active again. Its scores are 1 lower after each comeback: OpenCTI ignores an update that repeats a score already sent by the same source. |
 | Withdrawn (false positive...) | Revoked, with a score of 0 and a description that says so. |
 

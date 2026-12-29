@@ -50,7 +50,7 @@ def values(batches: Any) -> list[str]:
 # ----------------------------------------------------------------------- free feed
 
 
-def test_first_run_imports_what_was_published_since_the_start_date(make_processor):
+def test_first_run_imports_what_was_published_and_withdrawn(make_processor):
     processor = make_processor(import_since="2026-12-01T00:00:00Z")
     set_free_feed(
         processor,
@@ -68,7 +68,7 @@ def test_first_run_imports_what_was_published_since_the_start_date(make_processo
         ],
     )
 
-    assert values(processor.collect()) == ["new.example.com"]
+    assert values(processor.collect()) == ["new.example.com", "gone.example.com"]
     assert processor.state.free_feed_checkpoint == date("2026-12-28T10:00:00")
 
 
@@ -204,6 +204,42 @@ def test_an_import_after_a_change_of_settings_applies_the_withdrawals(make_proce
     assert values(processor.collect()) == ["c2.example.com", "gone.example.com"]
 
 
+@pytest.mark.parametrize("missing", ["last_run", "everything"])
+def test_a_failed_first_run_or_a_reset_still_applies_the_withdrawals(
+    make_processor, missing
+):
+    state = ConnectorState()
+    if missing == "last_run":  # bundles were sent, then the run failed
+        state.selection = make_processor()._selection()
+    processor = make_processor(state=state)
+    withdrawn = {
+        "value": "gone.example.com",
+        "type": "domain",
+        "class": "c2",
+        "withdrawn_at": "2026-12-20T00:00:00Z",
+    }
+    set_free_feed(processor, [], withdrawn=[withdrawn])
+
+    assert values(processor.collect()) == ["gone.example.com"]
+
+
+def test_a_date_without_a_time_zone_does_not_stop_the_others(make_processor):
+    processor = make_processor(import_since="2026-12-01T00:00:00Z")
+    naive = free_row(
+        "naive.example.com",
+        status="historical",
+        first_seen="2026-12-01T10:00:00",
+        last_seen="2026-12-05T10:00:00",
+    )
+    set_free_feed(processor, [naive, free_row()], at="2026-12-28T10:00:00")
+
+    (bundle,) = processor.transform(processor.collect())
+
+    names = [o.name for o in bundle if isinstance(o, Indicator)]
+    assert names == ["naive.example.com", "c2.example.com"]
+    assert processor.state.free_feed_checkpoint == date("2026-12-28T10:00:00")
+
+
 # ----------------------------------------------------------------------- real time
 
 
@@ -234,13 +270,11 @@ def test_real_time_follows_the_pages_and_resumes_at_the_end(make_processor):
     assert calls[0]["cursor"] == "live-end"
 
 
-def test_withdrawn_rows_are_skipped_on_the_first_run_only(make_processor):
+def test_withdrawals_are_applied_on_every_run(make_processor):
     processor = make_processor(api_key="tcf_test")
     withdrawn = real_time_row("fp.example.com", revoked=True, state="revoked")
-    set_real_time(
-        processor, {"live": [page([withdrawn])], "historical": [page([withdrawn])]}
-    )
-    assert values(processor.collect()) == []
+    set_real_time(processor, {"live": [page([withdrawn])], "historical": [page([])]})
+    assert values(processor.collect()) == ["fp.example.com"]
 
     processor.state.last_run = date("2026-12-28T09:00:00")  # saved by the SDK
     set_real_time(processor, {"live": [page([withdrawn])], "historical": [page([])]})
@@ -333,7 +367,7 @@ def test_an_address_live_on_one_port_stays_live(make_processor):
     (bundle,) = processor.transform(processor.collect())
 
     assert [o.score for o in bundle if isinstance(o, IPV4Address)] == [95]
-    assert sorted(o.score for o in bundle if isinstance(o, Indicator)) == [27, 95]
+    assert sorted(o.score for o in bundle if isinstance(o, Indicator)) == [20, 95]
 
 
 def test_one_bad_value_does_not_stop_the_others(make_processor):

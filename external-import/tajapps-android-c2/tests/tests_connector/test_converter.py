@@ -1,6 +1,6 @@
 """Tests of the conversion to STIX."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -92,7 +92,7 @@ def test_a_dead_server_is_expired_and_scores_low():
     indicator = only(convert(FeedIndicator.from_free_feed(row)), Indicator)
 
     assert indicator.valid_until == datetime(2026, 12, 5, 10, tzinfo=timezone.utc)
-    assert indicator.score == 27
+    assert indicator.score == 20
     assert "not for blocking" in indicator.description
 
 
@@ -103,17 +103,85 @@ def test_an_expired_indicator_always_ends_after_it_starts():
     assert indicator.valid_from < indicator.valid_until < datetime.now(timezone.utc)
 
 
-def test_every_step_of_a_revival_has_its_own_score():
-    live, dead = (
-        [
-            compute_score(FeedIndicator.from_free_feed(row))
-            for row in (free_row(status=status, revivals=n) for n in range(6))
-        ]
-        for status in ("live", "historical")
-    )
+def score(status: str, confidence: int, revivals: int) -> int:
+    row = free_row(status=status, confidence=confidence, revivals=revivals)
+    return compute_score(FeedIndicator.from_free_feed(row))
 
-    assert len(set(live + dead)) == 12
-    assert min(live) > max(dead)
+
+@pytest.mark.parametrize("confidence", [0, 15, 20, 21, 50, 95, 100])
+def test_a_live_score_is_never_one_that_opencti_revokes(confidence):
+    live = [score("live", confidence, n) for n in range(200)]
+    dead = [score("historical", confidence, n) for n in range(200)]
+
+    assert live[0] == max(confidence, 21)
+    assert min(live) > 20 and max(live) <= 100
+    assert max(dead) <= 20
+    assert len(set(live[:80])) == 80
+
+
+@pytest.mark.parametrize("confidence", [15, 50, 95, 100])
+def test_eighty_offline_and_online_cycles(confidence):
+    """The rules of OpenCTI for an update of an indicator that has a decay rule.
+
+    See `buildUpdatePatchForUpsert` in upsert-utils.js: the update is ignored when the
+    score is the current one, or is in the decay history for the same source. Only an
+    indicator that is not revoked adds its score to the history.
+    """
+    first = score("live", confidence, 0)
+    current, revoked, history = first, False, [first]
+    for revivals in range(80):
+        for status in ("historical", "live"):
+            count = revivals + (status == "live")
+            if count == 80:
+                break
+            new = score(status, confidence, count)
+            if new != current and new not in history:
+                current, revoked = new, status == "historical"
+                if not revoked:
+                    history.append(new)
+            assert revoked == (status == "historical"), (revivals, status)
+
+
+@pytest.mark.parametrize("changes", [{}, {"revivals": 1}])
+@pytest.mark.parametrize("indicator_class", ["c2", "delivery"])
+def test_a_live_server_seen_long_ago_is_valid_from_now(indicator_class, changes):
+    row = free_row(
+        first_seen="2020-01-01T10:00:00Z",
+        last_seen="2020-01-02T10:00:00Z",
+        **{"class": indicator_class, **changes},
+    )
+    indicator = only(convert(FeedIndicator.from_free_feed(row)), Indicator)
+
+    age = datetime.now(timezone.utc) - indicator.valid_from
+    assert timedelta(0) <= age < timedelta(minutes=1)
+    assert indicator.valid_until is None
+    assert "First seen on 2020-01-01" in indicator.description
+
+
+def test_an_apk_is_valid_from_its_first_sighting():
+    row = free_row(APK, type="sha256", **{"class": "payload"})
+    indicator = only(convert(FeedIndicator.from_free_feed(row)), Indicator)
+
+    assert indicator.valid_from == datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("status", ["live", "historical"])
+def test_dates_without_a_time_zone_are_in_utc(status):
+    row = free_row(
+        status=status, first_seen="2026-12-01T10:00:00", last_seen="2026-12-05T10:00:00"
+    )
+    feed_indicator = FeedIndicator.from_free_feed(row)
+
+    assert feed_indicator.last_seen == datetime(2026, 12, 5, 10, tzinfo=timezone.utc)
+    assert only(convert(feed_indicator), Indicator)
+
+
+def test_real_time_dates_without_a_time_zone_are_in_utc():
+    row = real_time_row(valid_until="2099-01-19T10:00:00", last_seen=None)
+
+    assert only(convert(FeedIndicator.from_real_time(row)), Indicator).valid_until == (
+        datetime(2099, 1, 19, 10, tzinfo=timezone.utc)
+    )
 
 
 def test_a_feed_without_the_number_of_revivals_still_works():

@@ -45,6 +45,8 @@ LABELS = {
     "payload": "malware-payload",
 }
 KILL_CHAIN_PHASES = {"c2": "command-and-control", "delivery": "initial-access"}
+# OpenCTI's built-in decay rules revoke an indicator when its score reaches 20.
+REVOKE_SCORE = 20
 MAIN_OBSERVABLE_TYPES = {
     "domain": "Domain-Name",
     "ipv4": "IPv4-Addr",
@@ -114,11 +116,19 @@ class StixConverter:
         return objects
 
     def _indicator(self, indicator: FeedIndicator) -> Indicator:
-        """Build the indicator. One that is over is expired: OpenCTI then revokes it."""
+        """Build the indicator. One that is over is expired: OpenCTI then revokes it.
+
+        OpenCTI counts the decay from `valid_from`. A server or a site that is live now
+        is therefore valid from now: from its first sighting, an old one would already
+        be expired. The first sighting is in the description. An APK does not go
+        offline: it is valid from its first sighting.
+        """
         now = datetime.now(timezone.utc)
         ended_at = min(indicator.ended_at or now, now)
         valid_from = indicator.first_seen or ended_at - timedelta(seconds=1)
         if indicator.status == "live":
+            if indicator.indicator_class != "payload":
+                valid_from = now
             valid_until = indicator.valid_until
             if valid_until and valid_until <= valid_from:
                 valid_until = None
@@ -261,19 +271,24 @@ class StixConverter:
 
 
 def compute_score(indicator: FeedIndicator) -> int:
-    """Live: the feed's confidence. Over: low. Withdrawn: 0.
+    """Live: the feed's confidence, above 20. Over: 20 or less. Withdrawn: 0.
 
-    Each time an indicator comes back after it was over, its scores are 1 lower.
-    OpenCTI ignores an update when the same source already sent the same score for that
-    indicator (it is in the decay history). With the same scores in every cycle, the
-    indicator would stay revoked although the server is live again, or the opposite.
+    A live score is always above the score at which OpenCTI revokes, and never equal to
+    the score of an indicator that is over.
+
+    OpenCTI also ignores a live score that the same source already sent for that
+    indicator (it is in the decay history): it would stay revoked although the server is
+    live again. So each comeback has its own score: 1 lower each time, then, after 21,
+    the scores above the confidence. They are all different for 80 comebacks. The score
+    of an indicator that is over is not kept in that history: it can stay the same.
     """
     if indicator.status == "withdrawn":
         return 0
-    score = indicator.certainty
     if indicator.status == "dead":
-        score = min(score, 90) * 3 // 10
-    return max(score - indicator.revivals, 1)
+        return min(indicator.certainty * 3 // 10, REVOKE_SCORE)
+    first = max(indicator.certainty, REVOKE_SCORE + 1)
+    scores = [*range(first, REVOKE_SCORE, -1), *range(first + 1, 101)]
+    return scores[indicator.revivals % len(scores)]
 
 
 def stix_pattern(value_type: str, value: str) -> str:

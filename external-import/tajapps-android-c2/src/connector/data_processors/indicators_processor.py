@@ -97,7 +97,9 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             withdrawn = self._newer(feed.withdrawn, "withdrawn_at", checkpoint)
         else:
             rows = self._newer(feed.rows, "public_at", self.options.import_since)
-            withdrawn = [] if self._never_ran() else feed.withdrawn
+            # Also on the first run: an earlier one can have failed after it sent some
+            # indicators, or the state was reset. They are still in the platform.
+            withdrawn = feed.withdrawn
 
         indicators = [
             *self._parse(rows, FeedIndicator.from_free_feed),
@@ -111,14 +113,6 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         for start in range(0, len(indicators), BATCH_SIZE):
             yield indicators[start : start + BATCH_SIZE]
         self.state.free_feed_checkpoint = feed.generated_at
-
-    def _never_ran(self) -> bool:
-        """On the very first run nothing was imported, so there is nothing to withdraw.
-
-        After a change of settings the feed is imported again from the start date, but
-        the indicators of the previous runs are still in the platform: withdrawals count.
-        """
-        return self.state.last_run is None
 
     def _newer(
         self, rows: list[dict[str, Any]], key: str, since: datetime
@@ -189,8 +183,6 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 cursor = None
                 continue
             indicators = self._parse(page.rows, FeedIndicator.from_real_time)
-            if self._never_ran():
-                indicators = [i for i in indicators if i.status != "withdrawn"]
             self.logger.info(
                 "Page of the real-time feed fetched",
                 meta={"collection": collection, "to_import": len(indicators)},
