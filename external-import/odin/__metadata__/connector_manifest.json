@@ -19,7 +19,7 @@
   "playbook_supported": false,
   "max_confidence_level": 50,
   "support_version": ">=7.261229.0",
-  "subscription_link": "https://0din.ai/marketing/threat_intel",
+  "subscription_link": "https://0din.ai/contact?intent=intel-access&utm_source=opencti&utm_medium=connector&utm_campaign=threatfeed",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/odin",
   "manager_supported": true,
   "error_observability": false,
