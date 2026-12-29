@@ -21,5 +21,9 @@ WORKDIR /opt/opencti-connector-misp-enrichment
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base
 
+# Run as a non-root user
+RUN addgroup -S connector && adduser -S connector -G connector
+USER connector
+
 # Expose and entrypoint
 ENTRYPOINT ["python", "main.py"]
