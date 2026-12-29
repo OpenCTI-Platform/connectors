@@ -66,6 +66,14 @@ class HygieneConfig(BaseConfigModel):
         description="Color to use for the label when enriching subdomains.",
         default="#fc0341",
     )
+    lists_include: ListFromString = Field(
+        description='Comma-separated list or JSON array of list names ("name" attribute in pymispwarninglists) to include in search results. If specified, any match not in these lists will be ignored.',
+        default=[],
+    )
+    lists_exclude: ListFromString = Field(
+        description='Comma-separated list or JSON array of list names ("name" attribute in pymispwarninglists) to exclude from search results. If specified, any match in these lists will be ignored. Note that an indicator or an observable might still be matched if it appears in a list not included here.',
+        default=[],
+    )
     enrich_subdomains: bool = Field(
         description="Enable enrichment of sub-domains, This option will add 'hygiene_parent' label and ext refs of the parent domain to the subdomain, if sub-domain is not found but parent is.",
         default=False,
