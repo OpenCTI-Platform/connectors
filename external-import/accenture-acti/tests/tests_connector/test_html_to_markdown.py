@@ -96,3 +96,55 @@ def test_code_block_keeps_the_html_that_it_quotes(convert_description):
     description = convert_description("<pre>&lt;p&gt;one&lt;br&gt;two&lt;/p&gt;</pre>")
 
     assert description.strip() == "<p>one<br>two</p>"
+
+
+@pytest.mark.parametrize(
+    "html, expected",
+    [
+        pytest.param("<pre>{line}</pre>", "    {code}", id="pre"),
+        pytest.param("<pre><code>{line}</code></pre>", "    {code}", id="pre_code"),
+        pytest.param("<pre>one\n\n{line}</pre>", "    {code}", id="after_blank_line"),
+        pytest.param("<ul><li><pre>{line}</pre></li></ul>", "    {code}", id="list"),
+        pytest.param(
+            "<blockquote><pre>{line}</pre></blockquote>", "> {code}", id="quote"
+        ),
+        pytest.param(
+            "<table><tr><td><p>one</p><p>two</p></td></tr></table><pre>{line}</pre>",
+            "    {code}",
+            id="after_table",
+        ),
+    ],
+)
+def test_code_block_keeps_a_quoted_table_row(convert_description, html, expected):
+    description = convert_description(html.format(line="| one&lt;br&gt;two |"))
+
+    assert description.splitlines()[-1] == expected.format(code="| one<br>two |")
+
+
+@pytest.mark.parametrize("less_than", ["&lt;", "&LT;", "&#60;", "&#x3c;", "&#x3C;"])
+def test_code_block_keeps_every_form_of_a_quoted_tag(convert_description, less_than):
+    description = convert_description(f"<pre>| one{less_than}br&gt;two |</pre>")
+
+    assert description.strip() == "| one<br>two |"
+
+
+def test_table_cell_keeps_the_code_block_that_it_contains(convert_description):
+    description = convert_description(
+        "<table><tr><td><p>one</p><p>two</p><pre>| a&lt;br&gt;b |</pre></td></tr></table>"
+    )
+
+    row = description.strip().splitlines()[0]
+    assert row.startswith("| one two ")
+    assert row.count("<br>") == 1
+    assert "| a<br>b |" in row
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_text_that_looks_like_a_fenced_code_block_does_not_change(
+    convert_description, fence
+):
+    description = convert_description(
+        f"<p>{fence}</p><p>| one&lt;br&gt;two |</p><p>{fence}</p>"
+    )
+
+    assert r"\| one\<br\>two \|" in description

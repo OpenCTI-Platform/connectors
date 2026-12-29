@@ -58,26 +58,26 @@ BASE64_IMAGE_PATTERN = re.compile(
     r'<img[^>]*src=[\'"]?(data:(image/[^;]+);base64,([^\'"\s>]+))[\'"]?[^>]*/?>',
     re.IGNORECASE,
 )
-# A table can be nested in a list (indentation) or in a quote (">")
-TABLE_ROW_PATTERN = re.compile(r"^[ \t>]*\|.*$", re.MULTILINE)
-# Escaped characters and code spans are matched first, so that they are kept as is
-TABLE_LINE_BREAK_PATTERN = re.compile(r"\\.|(`+).+?\1|(?P<line_break><br>)")
+ESCAPED_LESS_THAN_PATTERN = re.compile(r"&(?:lt|#0*60|#x0*3c);", re.IGNORECASE)
+# Private use character: it has no meaning in HTML or Markdown
+QUOTED_MARK = "\U0010fffd"
 
 
 def _convert_html_to_markdown(html: str) -> str:
-    """Convert HTML to Markdown, without any HTML tag left in the tables.
+    """Convert HTML to Markdown, without the <br> that the conversion adds to tables.
 
     html-to-markdown separates the blocks of a table cell with a literal <br>, even
     with br_in_tables=False. OpenCTI displays this tag as text, so it is replaced
     with a space, as the library does for the <br> of the source.
+
+    A <br> quoted in the source, for example in a code block, must not change. In the
+    Markdown it can look the same as the <br> of a table, so every "<" that the source
+    escapes is marked before the conversion: a <br> without the mark comes from the
+    library.
     """
-
-    def replace_line_breaks(row: re.Match[str]) -> str:
-        return TABLE_LINE_BREAK_PATTERN.sub(
-            lambda match: " " if match["line_break"] else match[0], row[0]
-        )
-
-    return TABLE_ROW_PATTERN.sub(replace_line_breaks, convert_to_markdown(html))
+    marked_html = ESCAPED_LESS_THAN_PATTERN.sub(rf"\g<0>{QUOTED_MARK}", html)
+    markdown = convert_to_markdown(marked_html)
+    return markdown.replace("<br>", " ").replace(QUOTED_MARK, "")
 
 
 def _s3_error_class(err: ClientError) -> type[ProviderApiError]:
