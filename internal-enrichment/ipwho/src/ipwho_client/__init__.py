@@ -1,4 +1,4 @@
-from ipwho_client.api_client import IPWhoClient
+from ipwho_client.api_client import IPWhoClient, IPWhoTransportError
 from ipwho_client.models import Connection, GeoLocation, IPWhoData, IPWhoResponse
 
 __all__ = [
@@ -7,4 +7,5 @@ __all__ = [
     "IPWhoClient",
     "IPWhoData",
     "IPWhoResponse",
+    "IPWhoTransportError",
 ]

@@ -2,13 +2,14 @@ import traceback
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from connectors_sdk import (
     ApiClientError,
     ApiNotFoundError,
     ApiRateLimitError,
     ApiUnauthorizedError,
 )
-from ipwho_client import IPWhoClient, IPWhoResponse
+from ipwho_client import IPWhoClient, IPWhoResponse, IPWhoTransportError
 from tests_connector.mock_responses import US_RESPONSE
 
 
@@ -188,3 +189,30 @@ def test_a_success_value_that_is_not_a_boolean_is_refused(client):
         with patch("requests.Session.request", return_value=reply):
             with pytest.raises(ApiClientError):
                 client.get_ip("8.8.8.8")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.ConnectionError("CANARY proxy answered <html>CANARY</html>"),
+        requests.Timeout("CANARY timed out"),
+        requests.exceptions.SSLError("CANARY certificate detail"),
+        requests.exceptions.InvalidURL("CANARY"),
+    ],
+)
+def test_a_transport_error_becomes_an_error_with_the_failure_type_only(client, error):
+    with patch("requests.Session.request", side_effect=error):
+        with pytest.raises(IPWhoTransportError) as raised:
+            client.get_ip("8.8.8.8")
+
+    assert raised.value.failure_type == type(error).__name__
+    assert str(raised.value) == f"Request failed ({type(error).__name__})"
+    assert_holds_no_content(raised.value, "CANARY")
+    assert "CANARY" not in formatted_chain(raised.value)
+    assert "During handling" not in formatted_chain(raised.value)
+
+
+def test_a_transport_error_is_an_api_client_error(client):
+    with patch("requests.Session.request", side_effect=requests.Timeout("slow")):
+        with pytest.raises(ApiClientError):
+            client.get_ip("8.8.8.8")

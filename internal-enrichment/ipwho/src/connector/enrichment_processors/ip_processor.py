@@ -3,10 +3,12 @@
 One processor handles both types: the API takes IPv4 and IPv6 addresses the
 same way (`GET https://api.ipwho.org/ip/<address>`).
 
-The connector adds location and network data only: country, city with its
-coordinates, autonomous system and organization, plus a note with the region,
-postal code, coordinates and accuracy radius. It never reads the `security` object or
-`connection_type` of the response, and it creates no label.
+The connector adds location and network data only: country, city, autonomous
+system and organization, plus a note with the region, postal code, the estimated
+coordinates of the IP address and their accuracy radius. The coordinates stay in
+the note: a city is a shared entity, and the estimate for one IP address must not
+move it. The connector never reads the `security` object or `connection_type` of
+the response, and it creates no label.
 """
 
 import ipaddress
@@ -14,7 +16,6 @@ import re
 from typing import Any
 
 import pycountry
-import requests
 from connector.settings import ConnectorSettings
 from connectors_sdk import (
     ApiClientError,
@@ -35,13 +36,12 @@ from connectors_sdk.models import (
     Relationship,
     TLPMarking,
 )
-from connectors_sdk.models.enums import RelationshipType
-from ipwho_client import IPWhoClient, IPWhoData
+from connectors_sdk.models.enums import RelationshipType, TLPLevel
+from ipwho_client import IPWhoClient, IPWhoData, IPWhoTransportError
 
 GLOBAL_UNICAST_IPV6 = ipaddress.IPv6Network("2000::/3")
 
-# Rank of the TLP levels, the least restrictive first. OpenCTI writes the levels of
-# an entity as `TLP:<LEVEL>` (`TLP:AMBER+STRICT`); the setting uses lower case.
+# Rank of the TLP levels (`TLPLevel` values), the least restrictive first.
 TLP_RANK = {"clear": 0, "white": 0, "green": 1, "amber": 2, "amber+strict": 3, "red": 4}
 
 
@@ -49,13 +49,18 @@ def strictest_tlp(configured: str, source_levels: list[str]) -> str:
     """The most restrictive of the configured TLP and the TLP of the source entity.
 
     The note repeats the address and the relationships describe it, so they must
-    not be readable by more people than the address itself. A level that is not
-    a known TLP is ignored.
+    not be readable by more people than the address itself. A level is read the
+    way the SDK reads it for its max TLP check (`TLPLevel`): in any case, with
+    or without the `TLP:` prefix, surrounding white space ignored (`TLP:GREEN`,
+    `tlp:green`, ` TLP:Green `). A level that is not a known TLP is ignored.
     """
     strictest = configured
     for level in source_levels:
-        name = level.removeprefix("TLP:").lower()
-        if name in TLP_RANK and TLP_RANK[name] > TLP_RANK[strictest]:
+        try:
+            name = TLPLevel(level).value
+        except ValueError:
+            continue
+        if TLP_RANK[name] > TLP_RANK[strictest]:
             strictest = name
     return strictest
 
@@ -180,16 +185,16 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 "IP address not found in IPWho.org", meta=message.to_log_metadata()
             )
             return None
+        except IPWhoTransportError as err:
+            raise DataRetrievalError(
+                f"IPWho.org request failed ({err.failure_type})"
+            ) from err
         except ApiClientError as err:
             status = err.status_code
             raise DataRetrievalError(
                 f"IPWho.org lookup failed (HTTP status: {status})"
                 if status is None or not 200 <= status < 300
                 else "IPWho.org returned an unreadable response"
-            ) from err
-        except requests.RequestException as err:
-            raise DataRetrievalError(
-                f"IPWho.org request failed ({type(err).__name__})"
             ) from err
         if not response.success or response.data is None:
             raise DataRetrievalError("IPWho.org reported a failed lookup")
@@ -256,9 +261,11 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
         The country is named after its ISO 3166 name (as the other OpenCTI
         connectors do), with its alpha-2 code as alias. A code that is not ISO
-        3166 falls back to the country name of the API. The city keeps its
-        coordinates, when both are valid, and is linked to its country.
-        Countries and cities are shared entities: no marking is set.
+        3166 falls back to the country name of the API. The city is identified by
+        its name only and is linked to its country. It carries no coordinates:
+        they are an estimate for this IP address, not a property of the city, and
+        they could overwrite better ones. They are in the note. Countries and
+        cities are shared entities: no marking is set.
         """
         location = data.geo_location
         if location is None:
@@ -285,13 +292,7 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             )
 
         if location.city:
-            coordinates = location.coordinates
-            city = City(
-                name=location.city,
-                latitude=coordinates[0] if coordinates else None,
-                longitude=coordinates[1] if coordinates else None,
-                author=self.author,
-            )
+            city = City(name=location.city, author=self.author)
             objects.append(city)
             objects.append(
                 self._relationship(RelationshipType.LOCATED_AT, ip, city, marking)

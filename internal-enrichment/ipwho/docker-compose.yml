@@ -14,7 +14,7 @@ services:
       # - CONNECTOR_MAX_TLP=green # optional, highest TLP of the IP addresses sent to IPWho.org (default: 'green')
       # Custom parameters for connector-ipwho
       - IPWHO_API_KEY=ChangeMe
-      # - IPWHO_API_BASE_URL=https://api.ipwho.org # optional (default: 'https://api.ipwho.org')
+      # - IPWHO_API_BASE_URL=https://api.ipwho.org # optional (default: 'https://api.ipwho.org'), https only, no query string or fragment
       # - IPWHO_TLP_LEVEL=clear # optional, marking of the relationships and the note (default: 'clear')
       # - IPWHO_CREATE_NOTE=true # optional (default: true)
     restart: always

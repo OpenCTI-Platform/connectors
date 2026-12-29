@@ -1,7 +1,7 @@
 {
   "title": "IPWho.org",
   "slug": "ipwho",
-  "description": "Enrich IPv4 and IPv6 observables with the IPWho.org IP geolocation API. Each enrichment links the IP to its country and city (with coordinates, when the API has both) and to its autonomous system and organization, and attaches a note with the region, postal code, coordinates, accuracy radius, ISP and organization. The connector adds location and network data only and does not read the security fields of the API. An IP location is an estimate. Private, reserved and non public addresses are skipped without calling the API. A Free plan key is enough.",
+  "description": "Enrich IPv4 and IPv6 observables with the IPWho.org IP geolocation API. Each enrichment links the IP to its country and city and to its autonomous system and organization, and attaches a note with the region, postal code, the estimated coordinates of the IP, their accuracy radius, ISP and organization. The connector adds location and network data only and does not read the security fields of the API. An IP location is an estimate. Private, reserved and non public addresses are skipped without calling the API. A Free plan key is enough.",
   "short_description": "Enrich IP addresses with IPWho.org: country, city, autonomous system and organization, plus a note with region, postal code and accuracy radius.",
   "logo": "internal-enrichment/ipwho/__metadata__/logo.png",
   "use_cases": [

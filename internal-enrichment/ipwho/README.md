@@ -23,8 +23,8 @@ Table of Contents
 
 [IPWho.org](https://www.ipwho.org) is an IP geolocation API that returns the location and network data of an IPv4 or
 IPv6 address. This connector makes one lookup, an HTTPS request to `https://api.ipwho.org/ip/<address>`, per IP address
-and adds the result to OpenCTI: country, city with coordinates, autonomous system, organization, and a note with the other location
-and network details.
+and adds the result to OpenCTI: country, city, autonomous system, organization, and a note with the other location
+and network details (the estimated coordinates of the IP address included).
 
 The connector adds location and network data only. It does not read the security fields of the API.
 
@@ -120,10 +120,10 @@ organization but there are other details, only the note is created.
 | IPWho.org field | OpenCTI |
 |---|---|
 | `geoLocation.countryCode` | Country, named after its ISO 3166 name, with the alpha-2 code as alias. IP `located-at` Country. A code that is not ISO 3166 falls back to `geoLocation.country` |
-| `geoLocation.city`, `latitude`, `longitude` | City, with its coordinates when both are valid. IP `located-at` City, City `located-at` Country |
+| `geoLocation.city` | City, identified by its name, with no coordinates. IP `located-at` City, City `located-at` Country |
 | `connection.asn_number`, `connection.asn_org` | Autonomous System (number and name). IP `belongs-to` Autonomous System |
 | `connection.org`, else `connection.isp` | Organization. IP `related-to` Organization |
-| `geoLocation.region`, `postal_Code`, `latitude` and `longitude`, `accuracy_radius` (km), `connection.isp`, `connection.org` | Note attached to the IP (`IPWHO_CREATE_NOTE`) |
+| `geoLocation.region`, `postal_Code`, `latitude` and `longitude`, `accuracy_radius` (km), `connection.isp`, `connection.org` | Note attached to the IP (`IPWHO_CREATE_NOTE`). The coordinates and the accuracy radius are an estimate for this IP address, so they are kept in the note only |
 
 All the objects are created by the `IPWho.org` organization. The `IPWHO_TLP_LEVEL` marking (default `clear`) is applied
 to the relationships and the note only, and when the enriched IP address has a stricter TLP (`TLP:GREEN` for example),

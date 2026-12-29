@@ -5,9 +5,24 @@ Documentation: https://www.ipwho.org/docs
 
 import copy
 
+import requests
 from connectors_sdk import ApiClientError, BaseClientApi
 from ipwho_client.models import IPWhoResponse
 from pydantic import ValidationError
+
+
+class IPWhoTransportError(ApiClientError):
+    """The request did not complete (connection, TLS, timeout, proxy, malformed redirect...).
+
+    It holds the type of the failure (`ConnectionError`, `Timeout`...) and
+    nothing else: the exception of `requests` can carry text taken from the
+    network, a proxy or the server, so it is neither kept nor chained.
+    """
+
+    def __init__(self, failure_type: str) -> None:
+        """Create the error from the class name of the failure."""
+        super().__init__(f"Request failed ({failure_type})")
+        self.failure_type = failure_type
 
 
 def _status_only(error: ApiClientError, method: str, path: str) -> ApiClientError:
@@ -67,9 +82,13 @@ class IPWhoClient(BaseClientApi):
                 unknown address, redirect, unreadable body...). The message
                 holds the HTTP status only, and the error holds neither the
                 response body nor the exception it comes from.
+            IPWhoTransportError: If the request does not complete (connection
+                error, timeout, malformed `Location` header...). It holds the
+                type of the failure only.
         """
         path = f"/ip/{ip}"
         failure: ApiClientError | None = None
+        transport_failure: str | None = None
         parsed: object = None
         try:
             response = self._raw_request("GET", path, allow_redirects=False)
@@ -83,6 +102,16 @@ class IPWhoClient(BaseClientApi):
             parsed = self._parse_response(response)
         except ApiClientError as err:
             failure = _status_only(err, "GET", path)
+        except (requests.RequestException, ValueError) as err:
+            # `ValueError` too: `requests` parses the `Location` header of a
+            # redirect even when redirects are not followed, and a malformed one
+            # (`https://[x]/`, a byte that is not UTF-8...) raises a plain
+            # `ValueError` or `UnicodeError` whose text can hold server text.
+            transport_failure = type(err).__name__
+        # Raised outside the `except` blocks: the new error has no chain, so the
+        # original exception and its text never reach the logs.
+        if transport_failure is not None:
+            raise IPWhoTransportError(transport_failure)
         if failure is not None:
             raise failure
         try:

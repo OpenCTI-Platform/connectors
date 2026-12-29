@@ -12,6 +12,6 @@ connector:
 
 ipwho:
   api_key: 'ChangeMe'
-  api_base_url: 'https://api.ipwho.org' # optional (default: 'https://api.ipwho.org')
+  api_base_url: 'https://api.ipwho.org' # optional (default: 'https://api.ipwho.org'), https only, no query string or fragment
   tlp_level: 'clear' # optional, marking of the relationships and the note the connector creates, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
   create_note: true # optional (default: true), note with region, postal code, coordinates, accuracy radius, ISP and organization

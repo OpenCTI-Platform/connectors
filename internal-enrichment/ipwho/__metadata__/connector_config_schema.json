@@ -69,10 +69,11 @@
     },
     "IPWHO_API_BASE_URL": {
       "default": "https://api.ipwho.org/",
-      "description": "IPWho.org API base URL.",
+      "description": "IPWho.org API base URL. It must start with `https://` and have no query string and no fragment.",
       "format": "uri",
       "maxLength": 2083,
       "minLength": 1,
+      "pattern": "^https://[^?#]+$",
       "type": "string"
     },
     "IPWHO_API_KEY": {

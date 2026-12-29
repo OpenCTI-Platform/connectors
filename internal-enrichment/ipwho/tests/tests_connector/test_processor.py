@@ -18,9 +18,10 @@ from connectors_sdk import (
     ApiNotFoundError,
     ApiRateLimitError,
     ApiUnauthorizedError,
+    InternalEnrichmentConnector,
 )
 from connectors_sdk.exceptions.error import DataRetrievalError
-from ipwho_client import IPWhoClient, IPWhoResponse
+from ipwho_client import IPWhoClient, IPWhoResponse, IPWhoTransportError
 from pycti import Identity as PyctiIdentity
 from pycti import Location as PyctiLocation
 from pycti import StixCoreRelationship
@@ -224,8 +225,8 @@ def test_collect_returns_nothing_for_an_address_the_api_does_not_know(
     [
         ApiUnauthorizedError("Invalid key"),
         ApiRateLimitError("Quota exceeded"),
-        requests.ConnectionError("Down"),
-        requests.Timeout("Slow"),
+        IPWhoTransportError("ConnectionError"),
+        IPWhoTransportError("Timeout"),
     ],
 )
 def test_collect_raises_a_data_retrieval_error_on_api_failure(
@@ -351,8 +352,8 @@ def test_transform_full_response(processor, ipv4_message):
     [asys] = by_type(stix, "autonomous-system")
     assert country["name"] == "Australia"
     assert city["name"] == "Melbourne"
-    assert city["latitude"] == -37.8136
-    assert city["longitude"] == 144.9631
+    # The coordinates are an estimate for this IP: not written on the shared City.
+    assert "latitude" not in city and "longitude" not in city
     assert asys["number"] == 64496
     assert asys["name"] == "Example Network Pty Ltd"
 
@@ -406,20 +407,26 @@ def test_transform_never_uses_the_security_fields(processor, ipv4_message):
         assert not obj.get("x_opencti_labels")
 
 
-def test_transform_a_location_with_one_coordinate_has_no_coordinates(
+def test_the_city_never_carries_the_coordinates_of_the_ip(processor, ipv4_message):
+    """A City is a shared entity identified by its name: an estimate for one IP
+    address must not set, overwrite or move its position."""
+    stix = transform(processor, with_data(FULL_RESPONSE, ip="8.8.8.8"), ipv4_message)
+
+    for location in by_type(stix, "location"):
+        assert "latitude" not in location
+        assert "longitude" not in location
+    others = [o for o in stix if o["type"] != "note"]
+    assert "-37.8136" not in str(others) and "144.9631" not in str(others)
+
+
+def test_the_coordinates_and_the_accuracy_radius_stay_in_the_note(
     processor, ipv4_message
 ):
-    response = deepcopy(with_data(FULL_RESPONSE, ip="8.8.8.8"))
-    del response["data"]["geoLocation"]["longitude"]
+    stix = transform(processor, with_data(FULL_RESPONSE, ip="8.8.8.8"), ipv4_message)
 
-    stix = transform(processor, response, ipv4_message)
-    [city] = [
-        o
-        for o in by_type(stix, "location")
-        if o.get("x_opencti_location_type") == "City"
-    ]
-
-    assert "latitude" not in city and "longitude" not in city
+    [note] = by_type(stix, "note")
+    assert "| Coordinates | -37.8136, 144.9631 |" in note["content"]
+    assert "| Accuracy radius (km) |" in note["content"]
 
 
 def test_transform_a_city_without_country_has_no_city_to_country_link(
@@ -704,6 +711,92 @@ def test_an_invalid_response_is_reported_without_its_content(processor, ipv4_mes
     assert "input_value" not in formatted_chain(raised.value)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.ConnectionError("CANARY-proxy-said: <html>secret</html>"),
+        requests.Timeout("CANARY read timed out (body: CANARY)"),
+        requests.exceptions.ChunkedEncodingError("CANARY partial body"),
+        requests.exceptions.SSLError("CANARY tls detail"),
+    ],
+)
+def test_a_transport_error_is_reported_by_type_with_no_text_from_the_network(
+    processor, ipv4_message, error
+):
+    """The SDK logs the whole exception chain: the original `requests` error, whose
+    text can come from the network or a proxy, must not be in it."""
+    processor.client = IPWhoClient(base_url="https://test.com", api_key="test-api-key")
+
+    with patch("requests.Session.request", side_effect=error):
+        with pytest.raises(DataRetrievalError) as raised:
+            processor.collect(ipv4_message)
+
+    chain = formatted_chain(raised.value)
+    assert "CANARY" not in chain
+    assert type(error).__name__ in str(raised.value)
+    assert "During handling of the above exception" not in chain
+    assert "The above exception was the direct cause" in chain  # the clean error only
+    cause = raised.value.__cause__
+    assert isinstance(cause, IPWhoTransportError)
+    assert cause.__cause__ is None and cause.__context__ is None
+
+
+def redirect_reply(location, request):
+    """What the adapter returns for a 302: `requests` parses its `Location`."""
+    reply = requests.Response()
+    reply.status_code = 302
+    reply.headers["Location"] = location
+    reply._content = b""
+    reply.url = "https://api.ipwho.org/ip/8.8.8.8"
+    reply.request = request
+    return reply
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://[CANARY]/",
+        "https://[CANARY/",
+        "https://[::1]CANARY/",
+        "https://exa mple\x00CANARY.test/",
+        "http://CANARY\x7f.test/",
+        "https://CANARY_\u00e9.test:99999/",
+        "https://h.test/\u00ff\u00feCANARY",
+        "https://\u00e9\u0301CANARY\u2603.test/",
+    ],
+)
+def test_a_malformed_redirect_header_leaks_no_server_text(
+    processor, ipv4_message, location
+):
+    """`requests` parses `Location` even with `allow_redirects=False`: a malformed
+    one raises a plain `ValueError` or `UnicodeError`, outside `RequestException`,
+    whose text can carry what the server sent. Patching `HTTPAdapter.send` (not
+    `Session.request`) keeps that code path."""
+    processor.client = IPWhoClient(base_url="https://test.com", api_key="test-api-key")
+
+    with patch(
+        "requests.adapters.HTTPAdapter.send",
+        side_effect=lambda request, **kwargs: redirect_reply(location, request),
+    ):
+        with pytest.raises(DataRetrievalError) as raised:
+            processor.collect(ipv4_message)
+
+    assert "CANARY" not in formatted_chain(raised.value)
+
+
+def test_a_malformed_redirect_header_is_reported_by_type(processor, ipv4_message):
+    processor.client = IPWhoClient(base_url="https://test.com", api_key="test-api-key")
+
+    with patch(
+        "requests.adapters.HTTPAdapter.send",
+        side_effect=lambda request, **kwargs: redirect_reply(
+            "https://[CANARY]/", request
+        ),
+    ):
+        with pytest.raises(DataRetrievalError, match=r"request failed \(ValueError\)"):
+            processor.collect(ipv4_message)
+
+
 def test_an_unreadable_200_is_not_reported_as_an_http_failure(processor, ipv4_message):
     processor.client.get_ip.side_effect = ApiClientError(
         "Malformed JSON response body", status_code=200
@@ -735,10 +828,47 @@ def marking_level(marking: dict) -> str:
         ("clear", ["TLP:GREEN", "TLP:AMBER"], "amber"),
         ("green", ["TLP:RED"], "red"),
         ("clear", ["PAP:AMBER", "TLP:NOT-A-LEVEL"], "clear"),
+        # Read the way the SDK's TLP gate reads it (`TLPLevel`): any case, with or
+        # without the prefix, surrounding white space ignored.
+        ("clear", ["tlp:green"], "green"),
+        ("clear", [" TLP:Green "], "green"),
+        ("clear", ["Tlp:Amber+Strict"], "amber+strict"),
+        ("clear", ["\tTLP:RED\n"], "red"),
+        ("clear", ["green"], "green"),
+        ("clear", ["tlp:white"], "clear"),
+        ("amber", [" tlp:green "], "amber"),
+        ("clear", ["tlp: green"], "clear"),
+        ("amber", ["TLP:AMBER+STRICT"], "amber+strict"),
+        ("amber+strict", ["TLP:AMBER"], "amber+strict"),
+        ("green", ["TLP:AMBER"], "amber"),
+        ("clear", ["TLP:EX:CHEMICAL"], "clear"),
     ],
 )
 def test_strictest_tlp(configured, source, expected):
     assert strictest_tlp(configured, source) == expected
+
+
+@pytest.mark.parametrize("marking", ["tlp:green", " TLP:Green ", "TLP:green", "GREEN"])
+def test_strictest_tlp_agrees_with_the_sdk_gate(marking):
+    """A marking the SDK accepts under a max TLP of green is read as green here:
+    the gate and the marking of the note cannot disagree."""
+    assert InternalEnrichmentConnector.is_entity_tlp_allowed([marking], "green")
+    assert not InternalEnrichmentConnector.is_entity_tlp_allowed([marking], "clear")
+    assert strictest_tlp("clear", [marking]) == "green"
+
+
+@pytest.mark.parametrize("marking", ["tlp:green", " TLP:Green "])
+def test_a_green_ip_marked_in_another_case_gets_a_green_note(processor, marking):
+    """Passes the green lookup gate, so the note that repeats the IP must be green."""
+    message = build_message("8.8.8.8", tlp=marking)
+
+    stix = transform(processor, FULL_RESPONSE, message)
+
+    [tlp_marking] = by_type(stix, "marking-definition")
+    assert marking_level(tlp_marking) == "TLP:GREEN"
+    assert by_type(stix, "note")[0]["object_marking_refs"] == [tlp_marking["id"]]
+    for rel in by_type(stix, "relationship"):
+        assert rel["object_marking_refs"] == [tlp_marking["id"]]
 
 
 def test_a_green_ip_gets_a_green_note_and_relationships_with_the_default_setting(

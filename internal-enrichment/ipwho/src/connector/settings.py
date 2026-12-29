@@ -4,7 +4,7 @@ The values come from environment variables or from `config.yml` (see
 `config.yml.sample`) and are validated when the connector starts.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -13,7 +13,37 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
-from pydantic import ConfigDict, Field, HttpUrl, SecretStr, field_validator
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    SecretStr,
+    UrlConstraints,
+    field_validator,
+)
+
+
+def _no_query_or_fragment(value: HttpUrl) -> HttpUrl:
+    """Refuse a base URL with a query string or a fragment.
+
+    The SDK client appends `/` to the whole base URL and then the path of the
+    lookup, so `https://proxy.test/ipwho?mode=geo` would be requested at
+    `/ip/<address>` and the proxy prefix would be lost.
+    """
+    if value.query is not None or value.fragment is not None:
+        raise ValueError("The API base URL must have no query string and no fragment")
+    return value
+
+
+# `UrlConstraints` refuses any other scheme: a plain `http://` URL would send the
+# API key and the queried IP in clear. It is not shown in a JSON schema, so the
+# field also declares the rule as a `pattern` for the catalog schema.
+HttpsBaseUrl = Annotated[
+    HttpUrl,
+    UrlConstraints(allowed_schemes=["https"]),
+    AfterValidator(_no_query_or_fragment),
+]
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -50,9 +80,13 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 class IPWhoConfig(BaseConfigModel):
     """Options specific to the IPWho.org connector."""
 
-    api_base_url: HttpUrl = Field(
-        description="IPWho.org API base URL.",
+    api_base_url: HttpsBaseUrl = Field(
+        description=(
+            "IPWho.org API base URL. It must start with `https://` and have no "
+            "query string and no fragment."
+        ),
         default=HttpUrl("https://api.ipwho.org"),
+        json_schema_extra={"pattern": "^https://[^?#]+$"},
     )
     api_key: SecretStr = Field(
         description=(
@@ -78,14 +112,6 @@ class IPWhoConfig(BaseConfigModel):
         ),
         default=True,
     )
-
-    @field_validator("api_base_url")
-    @classmethod
-    def _require_https(cls, value: HttpUrl) -> HttpUrl:
-        """Refuse a plain `http://` URL: the API key and the queried IP would travel in clear."""
-        if value.scheme != "https":
-            raise ValueError("The API base URL must start with https://")
-        return value
 
     @field_validator("api_key")
     @classmethod
