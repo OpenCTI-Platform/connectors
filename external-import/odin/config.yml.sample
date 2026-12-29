@@ -1,0 +1,22 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe'
+  name: '0DIN Threat Feed' # optional
+  scope: 'Report,Vulnerability,Software,Indicator,AI-Prompt' # optional
+  log_level: 'error' # optional
+  duration_period: 'PT1H' # optional
+
+odin:
+  api_url: 'https://0din.ai' # optional
+  # api_key: 'ChangeMe' # optional: required only for the gated JSON threat feed
+  tlp_level: 'clear' # optional, available values: clear, white, green, amber, amber+strict, red
+  import_since: 'P30D' # optional
+  import_public_disclosures: true # optional
+  import_threat_feed: true # optional
+  page_size: 100 # optional
+  max_pages: 100 # optional
+  request_timeout: 60 # optional

@@ -1,0 +1,29 @@
+{
+  "title": "0DIN Threat Feed",
+  "slug": "odin",
+  "description": "Imports 0DIN's publicly disclosed GenAI vulnerability corpus from the unauthenticated STIX 2.1 disclosures feed, and optionally (with a 0DIN API key) the gated JSON threat feed with sample exploit prompts. Public disclosures are mapped to Reports, Vulnerabilities, affected Software, and related-to relationships. Gated threat feed reports additionally produce AI-Prompt observables and deterministic STIX indicators with based-on relationships. Supports incremental sync via a state checkpoint, honours the API's 25 requests/minute limit and Retry-After backoff, and applies configurable TLP markings.",
+  "short_description": "Imports 0DIN public STIX GenAI vulnerability disclosures and, with an API key, the gated JSON threat feed with sample prompts as AI-Prompt indicators.",
+  "logo": "external-import/odin/__metadata__/logo.png",
+  "use_cases": [
+    "Vulnerability & Exploit Awareness",
+    "Detection & Response Enablement"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed",
+    "AI Security"
+  ],
+  "license_type": "Commercial",
+  "contact": "0din@mozilla.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=7.261229.0",
+  "subscription_link": "https://0din.ai/marketing/threat_intel",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/odin",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-odin",
+  "container_type": "EXTERNAL_IMPORT"
+}
