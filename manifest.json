@@ -12603,6 +12603,154 @@
       "container_type": "EXTERNAL_IMPORT"
     },
     {
+      "title": "TajApps Android C2 Feed",
+      "slug": "tajapps-android-c2",
+      "description": "Command-and-control servers, delivery sites and APK hashes of Android malware: banking trojans, RATs, droppers and SMS stealers. TAJ APPS finds them by running the samples on virtual Android devices, and checks every indicator before it is published. It is first-hand data, not a compilation of other lists.\n\nThis connector imports:\n\n- an Indicator for each C2 server, delivery site and APK, with its score and MITRE ATT&CK Mobile phase\n- the Malware family and the countries it targets\n- the observables, with the links between an APK, the site that delivers it and its C2 server\n\nA server that stops answering expires, one that comes back is restored, and a withdrawn indicator is revoked.\n\nThe free feed needs no account and no key: it is delayed by 7 days, under the CC BY 4.0 licence (commercial use allowed). With the API key of a subscription, the same connector imports the feed in real time. More information: https://tajapps.com/feed/.",
+      "short_description": "C2 servers, delivery sites and APK hashes of Android malware, with families and targeted countries. Free without a key (7 days delayed), in real time with a subscription.",
+      "logo": "data:image/png;base64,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",
+      "use_cases": [
+        "Detection & Response Enablement",
+        "Adversary & Campaign Insights",
+        "Fraud, Financial Crime & Cryptocurrency Monitoring"
+      ],
+      "solution_categories": [
+        "Threat Intelligence Feed"
+      ],
+      "license_type": "Free",
+      "contact": "support@tajapps.com",
+      "verified": false,
+      "last_verified_date": null,
+      "playbook_supported": false,
+      "max_confidence_level": 90,
+      "support_version": ">=6.8.12",
+      "subscription_link": "https://tajapps.com/feed/",
+      "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/tajapps-android-c2",
+      "manager_supported": true,
+      "error_observability": false,
+      "container_version": "rolling",
+      "container_image": "opencti/connector-tajapps-android-c2",
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/tajapps-android-c2_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "TajApps Android C2 Feed",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Indicator",
+              "Malware",
+              "Stix-Cyber-Observable"
+            ],
+            "description": "The scope of the connector, i.e. the types of entities it imports.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1H",
+            "description": "Time to wait between two runs, as an ISO 8601 duration. The free feed changes once an hour. With an API key, `PT15M` or even `PT5M` makes sense.",
+            "format": "duration",
+            "type": "string"
+          },
+          "TAJAPPS_ANDROID_C2_API_KEY": {
+            "default": null,
+            "description": "API key of a TajApps Android C2 Feed subscription (`tcf_...`). Leave it empty to use the free feed, which has the same indicators 7 days later.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "TAJAPPS_ANDROID_C2_API_BASE_URL": {
+            "default": "https://feed.tajapps.com/v1",
+            "description": "Base URL of the real-time API, used when an API key is set.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "TAJAPPS_ANDROID_C2_FREE_FEED_URL": {
+            "default": "https://tajapps.com/research/iocs/feed/all.json",
+            "description": "URL of the free feed, used when no API key is set.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "TAJAPPS_ANDROID_C2_IMPORT_SINCE": {
+            "default": "P90D",
+            "description": "First run only: import the indicators published since this date. ISO 8601 duration (`P90D` = the last 90 days) or date. Later runs import every change.",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
+          },
+          "TAJAPPS_ANDROID_C2_INDICATOR_CLASSES": {
+            "default": [
+              "c2",
+              "delivery",
+              "payload"
+            ],
+            "description": "What to import: `c2` (command-and-control servers), `delivery` (sites and URLs that hand out the malware) and `payload` (SHA-256 of the APK files).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "TAJAPPS_ANDROID_C2_TARGET_COUNTRIES": {
+            "default": [],
+            "description": "Import only the indicators of malware that targets these countries (ISO 3166 two-letter codes, for example `IN,TR,BR`). Empty: no filter.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "TAJAPPS_ANDROID_C2_CREATE_OBSERVABLES": {
+            "default": true,
+            "description": "Also create the observables, and the links between an APK, the site that delivers it and its C2 server.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "title": "ZeroFox Alerts",
       "slug": "zerofox-alerts",
       "description": "Imports ZeroFox operational alerts (impersonation, phishing, malware, domain squatting) into OpenCTI as STIX Incidents. Each alert is mapped to an Incident with associated Identity (victim), Threat Actor (perpetrator), and Observables (URLs, Domain-Names). This connector is complementary to the existing ZeroFox CTI connector which consumes curated CTI feeds.",
