@@ -167,6 +167,8 @@ class Mitre:
                 strategy = objects_by_id.get(obj["source_ref"])
                 if strategy is None:
                     continue
+                if obj["target_ref"] not in objects_by_id:
+                    continue
 
                 for analytic_id in strategy.get("x_mitre_analytic_refs", []):
                     analytic = objects_by_id.get(analytic_id)

@@ -191,6 +191,7 @@ def test_retrieve_data_gives_the_new_link_the_author_and_markings_of_the_strateg
         pytest.param("x-mitre-detection-strategy--1", id="missing_strategy"),
         pytest.param("x-mitre-analytic--1", id="missing_analytic"),
         pytest.param("x-mitre-data-component--1", id="missing_data_component"),
+        pytest.param("attack-pattern--1", id="missing_technique"),
     ],
 )
 def test_retrieve_data_creates_no_link_when_the_chain_is_broken(connector, missing_id):
