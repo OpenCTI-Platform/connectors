@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
+import stix2
 from api_client.client import MISPClient
 from connector.use_cases import EventConverter
 from connectors_sdk import (
@@ -15,7 +16,6 @@ from utils.threats_guesser import ThreatsGuesser
 from utils.work_manager import WorkManager
 
 if TYPE_CHECKING:
-    import stix2
     from api_client.models import EventRestSearchListItem, ExtendedAttributeItem
     from connector.settings import ConnectorSettings
     from pycti import OpenCTIConnectorHelper
@@ -192,24 +192,82 @@ class Misp:
 
         return max_ts
 
+    @staticmethod
+    def _build_batch_report(
+        report: "stix2.Report | None",
+        batch_items: "list[stix2.v21._STIXBase21]",
+    ) -> "stix2.Report | None":
+        """Build the copy of the event report to send with a batch.
+
+        The references to objects that are not in the same bundle are removed when
+        the bundle is sent, so every batch needs the report to link its objects.
+        OpenCTI merges the copies: they have the same ID, and an upsert only adds
+        references.
+
+        Args:
+            report: Report of the event, None if the event has no report
+            batch_items: Items of the batch
+
+        Returns:
+            The report limited to the objects of the batch and without its files,
+            None if the event has no report or if the batch already contains it
+        """
+        batch_ids = [item["id"] for item in batch_items]
+        if report is None or report["id"] in batch_ids:
+            return None
+
+        report_refs = set(report["object_refs"])
+        object_refs = [batch_id for batch_id in batch_ids if batch_id in report_refs]
+        properties = {
+            key: value
+            for key, value in report.items()
+            if key not in ("id", "object_refs", "x_opencti_files")
+        }
+        return stix2.Report(
+            id=report["id"],
+            # A report needs at least one reference. When the batch only contains
+            # notes, this one is removed when the bundle is sent.
+            object_refs=object_refs or report["object_refs"][:1],
+            allow_custom=True,
+            **properties,
+        )
+
+    def _add_report_to_batch(self, report: "stix2.Report | None") -> None:
+        """Add the report of the event to the current batch, if it is missing.
+
+        Args:
+            report: Report of the event, None if the event has no report
+        """
+        batch_items = self.batch_processor.get_current_batch_items()
+        if batch_report := self._build_batch_report(report, batch_items):
+            self.batch_processor.add_item(batch_report)
+
     def _check_batch_size_and_flush(
         self,
         all_entities: "list[stix2.v21._STIXBase21]",
+        report: "stix2.Report | None" = None,
     ) -> bool:
         """Check if batch needs to be flushed and flush if necessary.
 
         Args:
             all_entities: list of entities to be added
+            report: Report of the event, None if the event has no report
 
         Returns:
             True if the batch was flushed, False otherwise
 
         """
+        batch_report = self._build_batch_report(
+            report, [*self.batch_processor.get_current_batch_items(), *all_entities]
+        )
         if self.batch_processor.should_flush_before_adding(
-            incoming_items=all_entities,
+            incoming_items=(
+                [*all_entities, batch_report] if batch_report else all_entities
+            ),
             batch_size_limit=self.config.misp.batch_size_limit,
             max_batch_length=self.config.misp.batch_count * 2,
         ):
+            self._add_report_to_batch(report)
             self.batch_processor.flush()
             return True
         return False
@@ -219,6 +277,7 @@ class Misp:
         all_entities: "list[stix2.v21._STIXBase21]",
         author: "stix2.Identity",
         markings: "list[stix2.MarkingDefinition]",
+        report: "stix2.Report | None" = None,
     ) -> bool:
         """Add entities to the batch processor.
 
@@ -226,11 +285,12 @@ class Misp:
             all_entities: list of entities to add
             author: Author of the entities
             markings: Markings of the entities
+            report: Report of the event, None if the event has no report
 
         Returns:
             True if the batch was flushed before adding the entities, False otherwise
         """
-        flushed = self._check_batch_size_and_flush(all_entities)
+        flushed = self._check_batch_size_and_flush(all_entities, report)
         if self.batch_processor.get_current_batch_length() == 0:
             # Add author and markings only at the beginning of a batch
             # to avoid duplicates in case of batch flush during the process.
@@ -240,12 +300,16 @@ class Misp:
         self.batch_processor.add_items(all_entities)
         return flushed
 
-    def _flush_batch_processor(self) -> None:
+    def _flush_batch_processor(self, report: "stix2.Report | None" = None) -> None:
         """Flush any remaining items in the batch processor.
+
+        Args:
+            report: Report of the event, None if the event has no report
 
         Raises:
             MispWorkProcessingError: If the batch cannot be sent
         """
+        self._add_report_to_batch(report)
         if self.batch_processor.flush():
             self.logger.debug(
                 "Batch processor: Flushed remaining items",
@@ -551,6 +615,10 @@ class Misp:
         # is buffered in the batch processor. Only the latter is saved in state.
         unsent_objects_count = remaining_objects_count
         batch_chunk_size = self.config.misp.batch_count
+        report = next((obj for obj in bundle_objects if obj["type"] == "report"), None)
+        overhead_items = [author, *markings]
+        if empty_batch_report := self._build_batch_report(report, []):
+            overhead_items.append(empty_batch_report)
 
         for i in range(
             object_index,
@@ -561,7 +629,13 @@ class Misp:
             sized_subchunks = self.batch_processor.split_items_to_fit_size_limit(
                 items=bundle_objects_chunk,
                 batch_size_limit=self.config.misp.batch_size_limit,
-                additional_overhead_items=[author, *markings],
+                additional_overhead_items=overhead_items,
+                # Size of the reference to an item in the report: `"<id>", `
+                overhead_per_item=(
+                    max(len(obj["id"]) for obj in bundle_objects_chunk) + 4
+                    if report
+                    else 0
+                ),
             )
 
             for subchunk in sized_subchunks:
@@ -602,7 +676,9 @@ class Misp:
                     f" - Completion {completion_before_subchunk}%"
                 )
 
-                if self._check_and_add_entities_to_batch(subchunk, author, markings):
+                if self._check_and_add_entities_to_batch(
+                    subchunk, author, markings, report
+                ):
                     # The flush sent every object before this subchunk.
                     unsent_objects_count = remaining_objects_count
                     self._save_event_checkpoint(
@@ -622,7 +698,7 @@ class Misp:
         )
 
         # Flush any remaining items and Update the final state
-        self._flush_batch_processor()
+        self._flush_batch_processor(report)
         self._save_event_checkpoint(event, 0, attribute_filter)
 
         return ProcessingOutcome.COMPLETED

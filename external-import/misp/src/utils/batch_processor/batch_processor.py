@@ -224,6 +224,15 @@ class BatchProcessor:
         """
         self._current_batch.clear()
 
+    def get_current_batch_items(self) -> list[stix2.v21._STIXBase21]:
+        """Get the items in the current batch.
+
+        Returns:
+            Copy of the list of items in current batch
+
+        """
+        return self._current_batch.copy()
+
     def get_current_batch_length(self) -> int:
         """Get the number of items in the current batch.
 
@@ -308,6 +317,7 @@ class BatchProcessor:
         *,
         additional_overhead_items: list[stix2.v21._STIXBase21],
         batch_size_limit: DataSize | None = None,
+        overhead_per_item: int = 0,
     ) -> Generator[list[stix2.v21._STIXBase21], None, None]:
         """Yield item chunks that fit in the configured serialized size limit.
 
@@ -315,6 +325,8 @@ class BatchProcessor:
             items: Items to split into size-safe chunks
             batch_size_limit: Optional serialized size limit (for example "10MB")
             additional_overhead_items: Optional items always present with each chunk
+            overhead_per_item: Optional size in bytes that each item adds elsewhere
+                in the chunk (for example its reference in a report)
 
         Yields:
             Chunks of items whose serialized size respects the configured limit
@@ -330,7 +342,9 @@ class BatchProcessor:
         candidate_size = overhead_size
         current_chunk: list[stix2.v21._STIXBase21] = []
 
-        items_size = self._get_serialized_size_bytes(items)
+        items_size = DataSize(
+            self._get_serialized_size_bytes(items) + overhead_per_item * len(items)
+        )
         if overhead_size + items_size <= int(batch_size_limit):
             self._logger.debug(
                 "All entities fit in the batch size limit, no need to split",
@@ -345,7 +359,9 @@ class BatchProcessor:
             return
 
         for item in items:
-            item_size = self._get_serialized_size_bytes(item)
+            item_size = DataSize(
+                self._get_serialized_size_bytes(item) + overhead_per_item
+            )
             candidate_size += item_size
 
             if int(candidate_size) <= int(batch_size_limit):

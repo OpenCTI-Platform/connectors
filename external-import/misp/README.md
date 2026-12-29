@@ -128,6 +128,8 @@ Then, the connector can be reset and re-started in order to import periodically 
 
 The connector uses a batch processing system to efficiently handle large volumes of STIX objects. Objects are collected and processed in batches of up to 9,999 items before being sent to OpenCTI.
 
+When an event is split into several batches, each batch contains the report of the event with references to the objects of this batch. OpenCTI merges these copies into one report, so the objects already imported are linked to it even if the import of the event is interrupted.
+
 For detailed information about the batch processing system, see the [Batch Processors documentation](src/utils/batch_processors/README.md).
 
 **NOTE**: For MISP events containing more than 10,000 attributes and objects combined, all entities are still converted to STIX 2.1 objects, but relationships between objects are not created to optimize performance and reduce processing time.
