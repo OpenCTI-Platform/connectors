@@ -1,0 +1,29 @@
+{
+  "title": "TajApps Android C2 Feed",
+  "slug": "tajapps-android-c2",
+  "description": "Command-and-control servers, delivery sites and APK hashes of Android malware: banking trojans, RATs, droppers and SMS stealers. TAJ APPS finds them by running the samples on virtual Android devices, and checks every indicator before it is published. It is first-hand data, not a compilation of other lists.\n\nThis connector imports:\n\n- an Indicator for each C2 server, delivery site and APK, with its score and MITRE ATT&CK Mobile phase\n- the Malware family and the countries it targets\n- the observables, with the links between an APK, the site that delivers it and its C2 server\n\nA server that stops answering expires, one that comes back is restored, and a withdrawn indicator is revoked.\n\nThe free feed needs no account and no key: it is delayed by 7 days, under the CC BY 4.0 licence (commercial use allowed). With the API key of a subscription, the same connector imports the feed in real time. More information: https://tajapps.com/feed/.",
+  "short_description": "C2 servers, delivery sites and APK hashes of Android malware, with families and targeted countries. Free without a key (7 days delayed), in real time with a subscription.",
+  "logo": "external-import/tajapps-android-c2/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Adversary & Campaign Insights",
+    "Fraud, Financial Crime & Cryptocurrency Monitoring"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Free",
+  "contact": "support@tajapps.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 90,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://tajapps.com/feed/",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/tajapps-android-c2",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-tajapps-android-c2",
+  "container_type": "EXTERNAL_IMPORT"
+}

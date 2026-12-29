@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe' # a unique UUIDv4
+  name: 'TajApps Android C2 Feed'
+  scope: 'Indicator,Malware,Stix-Cyber-Observable'
+  log_level: 'error'
+  duration_period: 'PT1H' # PT15M with an API key
+
+tajapps_android_c2:
+  api_key: '' # empty: free feed, 7 days delayed
+  import_since: 'P90D'
+  indicator_classes: 'c2,delivery,payload'
+  target_countries: '' # for example 'IN,TR,BR'. Empty: every country
+  create_observables: true
