@@ -2613,6 +2613,41 @@ def test_process_bundle_in_batch_counts_the_report_in_the_batch_size(
     assert linked_ids == {entity.id for entity in entities}
 
 
+def test_process_bundle_in_batch_reads_the_report_references_once_per_event(
+    two_objects_batches_connector,
+):
+    """Reading them for every batch is quadratic on an event with many objects."""
+
+    class CountingList(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    def count_reads(entities_count: int) -> tuple[int, int]:
+        entities = [_make_identity(name=f"entity-{i}") for i in range(entities_count)]
+        report = _make_report(entities)
+        report_refs = CountingList(report.object_refs)
+        report._inner["object_refs"] = report_refs
+        bundles: list[list] = []
+        _run_bundle_with_real_batch_processor(
+            two_objects_batches_connector,
+            _make_timestamp_event("37"),
+            [*entities, report],
+            _make_identity(name="author"),
+            {},
+            lambda work_id, bundle: bundles.append(bundle),
+        )
+        return len(bundles), report_refs.reads
+
+    few_batches, few_batches_reads = count_reads(5)
+    many_batches, many_batches_reads = count_reads(41)
+
+    assert (few_batches, many_batches) == (3, 21)
+    assert many_batches_reads == few_batches_reads
+
+
 def test_process_bundle_in_batch_checkpoint_saved_only_after_successful_flush(
     mock_opencti_connector_helper, mock_py_misp
 ):
