@@ -406,30 +406,30 @@ class CrowdSecBuilder:
     def handle_labels(self) -> List[Dict]:
         # Initialize labels and label colors
         labels = []
-        labels_mitre_color = self.config.labels_mitre_color
-        scenario_label_color = self.config.labels_scenario_color
-        labels_cve_color = self.config.labels_cve_color
-        labels_behavior_color = self.config.labels_behavior_color
+        labels_mitre_color = self.config.crowdsec.labels_mitre_color
+        scenario_label_color = self.config.crowdsec.labels_scenario_color
+        labels_cve_color = self.config.crowdsec.labels_cve_color
+        labels_behavior_color = self.config.crowdsec.labels_behavior_color
         # Mitre techniques
-        if self.config.labels_mitre:
+        if self.config.crowdsec.labels_mitre:
             for mitre_technique in self.mitre_techniques:
                 labels.append((mitre_technique["name"], labels_mitre_color))
         # CVEs
-        if self.config.labels_cve:
+        if self.config.crowdsec.labels_cve:
             for cve in self.cves:
                 labels.append((cve.upper(), labels_cve_color))
         # Behaviors
-        if self.config.labels_behavior:
+        if self.config.crowdsec.labels_behavior:
             for behavior in self.behaviors:
                 labels.append((behavior["name"], labels_behavior_color))
         # Reputation
-        if self.reputation and self.config.labels_reputation:
+        if self.reputation and self.config.crowdsec.labels_reputation:
             color_attribute = f"labels_reputation_{self.reputation}_color"
             color = getattr(self, color_attribute, None)
             if self.reputation != "unknown" and color is not None:
                 labels.append((self.reputation, color))
         # Scenario's name
-        if self.config.labels_scenario_name:
+        if self.config.crowdsec.labels_scenario_name:
             # We handle CVE labels separately to avoid duplicates
             filtered_scenarios = [
                 scenario
@@ -442,7 +442,7 @@ class CrowdSecBuilder:
             if scenario_names:
                 labels.extend(scenario_names)
         # Scenario's label
-        if self.config.labels_scenario_label:
+        if self.config.crowdsec.labels_scenario_label:
             scenario_labels = [
                 (attack["label"], scenario_label_color)
                 for attack in self.attack_details

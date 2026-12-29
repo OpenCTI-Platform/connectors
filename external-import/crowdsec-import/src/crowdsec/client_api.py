@@ -21,7 +21,7 @@ class CrowdSecClient:
 
         # Define headers in session and update when needed
         headers = {
-            "x-api-key": self.config.crowdsec_key,
+            "x-api-key": self.config.crowdsec.key.get_secret_value(),
             "User-Agent": "crowdsec-opencti-import/v1.0.0",
         }
 
@@ -61,9 +61,9 @@ class CrowdSecClient:
             ``{ip: full_item_dict, ...}``
         """
         try:
-            since_param = f"{self.config.query_since}h"
-            query = self.config.query
-            enrichment_threshold = self.config.enrichment_threshold_per_import
+            since_param = f"{self.config.crowdsec.import_query_since}h"
+            query = self.config.crowdsec.import_query
+            enrichment_threshold = self.config.crowdsec.enrichment_threshold_per_import
             self.helper.log_info(
                 f"Pulling IPs from {self.url} since {since_param} with query: {query}"
             )

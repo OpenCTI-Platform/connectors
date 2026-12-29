@@ -4,7 +4,7 @@
 import traceback
 
 from crowdsec import CrowdSecImporter
-from crowdsec.config_loader import CrowdSecConfig
+from crowdsec.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
 
 if __name__ == "__main__":
@@ -18,8 +18,8 @@ if __name__ == "__main__":
     It signals to the operating system and any calling processes that the program did not complete successfully.
     """
     try:
-        config = CrowdSecConfig()
-        helper = OpenCTIConnectorHelper(config=config.load)
+        config = ConnectorSettings()
+        helper = OpenCTIConnectorHelper(config=config.to_helper_config())
         connector = CrowdSecImporter(
             helper=helper,
             config=config,

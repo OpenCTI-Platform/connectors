@@ -8,19 +8,17 @@ services:
       - OPENCTI_TOKEN=ChangeMe # Add OpenCTI API token here
       # Connector's definition parameters REQUIRED
       - CONNECTOR_ID=ChangeMe # Add CrowdSec connector ID (any valid UUID v4)
-      - CONNECTOR_UPDATE_EXISTING_DATA=false
-      - CONNECTOR_NAME=CrowdSec Import
-      - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # MIME type or Stix Object
-      - CONNECTOR_CONFIDENCE_LEVEL=100 # From 0 (Unknown) to 100 (Fully trusted)
-      - CONNECTOR_LOG_LEVEL=error
-      - CONNECTOR_DURATION_PERIOD=ChangeMe # ISO8601 format in String, start with 'P...' for Period
+      # - CONNECTOR_NAME=CrowdSec Import
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # MIME type or Stix Object
+      # - CONNECTOR_LOG_LEVEL=error # Log level (debug, info, warn, error)
 
       # Connector's definition parameters OPTIONAL
+      # - CONNECTOR_DURATION_PERIOD=PT24H # ISO8601 format in String, start with 'P...' for Period
       # - CONNECTOR_QUEUE_THRESHOLD=500 # Default 500Mo, Float accepted
-      # - CONNECTOR_RUN_AND_TERMINATE=False # Default False, True run connector once
-      # - CONNECTOR_SEND_TO_QUEUE=True # Default True
-      # - CONNECTOR_SEND_TO_DIRECTORY=False # Default False
-      # - CONNECTOR_SEND_TO_DIRECTORY_PATH=ChangeMe # if CONNECTOR_SEND_TO_DIRECTORY is True, you must specify a path
+      # - CONNECTOR_RUN_AND_TERMINATE=false # Default false, true run connector once
+      # - CONNECTOR_SEND_TO_QUEUE=true # Default True
+      # - CONNECTOR_SEND_TO_DIRECTORY=false # Default False
+      # - CONNECTOR_SEND_TO_DIRECTORY_PATH=ChangeMe # if CONNECTOR_SEND_TO_DIRECTORY is true, you must specify a path
       # - CONNECTOR_SEND_TO_DIRECTORY_RETENTION=7 # Default 7, in days
 
       # CrowdSec Connector's custom execution parameters REQUIRED
