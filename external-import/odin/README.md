@@ -1,14 +1,14 @@
 # OpenCTI 0DIN Threat Feed Connector
 
 The 0DIN Threat Feed connector imports GenAI vulnerability intelligence from
-[0DIN by Mozilla](https://0din.ai/marketing/threat_intel?utm_source=opencti&utm_medium=connector&utm_campaign=threatfeed)
+[0DIN by Mozilla](https://0din.ai/marketing/threat_intel?utm_source=opencti&utm_medium=connector&utm_campaign=threatfeed&utm_content=readme_intro)
 into OpenCTI.
 
 ## Get your own 0DIN Threat Feed key
 
 The public disclosures feed works without an API key. The licensed Threat
 Feed, including sample exploit prompts, requires a 0DIN Threat Feed key:
-[Get your own 0DIN Threat Feed key](https://0din.ai/contact?intent=intel-access&utm_source=opencti&utm_medium=connector&utm_campaign=threatfeed).
+[Get your own 0DIN Threat Feed key](https://0din.ai/contact?intent=intel-access&utm_source=opencti&utm_medium=connector&utm_campaign=threatfeed&utm_content=readme_cta).
 
 ## Introduction
 
