@@ -465,6 +465,62 @@ def test_base_connector_settings_should_validate_settings_from_os_environ(
     assert settings.connector.log_level == "error"
 
 
+@pytest.mark.parametrize(
+    "env_value, expected",
+    [
+        pytest.param("DEBUG", "debug", id="debug"),
+        pytest.param("Info", "info", id="info"),
+        pytest.param("WARN", "warn", id="warn"),
+        pytest.param("Warning", "warning", id="warning"),
+        pytest.param("ERROR", "error", id="error"),
+    ],
+)
+def test_base_connector_settings_should_accept_log_level_in_any_case(
+    mock_environment, monkeypatch, env_value, expected
+):
+    """Test that `CONNECTOR_LOG_LEVEL` is case-insensitive, as it was with pycti."""
+    # Given: A log level set in uppercase or mixed case
+    monkeypatch.setenv("CONNECTOR_LOG_LEVEL", env_value)
+    monkeypatch.setenv("OPENCTI_JSON_LOGGING", "false")
+
+    # When: Settings are instantiated
+    with patch(
+        "connectors_sdk.settings.base_settings.configure_logging"
+    ) as configure_logging:
+        settings = BaseConnectorSettings()
+
+    # Then: The log level is normalized to lowercase and applied
+    assert settings.connector.log_level == expected
+    configure_logging.assert_called_once_with(log_level=expected, json_logging=False)
+
+
+def test_base_connector_settings_should_still_reject_unknown_log_level(
+    mock_environment, monkeypatch
+):
+    """Test that lowercasing the log level does not accept unknown values."""
+    # Given: An unknown log level
+    monkeypatch.setenv("CONNECTOR_LOG_LEVEL", "TRACE")
+
+    # When: Settings are instantiated
+    # Then: Validation fails
+    with pytest.raises(ConfigValidationError):
+        BaseConnectorSettings()
+
+
+def test_connector_config_should_reject_non_string_log_level():
+    """Test that a non-string log level is left to validation and rejected."""
+    # Given: A non-string log level
+    # When: The connector config is validated
+    # Then: Validation fails
+    with pytest.raises(ValidationError):
+        BaseInternalEnrichmentConnectorConfig(
+            id="connector-poc--uid",
+            name="Test Connector",
+            scope=["scope1", "scope2"],
+            log_level=1,
+        )
+
+
 @pytest.mark.parametrize("value", ['""', "''"])
 def test_base_connector_settings_should_parse_quoted_empty_env_var_as_empty_list(
     mock_environment, monkeypatch, value
