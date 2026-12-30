@@ -1613,6 +1613,142 @@ def test_keeps_a_block_in_the_middle_that_is_not_a_promotion_unit(unit):
     assert _prepare(html, RSS_REFERENCE["url"]) == html
 
 
+SLOGAN = "<strong>Scammers only need you to click once.</strong>"
+IDENTITY = (
+    '<a href="https://www.example.com/identity-theft-protection">Example Identity '
+    "Theft Protection</a>"
+)
+HR = '<hr class="wp-block-separator">'
+# The shapes of a closing promotion section, each after the last separator.
+PROMO_SECTIONS = {
+    "slogan_and_product_in_one_paragraph": (
+        "<p><strong><strong>A private window can only do so much.</strong> <br>"
+        f"<br></strong>Breaches, credit fraud. {IDENTITY} monitors for all of it "
+        "and alerts you fast.</p>"
+    ),
+    "product_paragraph": (
+        f"<p>{SLOGAN} </p><p>{IDENTITY} catches suspicious activity before it "
+        "becomes a problem.</p>"
+    ),
+    "long_arrow_link": (
+        "<p><strong>Stop threats before they can do any harm.</strong></p>"
+        "<p>Example Browser Guard blocks phishing pages. Free, one click to install. "
+        '<a href="/browserguard">Add it to your browser \u2192</a></p>'
+    ),
+    "button_to_the_product": (
+        "<p><strong>Your address may already be for sale. </strong> </p>"
+        "<p>Example Personal Data Remover finds your details and removes them.</p>"
+        '<div class="mb-button"><p class="btn-main"><a href="/personal-data-remover">'
+        '</a><a href="/personal-data-remover">SCAN NOW</a></p></div>'
+    ),
+    "button_to_another_host": (
+        f"<p>{SLOGAN}</p><p>Example Mobile Security protects you from phishing.</p>"
+        '<div class="kb-buttons-wrap"><a class="kb-button" '
+        'href="https://app.example.com/AgCJ/grb5w2g1"><span>Try it now</span></a>'
+        '</div><p><a id="_msocom_1"></a></p>'
+    ),
+    "heading_and_several_products": (
+        "<h3><strong>Something feel off? Check it before you click. </strong> </h3>"
+        "<p><strong>Example Scam Guard</strong> helps you analyze links.</p>"
+        '<p>Available with <a href="/premium">Example Premium Security</a> and in the '
+        '<a href="/mobile">Example app for iOS and Android</a>.</p>'
+        '<p><a href="/solutions/scam-guard">Try it free \u2192</a> </p>'
+    ),
+    "columns": (
+        '<div class="columns"><div><p><strong>What do criminals know about you?'
+        "</strong></p><p>Use Example\u2019s free <strong>Digital Footprint scan "
+        '</strong>to see it.</p><div class="mb-button"><p class="btn-main">'
+        '<a href="/digital-footprint">SCAN NOW</a></p></div></div></div>'
+    ),
+}
+
+
+@pytest.mark.parametrize("end", ["", HR])
+@pytest.mark.parametrize("shape", PROMO_SECTIONS)
+def test_drops_the_closing_promotion_section_as_a_whole(shape, end):
+    html = _promo_post(f"{HR}{PROMO_SECTIONS[shape]}{end}")
+    assert _prepare(html, RSS_REFERENCE["url"]) == _promo_post("")
+    article = extract_article(RSS_REFERENCE["url"], html)
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        # A dated update linking an advisory of the publisher.
+        "<p><strong>Update, 12 December:</strong> the vendor published "
+        '<a href="/advisories/2026-014">its advisory</a>.</p>',
+        # The same, opened by a sentence that speaks to the reader.
+        "<p><strong>You should patch your servers now.</strong> Example published "
+        '<a href="/advisories/2026-014">Example Advisory 2026 014</a>.</p>',
+        # Research and indicators of the publisher.
+        "<p><strong>Indicators of compromise</strong></p><p>The full list is in "
+        '<a href="/research/apt99-loader">our analysis of the loader</a>.</p>',
+        "<p><strong>Check your network for these servers today.</strong></p>"
+        "<p>Example Threat Intelligence keeps the list for your firewall: "
+        '<a href="/threat-intelligence">Example Threat Intelligence</a>.</p>',
+        # A product link beside a link to a page that is no product.
+        f"<p>{SLOGAN} {IDENTITY} alerts you. Read "
+        '<a href="/security/loader">how the loader works</a>.</p>',
+        # A disclosure and a contact section.
+        "<p><strong>Disclosure timeline</strong> We told the vendor on 3 March, see "
+        '<a href="/security/disclosure">our policy</a>.</p>',
+        "<p><strong>Do you have a sample for us?</strong> Send it to your contact at "
+        '<a href="/threat-research">Example Threat Research</a>.</p>',
+        # No lead-in, a label for a lead-in, a lead-in holding the link.
+        f"<p>{IDENTITY} alerts you when your data leaks.</p>",
+        f"<p><strong>Our recommendation</strong> {IDENTITY} alerts you.</p>",
+        f"<p><strong>You can use {IDENTITY} for this.</strong></p>",
+        # An editorial page, another site, no link at all.
+        f"<p>{SLOGAN} {IDENTITY} alerts you, as "
+        '<a href="/cybersecurity/basics/identity-theft">this guide</a> says.</p>',
+        f"<p>{SLOGAN} {IDENTITY} alerts you, and so does "
+        '<a href="https://www.example.org/monitor">this service</a>.</p>',
+        f"<p>{SLOGAN} Example Browser Guard helps you.</p>",
+        # A product of one word cannot be told from a page of the site.
+        f'<p>{SLOGAN} <a href="/team">Example Team</a> looks after you.</p>',
+        # It does not speak to the reader.
+        f"<p><strong>The attackers sold the data twice.</strong> {IDENTITY} "
+        "flagged both sales.</p>",
+        # Data, an indicator, loose text.
+        f"<p>{SLOGAN}</p><ul><li>{IDENTITY} alerts you.</li></ul>",
+        f"<p>{SLOGAN} {IDENTITY} blocks 203.0.113.7 for you.</p>",
+        f"<p>{SLOGAN} {IDENTITY} alerts you.</p> The editors.",
+    ],
+)
+def test_keeps_a_closing_section_that_is_not_a_promotion(section):
+    html = _promo_post(f"{HR}{section}")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_the_text_of_a_closing_section_with_a_button_to_a_document():
+    text = (
+        "<p><strong>Are you running an affected version?</strong></p>"
+        "<p>Example Security has the details your team needs.</p>"
+    )
+    button = (
+        '<div class="mb-button"><p class="btn-main"><a href="/security/loader">'
+        "See the affected versions</a></p></div>"
+    )
+    prepared = _prepare(_promo_post(f"{HR}{text}{button}"), RSS_REFERENCE["url"])
+    assert f"{HR}{text}" in prepared
+
+
+def test_keeps_a_product_paragraph_with_no_separator_before_it():
+    html = _promo_post(PROMO_SECTIONS["slogan_and_product_in_one_paragraph"])
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+@pytest.mark.parametrize("before", ["", "<p>By the news desk, 12 December.</p>"])
+def test_keeps_a_short_page_whose_body_follows_its_only_separator(before):
+    html = (
+        f'<html><body><h1>{NAME}</h1><article><div class="entry-content">{before}'
+        f"{HR}{PROMO_SECTIONS['product_paragraph']}</div></article></body></html>"
+    )
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
 def test_drops_no_promotion_unit_without_the_page_url():
     html = _promo_post("").replace(
         "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
