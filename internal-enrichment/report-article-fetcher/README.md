@@ -89,7 +89,15 @@ reference).
    wrote the post (a last heading "About <Name>" followed only by short
    paragraphs with no link, table or indicator, and the one-line italic
    disclaimer before it) is removed; an "About the vulnerability" section, or
-   one with links, data or indicators, stays. On pages with no article
+   one with links, data or indicators, stays. The publisher's own promotion
+   after the last separator (`<hr>`) of the article is judged as one section and
+   removed only when it opens with a bold slogan (a full sentence, not a label
+   such as "Indicators of compromise"), speaks to the reader, links only to
+   pages that sell the publisher's products and names one of them after the
+   publisher ("Example Browser Guard" for `/browserguard`) or offers a trial. A
+   closing section that misses any of these, or that mentions an advisory,
+   research, indicators, an update or a contact, stays: an advert kept is better
+   than article text lost. On pages with no article
    container (Adobe Edge Delivery Services: section `<div>`s under `<main>`),
    the page's `<main>` is the container these trailing passes read.
    A page streamed by React (Next.js app router: the content arrives after the

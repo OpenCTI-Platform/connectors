@@ -2162,6 +2162,218 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# A lead-in that opens a promotion section is a slogan: a full sentence of at
+# least this many words, where a section of the article opens with a label
+# ("Indicators of compromise", "Update, 12 December:").
+_SLOGAN_WORDS = 4
+_SENTENCE_END = (".", "!", "?", "\u2026")
+# A promotion section speaks to the reader.
+_READER_WORDS = frozenset({"you", "your", "yours", "yourself"})
+# Verbs of a call to action that offers a product, never a document ("Get the
+# report", "Download the IOCs" are left out).
+_TRIAL_VERBS = frozenset({"try", "buy", "install", "upgrade"})
+# Words of a closing section that reports something or gives a contact, in its
+# text or in the path of its links. They only ever keep a section.
+_REPORTING_WORDS = frozenset(
+    {
+        "advisories",
+        "advisory",
+        "bulletin",
+        "compromise",
+        "contact",
+        "cve",
+        "disclosed",
+        "disclosure",
+        "hashes",
+        "indicator",
+        "indicators",
+        "intel",
+        "intelligence",
+        "ioc",
+        "iocs",
+        "labs",
+        "patch",
+        "patches",
+        "published",
+        "report",
+        "reported",
+        "reports",
+        "research",
+        "researchers",
+        "samples",
+        "support",
+        "update",
+        "updated",
+        "updates",
+    }
+)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def _after_name(words: list[str], name: str) -> list[int]:
+    """The positions right after each mention of name in words.
+
+    A name of several words counts too: "Recorded Future" for the
+    recordedfuture label of a domain.
+    """
+    return [
+        end
+        for start in range(len(words))
+        for end in range(start + 1, min(start + 4, len(words)) + 1)
+        if "".join(words[start:end]) == name
+    ]
+
+
+def _names_product(words: list[str], publisher: str, target: str) -> bool:
+    """The words name, after the publisher, the product the link goes to.
+
+    "Example Browser Guard" for /browserguard, "Example's free Digital
+    Footprint scan" for /digital-footprint: the last segment of the path,
+    written in at least two words, at most two words after the publisher's
+    name. One word is not enough: "Example Research" names /research.
+    """
+    segments = _path_segments(target)
+    slug = "".join(_words(segments[-1])) if segments else ""
+    return bool(slug) and any(
+        "".join(words[start:end]) == slug
+        for position in _after_name(words, publisher)
+        for start in range(position, position + 3)
+        for end in range(start + 2, min(start + 6, len(words)) + 1)
+    )
+
+
+def _slogan(block: lxml.etree._Element) -> bool:
+    """The block's first paragraph or heading opens with a bold slogan.
+
+    Bold text with no link, a full sentence of at least _SLOGAN_WORDS words:
+    "Stop threats before they can do any harm."
+    """
+    for element in block.iter("p", *_HEADINGS):
+        if not _length(element.text_content()):
+            continue
+        first = next((child for child in element if isinstance(child.tag, str)), None)
+        if (
+            (element.text or "").strip()
+            or first is None
+            or first.tag not in ("strong", "b")
+            or _has_link(first)
+        ):
+            return False
+        text = first.text_content().strip()
+        return len(text.split()) >= _SLOGAN_WORDS and text.endswith(_SENTENCE_END)
+    return False
+
+
+def _promotion_section(blocks: list[lxml.etree._Element], url: str) -> bool:
+    """The blocks after the article's last separator sell the publisher's product.
+
+    _is_product_link is wide (any short path of the site: an advisory, a
+    research page), so links alone do not tell an advert from a last section
+    of the article. All of these must hold, and the section stays when any is
+    missing:
+    - plain blocks (_plain_block), at most _AD_TEXT characters in all;
+    - it opens with a bold slogan (_slogan), not with a label;
+    - it speaks to the reader (_READER_WORDS) and reports nothing
+      (_REPORTING_WORDS);
+    - every link goes to a product page of the site and sells: a button, a
+      call to action, a commercial page, or a product the section or the
+      link's text names after the publisher;
+    - the section names, after the publisher, the product of one of its links
+      (_names_product), or names the publisher and offers a trial ("Try it
+      now", _TRIAL_VERBS).
+    """
+    if not blocks or not _slogan(blocks[0]):
+        return False
+    if not all(_plain_block(block) for block in blocks):
+        return False
+    text = " ".join(part for block in blocks for part in block.itertext())
+    if _length(text) > _AD_TEXT:
+        return False
+    words = _words(text)
+    if _READER_WORDS.isdisjoint(words) or not _REPORTING_WORDS.isdisjoint(words):
+        return False
+    publisher = "".join(_words(get_fld(url).split(".")[0]))
+    named = bool(_after_name(words, publisher))
+    evidence = False
+    for block in blocks:
+        # An <a> with no href is an anchor, not a link.
+        for link in block.xpath("descendant-or-self::a[@href]"):
+            href = link.get("href")
+            target = urljoin(url, href.strip())
+            if not _is_product_link(href, url) or not _REPORTING_WORDS.isdisjoint(
+                _words(urlparse(target).path)
+            ):
+                return False
+            label = _words(link.text_content())
+            product = _names_product(words, publisher, target)
+            call = _is_cta_text(link.text_content())
+            if not (
+                product
+                or call
+                or _is_button_link(link, block)
+                or _is_commercial_link(href, url)
+                or _after_name(label[:3], publisher)
+            ):
+                return False
+            trial = call and bool(label) and label[0] in _TRIAL_VERBS
+            evidence = evidence or product or (named and trial)
+    return evidence
+
+
+def _drop_promotion_section(document: lxml.etree._Element, url: str) -> int:
+    """Remove the publisher's promotion section that closes the article body.
+
+    Malwarebytes ends its posts, after the last hr of div.entry-content, with
+    a slogan, a sentence naming one of its products and sometimes a button.
+    _drop_trailing_promotion judges each block alone, so the slogan and the
+    sentence stayed. Here the direct children of the article container after
+    its last separator (the ones that end it aside) are judged together, by
+    generic signals (_promotion_section), not by a list of sites, and before
+    _drop_promotion_units removes the button. The section goes with its
+    separators. It stays when loose text sits in it, or when the text before
+    it is short (_BLOCK_TEXT) or shorter than the section: the report is
+    never left empty. Returns the number of sections removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    dropped = 0
+    for container in _trailing_containers(document):
+        if container.getroottree().getroot() is not document:
+            continue
+        blocks: list[lxml.etree._Element] = []
+        section: list[lxml.etree._Element] = []
+        separator = None
+        for child in reversed(list(container)):
+            if (child.tail or "").strip():
+                break
+            if not isinstance(child.tag, str):
+                continue
+            section.append(child)
+            if child.tag == "hr" and blocks:
+                separator = child
+                break
+            if child.tag != "hr" and not _blank(child):
+                blocks.insert(0, child)
+        if separator is None or not _promotion_section(blocks, url):
+            continue
+        before = _length(container.text or "") + sum(
+            _length(child.text_content())
+            for child in separator.itersiblings(preceding=True)
+            if isinstance(child.tag, str)
+        )
+        if before < max(
+            _BLOCK_TEXT, sum(_length(block.text_content()) for block in blocks)
+        ):
+            continue
+        for element in section:
+            element.drop_tree()
+        dropped += 1
+    return dropped
+
+
 # The Webflow inline-code highlight idiom: the server HTML writes a term as
 # "##term##" and an inline script of the page turns every such marker of the
 # rich text elements into a styled span once the page is loaded.
@@ -3755,6 +3967,10 @@ def _prepare(html: str, url: str = "") -> str:
     - A closing presentation of the team or company that wrote the post
       ("About Insikt Group" and a short paragraph, after a one-line
       disclaimer): removed when it ends the article (_drop_trailing_about).
+    - The publisher's own promotion section after the last separator of the
+      article body (a bold slogan, a sentence naming its product, sometimes a
+      button): judged as a whole and removed when the page's URL is known
+      (_drop_promotion_section), before the passes that read one block.
     - The publisher's own promotion units in the middle of the article body
       (an image, a slogan heading and a button to one of its products,
       between hr separators): removed when the page's URL is known
@@ -3912,6 +4128,10 @@ def _prepare(html: str, url: str = "") -> str:
     boxes = _drop_cta_blocks(document)
     if boxes:
         LOGGER.debug("Dropped %d call-to-action block(s)", boxes)
+        changed = True
+    sections = _drop_promotion_section(document, url)
+    if sections:
+        LOGGER.debug("Dropped %d closing promotion section(s)", sections)
         changed = True
     units = _drop_promotion_units(document, url)
     if units:

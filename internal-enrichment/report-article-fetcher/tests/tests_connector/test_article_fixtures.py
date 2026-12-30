@@ -32,6 +32,13 @@ PAGES = {
     "java4shell-a-critical-flaw-with-a-narrow-reach",
     "malwarebytes_cta": "https://www.malwarebytes.com/blog/privacy/2026/12/"
     "your-bank-may-have-sent-your-ssn-to-reddit-and-x",
+    # A closing promotion section: a slogan and a product link in one
+    # paragraph, the same product page being linked in the body as advice.
+    "malwarebytes_section": "https://www.malwarebytes.com/blog/data-breaches/2026/12/"
+    "booking-com-data-breach-puts-customers-passports-and-ids-at-risk",
+    # The same with the slogan and the product sentence in two paragraphs.
+    "malwarebytes_slogan": "https://www.malwarebytes.com/blog/ai/2026/12/"
+    "why-you-shouldnt-leave-kids-alone-with-ai-chatbots",
     "wiz_solarwinds": "https://www.wiz.io/blog/the-solarwinds-attack",
     "wiz_third_parties": "https://www.wiz.io/blog/"
     "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
@@ -260,6 +267,40 @@ def test_publisher_call_to_action_and_promotion_unit_are_dropped():
     # So are the section heading and the article's own links.
     assert "How to stay safe" in article.text
     assert "malwarebytes.com/cybersecurity/basics/ssn-on-dark-web" in article.html
+
+
+@pytest.mark.parametrize(
+    ("name", "slogan", "last"),
+    [
+        (
+            "malwarebytes_section",
+            "an incognito window can only do so much",
+            "paints a huge bull\u2019s-eye on their backs.",
+        ),
+        (
+            "malwarebytes_slogan",
+            "They just need you to click once",
+            "how the personal things they confide are stored or used.",
+        ),
+    ],
+)
+def test_closing_promotion_section_is_dropped_as_a_whole(name, slogan, last):
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    assert slogan in html
+    article = extract_article(PAGES[name], html)
+    assert slogan not in article.text
+    assert "Malwarebytes Identity Theft Protection" not in article.text
+    assert article.text.rstrip().endswith(last)
+    assert not re.search(r"<hr[^>]*>\s*$", article.html)
+
+
+def test_advice_linking_a_product_page_inside_the_article_is_kept():
+    html = (FIXTURES / "malwarebytes_section.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["malwarebytes_section"], html)
+    links = lxml.html.fromstring(article.html).xpath(
+        '//a[contains(@href, "/identity-theft-protection")]'
+    )
+    assert [link.text_content().strip() for link in links] == ["sign up independently"]
 
 
 # The excerpts and titles of the "Continue reading" cards of the two pages.
