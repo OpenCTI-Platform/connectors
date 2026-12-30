@@ -1,6 +1,6 @@
 """Processor that imports one type of RST threat object."""
 
-from collections.abc import Generator, Iterable, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -53,12 +53,12 @@ class ImportBatch:
 
     ``resolution`` holds the merges and alias removals to apply before the objects
     are imported. ``outranked`` are the entities that get the confidence of the
-    connector user after the import.
+    connector user after the import, by name of the RST object that updates them.
     """
 
     items: Sequence[RstThreatObject]
     resolution: Resolution | None = None
-    outranked: Sequence[OpenCTIEntity] = field(default_factory=tuple)
+    outranked: Mapping[str, Sequence[OpenCTIEntity]] = field(default_factory=dict)
 
 
 class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
@@ -173,8 +173,14 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
         self._track(changed)
         catalogue = {item.name: item for item in fetched}
         plan = Plan()
-        if full_check and fetched:
-            plan = build_plan(catalogue.values(), entities, self._policy(reader))
+        if entities:
+            # Without a full check there is no conflict, so nothing to merge or split.
+            # The plan only tells which entities need a higher confidence.
+            plan = build_plan(
+                catalogue.values() if full_check else new,
+                entities,
+                self._policy(reader),
+            )
         self._log_plan(plan)
 
         held_before = set(self.state.held_back.get(self.object_type, []))
@@ -187,11 +193,10 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
                     for name in sorted(resolution.names - plan.held_back)
                 ],
                 resolution=resolution,
-                outranked=[
-                    entity
-                    for name in sorted(resolution.names)
-                    for entity in plan.outranked.get(name, ())
-                ],
+                outranked={
+                    name: plan.outranked[name]
+                    for name in sorted(resolution.names & plan.outranked.keys())
+                },
             )
 
         to_import = {item.name: item for item in changed}
@@ -210,7 +215,7 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
             names = outranked[start : start + size]
             yield ImportBatch(
                 items=[catalogue[name] for name in names],
-                outranked=[e for name in names for e in plan.outranked[name]],
+                outranked={name: plan.outranked[name] for name in names},
             )
 
         done = involved | held | set(outranked)
@@ -297,13 +302,16 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
         every object was converted. It is set after the last bundle is sent. If
         the run fails before, nothing is saved by the SDK.
 
+        With ``merge_split``, an object that was not converted is held back, so the
+        next full check tries it again even if it is older than the checkpoint.
+
         Args:
             batches: Batches returned by ``collect()``.
 
         Yields:
             The operations, the author, the marking and the converted objects.
         """
-        has_failure = False
+        failed: set[str] = set()
         for batch in batches:
             operations = (
                 to_operations(batch.resolution, self.object_type)
@@ -315,7 +323,7 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
                 try:
                     objects.append(self.converter.to_sdk_model(item))
                 except ConversionError:
-                    has_failure = True
+                    failed.add(item.name)
                     self.logger.warning(
                         "Skipping object that failed to convert",
                         meta={"object_type": self.object_type, "name": item.name},
@@ -328,7 +336,9 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
                     self.author,
                     self.marking,
                 )
-                for entity in batch.outranked
+                for name, entities in batch.outranked.items()
+                if name not in failed
+                for entity in entities
             ]
             if objects or operations:
                 yield [
@@ -339,7 +349,13 @@ class ThreatObjectProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]
                     *confidence,
                 ]
 
-        if self._newest and not has_failure:
+        if self.reader and failed:
+            held = failed.union(self.state.held_back.get(self.object_type, []))
+            self.state.held_back = {
+                **self.state.held_back,
+                self.object_type: sorted(held),
+            }
+        if self._newest and not failed:
             setattr(self.state, self.checkpoint_field, self._newest)
             self.state.drop_legacy(self.object_type)
 

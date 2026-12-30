@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from conftest import TestConnectorSettings
 from connector import ConnectorState
+from connector.converter_to_stix import ConversionError
 from connector.data_processors import ThreatObjectProcessor
 from connector.reconcile import OpenCTIEntity
 from pycti import OpenCTIStix2Splitter
@@ -279,6 +280,54 @@ def test_updated_entity_gets_the_confidence_of_the_connector_after_the_import():
         ([*HEAD, "A", "patch"], {"no_split": True}),
         ([*HEAD, "B", "C"], {}),
     ]
+
+
+def test_changed_object_raises_the_confidence_between_full_checks():
+    harness = Harness(
+        [rst("A", modified=RECENT)], [octi("A", confidence=50)], checked()
+    )
+
+    assert harness.run() == [([*HEAD, "A", "patch"], {"no_split": True})]
+    assert len(harness.fetches) == 1
+
+
+def fail_conversion_of(harness, name):
+    convert = harness.processor.converter.to_sdk_model
+
+    def to_sdk_model(item):
+        if item.name == name:
+            raise ConversionError(name)
+        return convert(item)
+
+    harness.processor.converter.to_sdk_model = to_sdk_model
+
+
+def test_confidence_is_not_raised_when_the_object_is_not_converted():
+    entities = [octi("A", confidence=50), octi("B", confidence=50)]
+    harness = Harness([rst("A"), rst("B")], entities)
+    fail_conversion_of(harness, "A")
+
+    harness.processor.process()
+
+    sent = harness.processor.work_manager.send.call_args.args[0]
+    patched = [o for o in sent if isinstance(o, dict)]
+    assert [next(iter(p["extensions"].values()))["id"] for p in patched] == ["id-B"]
+
+
+def test_released_object_that_fails_to_convert_is_tried_again():
+    # Y is older than the checkpoint: only held_back can bring it back.
+    state = checked(held_back={"intrusion-sets": ["Y"]})
+    state.last_full_check = {}
+    catalogue = [rst("X"), rst("Y")]
+    harness = Harness(catalogue, [octi("X", confidence=90)], state)
+    fail_conversion_of(harness, "Y")
+    harness.processor.process()
+    assert state.held_back == {"intrusion-sets": ["Y"]}
+
+    state.last_full_check = {}
+    harness = Harness(catalogue, [octi("X", confidence=90)], state)
+    assert harness.run() == [([*HEAD, "Y"], {})]
+    assert state.held_back == {"intrusion-sets": []}
 
 
 def test_merged_entity_gets_the_confidence_of_the_connector_once():
