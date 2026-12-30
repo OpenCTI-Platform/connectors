@@ -1,0 +1,33 @@
+version: '3'
+services:
+  connector-rst-threat-library:
+    image: opencti/connector-rst-threat-library:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true # optional, OPENCTI_TOKEN must belong to a user who can manage users (default: false)
+      # - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=90 # optional, max confidence of the created account (default: 50)
+      # - CONNECTOR_NAME=RST Threat Library # optional (default: 'RST Threat Library')
+      # - CONNECTOR_SCOPE=intrusion-set,malware,tool,campaign # optional
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_DURATION_PERIOD=PT1H # optional, ISO-8601 interval between two runs (default: 'PT1H')
+      # - CONNECTOR_TLP_LEVEL=clear # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+      # Custom parameters for connector-rst-threat-library
+      - RST_THREAT_LIBRARY_APIKEY=ChangeMe
+      # - RST_THREAT_LIBRARY_BASEURL=https://api.rstcloud.net/v1 # optional
+      # - RST_THREAT_LIBRARY_AUTH_HEADER=x-api-key # optional
+      # - RST_THREAT_LIBRARY_OBJECT_TYPES=intrusion-sets,malware,tools,campaigns # optional
+      # - RST_THREAT_LIBRARY_IMPORT_SINCE=P30D # optional, first run only (default: the whole catalogue)
+      # - RST_THREAT_LIBRARY_PAGE_SIZE=20 # optional
+      # - RST_THREAT_LIBRARY_TIMEOUT=120 # optional, seconds
+      # - RST_THREAT_LIBRARY_RETRY=3 # optional
+      # - RST_THREAT_LIBRARY_SSL_VERIFY=true # optional
+      # - RST_THREAT_LIBRARY_PROXY=http://proxy.example.com:8080 # optional
+      # - RST_THREAT_LIBRARY_SYNC_LABELS=RST Threat Library # optional, labels added to every object
+      # - RST_THREAT_LIBRARY_MERGE_SPLIT=true # optional, merge duplicates and split wrongly grouped threats, read the README first (default: false)
+      # - RST_THREAT_LIBRARY_RECONCILE_EXCLUDE_LABELS=manual # optional, entities with these labels are never merged or split
+      # - RST_THREAT_LIBRARY_RECONCILE_ALLOW_CREATED_BY=identity--... # optional, only entities of these authors are merged or split
+    restart: always

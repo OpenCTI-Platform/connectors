@@ -1,0 +1,28 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe'
+  name: 'RST Threat Library' # optional (default: 'RST Threat Library')
+  scope: 'intrusion-set,malware,tool,campaign' # optional
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT1H' # optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+
+rst_threat_library:
+  apikey: 'ChangeMe'
+  # baseurl: 'https://api.rstcloud.net/v1' # optional (default: 'https://api.rstcloud.net/v1')
+  # auth_header: 'x-api-key' # optional, header used to send the API key (default: 'x-api-key')
+  # object_types: 'intrusion-sets,malware,tools,campaigns' # optional (default: all four types)
+  # import_since: 'P30D' # optional, first run only (default: the whole catalogue)
+  # page_size: 20 # optional (default: 20)
+  # timeout: 120 # optional, seconds (default: 120)
+  # retry: 3 # optional (default: 3)
+  # ssl_verify: true # optional (default: true)
+  # proxy: 'http://proxy.example.com:8080' # optional (default: none)
+  # sync_labels: 'RST Threat Library' # optional, labels added to every object
+  # merge_split: true # optional, merge duplicates and split wrongly grouped threats, read the README first (default: false)
+  # reconcile_exclude_labels: 'manual' # optional, entities with these labels are never merged or split
+  # reconcile_allow_created_by: 'identity--...' # optional, only entities of these authors are merged or split
