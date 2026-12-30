@@ -33,9 +33,61 @@ _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 # 180 s fetch deadline, so the more specific fetch timeout errors come first.
 IMPORT_TIMEOUT = 300
 
+# DuckDuckGo autoconsent, an npm dependency (package.json): detects cookie and
+# consent popups and answers them with rules for each consent platform, in
+# place of matching buttons by their label. `npm ci` in `src` installs it, as
+# both Docker images do.
+AUTOCONSENT_SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "node_modules",
+    "@duckduckgo",
+    "autoconsent",
+    "dist",
+    "autoconsent.standalone.js",
+)
+# How long to wait for autoconsent to finish with a popup it found.
+AUTOCONSENT_TIMEOUT_MS = 10_000
+# Evaluated in each frame: true when autoconsent is done there. It is done when its
+# lifecycle (`instance.state.lifecycle`) is final, or when it is not answering a popup
+# and, in the main frame, has started a second search (`findCmpAttempts` is incremented
+# at the start of an attempt; the heuristic runs on every second search; a frame has no
+# heuristic, so it only has to be idle). `cmpDetected` is not done: autoconsent is still
+# waiting for the popup to open (the timeout bounds it if it never does).
+_AUTOCONSENT_DONE_SCRIPT = """() => {
+  const standalone = window.autoconsentStandalone;
+  if (!standalone) return true;
+  const { lifecycle, findCmpAttempts } = standalone.instance.state;
+  if (["nothingDetected", "done", "optOutSucceeded", "optOutFailed"].includes(lifecycle)) return true;
+  if (["cmpDetected", "openPopupDetected", "runningOptOut", "runningOptIn"].includes(lifecycle)) return false;
+  return window.top !== window || findCmpAttempts >= 2;
+}"""
+# The standalone build logs this to the console when it finds an open popup
+# (standalone/content.ts, `logMessage`). Evaluating `autoconsentStandalone.messages`
+# from the route handler instead hangs while a navigation is pending.
+_AUTOCONSENT_POPUP_LOG = "autoconsent found popup"
+# Runs right after autoconsent's script, in the same init script (Playwright does
+# not order two init scripts, and this one does nothing if it runs first). The
+# standalone build hard-codes `heuristicMode: "tier2"`, which accepts popups that
+# only offer "accept"; 'reject' makes the heuristic act only on popups that offer a
+# way to refuse. It relies on a library internal (`instance.config`, read on every
+# detection pass): tests/test_consent_popups.py catches an upgrade that breaks it.
+# Later overrides of autoconsent's config go in this script, inside the try.
+_AUTOCONSENT_OVERRIDE_SCRIPT = """(() => {
+  try {
+    const s = window.autoconsentStandalone;
+    if (!s) return;
+    s.instance.config.heuristicMode = 'reject';
+  } catch (e) {}
+})();"""
+
 
 def is_valid_url(url: str) -> bool:
     return bool(_URL_RE.match(url.strip()))
+
+
+def _site(url: str) -> str:
+    """Host of a URL, lowercased, without port or userinfo nor a leading www."""
+    return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
 
 
 class ImportExternalReferenceConnector:
@@ -125,6 +177,9 @@ class ImportExternalReferenceConnector:
         # Will be set in start()
         self.browser: BrowserContext = None  # type: ignore
         self.playwright = None
+        # Set by `_init_async`
+        self.autoconsent_installed = False
+        self._autoconsent_init_script = ""
         self._fetch_proxy: LocalFetchProxy = None  # type: ignore
         self.task_queue: Queue = None  # type: ignore
         self.workers = []
@@ -196,107 +251,60 @@ class ImportExternalReferenceConnector:
         if not self._is_allowed_browser_request(request.url):
             await route.abort("blockedbyclient")
             return
+        # Once the page is loaded (`start_url` set), a consent answer must not take
+        # the connector to another page.
+        start_url = getattr(request.frame.page, "start_url", None)
+        if (
+            start_url
+            and request.is_navigation_request()
+            and request.frame == request.frame.page.main_frame
+            and urllib.parse.urldefrag(request.url)[0] != start_url
+            and getattr(request.frame.page, "popup_found", False)
+        ):
+            if not getattr(request.frame.page, "navigation_blocked", False):
+                request.frame.page.navigation_blocked = True
+                self.helper.connector_logger.warning(
+                    "Blocked a navigation away from the requested page",
+                    meta={"start_url": start_url, "blocked_url": request.url},
+                )
+            # abort() would replace the page with an error page; a 204 answer
+            # leaves the page as it is.
+            await route.fulfill(status=204)
+            return
         # Only block media to speed up load; allow CSS/JS so pages render
         if request.resource_type in ("media"):
             await route.abort()
         else:
             await route.continue_()
 
-    async def _dismiss_cookies(self, page: Page) -> bool:
-        """
-        Attempts to dismiss cookies or consent banners/popups on a web page asynchronously.
-        Uses a broad set of selectors and strategies for robustness, but only clicks visible, enabled, interactive elements.
-        :param page: The Playwright Page object representing the current web page.
-        :return: bool: Returns True if any consent/banner element was successfully handled, otherwise False.
-        """
-        found = False
-        # Broader selectors: id/class, case-insensitive, more keywords
-        keywords = [
-            "accept",
-            "agree",
-            "allow",
-            "consent",
-            "continue",
-            "got it",
-            "understand",
-            "ok",
-            "yes",
-            "close",
-            "dismiss",
-        ]
-        selectors = []
-        for kw in keywords:
-            selectors.extend(
-                [
-                    f'button:has-text("{kw}")',
-                    f'a:has-text("{kw}")',
-                    f'[id*="{kw}"]',
-                    f'[class*="{kw}"]',
-                ]
-            )
-        # Try clicking only the first visible, enabled, interactive element for each selector
-        for selector in selectors:
-            try:
-                locs = page.locator(selector)
-                count = await locs.count()
-                if count == 0:
-                    continue
-                for i in range(count):
-                    el = locs.nth(i)
-                    try:
-                        # Only click if visible and enabled
-                        if not await el.is_visible() or not await el.is_enabled():
-                            continue
-                        # For generic id/class selectors, only click if tag is button or a
-                        tag = (await el.evaluate("el => el.tagName")).lower()
-                        if selector.startswith("[id*") or selector.startswith(
-                            "[class*"
-                        ):
-                            if tag not in ("button", "a"):
-                                continue
-                        await el.click(timeout=1000, force=True)
-                        found = True
-                        self.helper.connector_logger.debug(
-                            f"Clicked cookie/banner selector: {selector} (index {i})"
-                        )
-                        # After a successful click, break for this selector
-                        await asyncio.sleep(0.5)
-                        break
-                    except Exception as e:
-                        self.helper.connector_logger.debug(
-                            f"Failed to click {selector} (index {i}): {e}"
-                        )
-                if found:
-                    break
-            except Exception:
-                continue
-        # Fallback: try to hide/remove banners/popups via JS if nothing was clicked
-        if not found:
-            try:
-                await page.evaluate("""
-                    const keywords = ["cookie", "consent", "banner", "popup", "gdpr", "privacy", "notice", "modal", "alert", "dialog"];
-                    let removed = false;
-                    for (const kw of keywords) {
-                        const els = [
-                            ...document.querySelectorAll(`[id*='${kw}'], [class*='${kw}']`)
-                        ];
-                        for (const el of els) {
-                            if (el && el.style) {
-                                el.style.display = 'none';
-                                removed = true;
-                            }
-                        }
-                    }
-                    return removed;
-                    """)
+    async def _wait_for_consent_handling(self, page: Page) -> None:
+        """Give autoconsent, injected in every page, time to answer a consent
+        popup it found. It only acts on popups that its rules or its consent
+        popup detection recognize, never on the rest of the page."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + AUTOCONSENT_TIMEOUT_MS / 1000
+        while True:
+            done = True
+            for frame in page.frames:
+                try:
+                    left = max(0.1, deadline - loop.time())
+                    frame_done = await asyncio.wait_for(
+                        frame.evaluate(_AUTOCONSENT_DONE_SCRIPT), timeout=left
+                    )
+                except Exception:
+                    # The main frame reloading or hanging is not done; a subframe
+                    # detached or busy is skipped.
+                    frame_done = frame != page.main_frame
+                done = frame_done and done
+            if done:
+                return
+            if loop.time() >= deadline:
                 self.helper.connector_logger.debug(
-                    "Ran JS fallback to hide banners/popups."
+                    "Consent popup not handled in time",
+                    meta={"timeout_ms": AUTOCONSENT_TIMEOUT_MS},
                 )
-            except Exception as e:
-                self.helper.connector_logger.debug(
-                    f"JS fallback for hiding banners failed: {e}"
-                )
-        return found
+                return
+            await asyncio.sleep(0.25)
 
     async def _browser_worker(self):
         while not self.stop_event.is_set():
@@ -322,6 +330,11 @@ class ImportExternalReferenceConnector:
                         Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
                         window.chrome = { runtime: {}, loadTimes: () =>  { return null; }, csi: () => { return {}; } };
                         """)
+                    # Refuses consent when a popup offers it. Popups with no way
+                    # to refuse (accept-only walls) stay visible; it never clicks
+                    # anything else.
+                    if self.autoconsent_installed:
+                        await ctx.add_init_script(script=self._autoconsent_init_script)
                     page = await ctx.new_page()
 
                     status_code = None
@@ -422,12 +435,29 @@ class ImportExternalReferenceConnector:
 
                     # Add listener before navigation
                     page.on("response", handle_response)
+                    # A navigation after autoconsent found a popup is the answer
+                    # to it, not a redirect of the site: `_block_resource` refuses it.
+                    page.popup_found = False
+
+                    def note_popup(msg):
+                        if msg.text.startswith(_AUTOCONSENT_POPUP_LOG):
+                            page.popup_found = True
+
+                    page.on("console", note_popup)
 
                     await page.route("**/*", self._block_resource)
                     try:
 
                         async def _safe_navigate(page: Page, url: str):
                             resp = await page.goto(url, wait_until="domcontentloaded")
+                            # HTTP redirects are followed by now. From here on,
+                            # `_block_resource` refuses any navigation to another
+                            # page: autoconsent can answer a popup during the wait
+                            # below, and a consent link must not take us away.
+                            # Not armed when the site sent us to another host (a
+                            # consent interstitial): its answer must go through.
+                            if _site(page.url) == _site(url):
+                                page.start_url = urllib.parse.urldefrag(page.url)[0]
                             await asyncio.sleep(5)
                             await page.wait_for_load_state("load")
                             return resp.status if resp else None
@@ -438,8 +468,7 @@ class ImportExternalReferenceConnector:
 
                         # Wait a short time for banners/popups to appear
                         await asyncio.sleep(1.5)
-                        # Dismiss cookies or consent banners
-                        await self._dismiss_cookies(page)
+                        await self._wait_for_consent_handling(page)
 
                     except asyncio.TimeoutError:
                         self.helper.connector_logger.warning(f"Timeout loading {url}")
@@ -850,6 +879,18 @@ class ImportExternalReferenceConnector:
         proxy_url = await self._fetch_proxy.start()
         pw = await async_playwright().start()
         self.playwright = pw
+        self.autoconsent_installed = os.path.isfile(AUTOCONSENT_SCRIPT)
+        if self.autoconsent_installed:
+            with open(AUTOCONSENT_SCRIPT, encoding="utf-8") as script_file:
+                self._autoconsent_init_script = (
+                    script_file.read() + "\n" + _AUTOCONSENT_OVERRIDE_SCRIPT
+                )
+        else:
+            self.helper.connector_logger.warning(
+                "autoconsent is not installed: consent popups stay in the pages. "
+                "Run `npm ci` in the connector's src folder",
+                meta={"path": AUTOCONSENT_SCRIPT},
+            )
         self.helper.connector_logger.info("▶ launching browser…")
         self.browser = await pw.chromium.launch(
             headless=True,

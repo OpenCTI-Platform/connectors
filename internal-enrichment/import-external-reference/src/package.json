@@ -1,0 +1,9 @@
+{
+  "name": "opencti-connector-import-external-reference",
+  "private": true,
+  "description": "Browser-side dependencies of the connector, injected into the pages it renders",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@duckduckgo/autoconsent": "19.5.0"
+  }
+}
