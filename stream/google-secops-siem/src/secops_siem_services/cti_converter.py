@@ -2,13 +2,22 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
-from secops_siem_services.utils import ENTITY_TYPE_MAPPER, HASH_TYPES_MAPPER
+from secops_siem_services.utils import (
+    CONFIDENCE_BANDS,
+    ENTITY_TYPE_MAPPER,
+    HASH_TYPES_MAPPER,
+    SEVERITY_BANDS,
+    map_to_band,
+)
 
 if TYPE_CHECKING:
     from pycti import OpenCTIConnectorHelper
 
 PRODUCT_NAME = "OPENCTI"
 VENDOR_NAME = "FILIGRAN"
+THREAT_FEED_NAME = "OpenCTI"
+# End date of the indicators which never expire
+NO_EXPIRATION_END_TIME = "9999-12-31T23:59:59Z"
 
 
 class CTIConverter:
@@ -56,12 +65,33 @@ class CTIConverter:
         """
         ioc_stix_id = data["id"]
         ioc_start_time = data["valid_from"]
-        ioc_end_time = data.get("valid_until")
+        ioc_end_time = data.get("valid_until") or NO_EXPIRATION_END_TIME
         ioc_confidence_level = data.get("confidence")
         ioc_description = data.get("description")
-        ioc_score = int(self.helper.get_attribute_in_extension("score", data))
+        ioc_score = self.helper.get_attribute_in_extension("score", data)
+        if ioc_score is not None:
+            ioc_score = int(ioc_score)
         ioc_threat_labels = data.get("labels")
         x_opencti_ioc_url = self.extract_octi_ioc_url(data)
+
+        # Attributes SecOps reads to treat the entity as an IoC
+        threat = {
+            "threat_name": data.get("name"),
+            "threat_feed_name": THREAT_FEED_NAME,
+            "confidence_details": (
+                str(ioc_confidence_level) if ioc_confidence_level else None
+            ),
+            "confidence_score": ioc_confidence_level,
+            "risk_score": ioc_score,
+            "category_details": ioc_threat_labels,
+            "url_back_to_product": x_opencti_ioc_url,
+        }
+        confidence = map_to_band(ioc_confidence_level, CONFIDENCE_BANDS)
+        if confidence is not None:
+            threat["confidence"] = confidence
+        severity = map_to_band(ioc_score, SEVERITY_BANDS)
+        if severity is not None:
+            threat["severity"] = severity
 
         metadata = {
             "vendor_name": VENDOR_NAME,
@@ -69,21 +99,10 @@ class CTIConverter:
             "collected_timestamp": self.current_date(),
             "product_entity_id": ioc_stix_id,
             "description": ioc_description,
-            "interval": {"start_time": ioc_start_time},
-            "threat": {
-                "confidence_details": (
-                    str(ioc_confidence_level) if ioc_confidence_level else None
-                ),
-                "confidence_score": ioc_confidence_level,
-                "risk_score": ioc_score,
-                "category_details": ioc_threat_labels,
-                "url_back_to_product": x_opencti_ioc_url,
-            },
+            "source_type": "ENTITY_CONTEXT",
+            "interval": {"start_time": ioc_start_time, "end_time": ioc_end_time},
+            "threat": [threat],
         }
-
-        # Indicators without valid_until (e.g. excluded from decay) have no expiration
-        if ioc_end_time is not None:
-            metadata["interval"]["end_time"] = ioc_end_time
 
         return metadata
 
