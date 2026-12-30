@@ -14,9 +14,6 @@ The Stream Exporter connector exports OpenCTI live stream events to MinIO object
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -46,39 +43,7 @@ Key features:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default         | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|-----------------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |                 | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        |                 | Yes       | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       | stream-exporter | Yes       | The scope of the connector.                                                    |
-| Live Stream Start Timestamp    | live_stream_start_timestamp| `CONNECTOR_LIVE_STREAM_START_TIMESTAMP`|                 | No        | Start timestamp on first start (default: all data).                            |
-| Consumer Count                 | consumer_count            | `CONNECTOR_CONSUMER_COUNT`              | 10              | No        | Number of consumer/worker threads.                                             |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | info            | No        | Determines the verbosity of the logs.                                          |
-
-### Connector extra parameters environment variables
-
-| Parameter        | config.yml        | Docker environment variable | Default | Mandatory | Description                                                |
-|------------------|-------------------|-----------------------------|---------|-----------|------------------------------------------------------------|
-| MinIO Endpoint   | minio.endpoint    | `MINIO_ENDPOINT`            |         | Yes       | MinIO server endpoint.                                     |
-| MinIO Port       | minio.port        | `MINIO_PORT`                |         | Yes       | MinIO server port.                                         |
-| MinIO Bucket     | minio.bucket      | `MINIO_BUCKET`              |         | Yes       | MinIO bucket name (created if not exists).                 |
-| MinIO Folder     | minio.folder      | `MINIO_FOLDER`              |         | Yes       | Folder within bucket for messages.                         |
-| MinIO Access Key | minio.access_key  | `MINIO_ACCESS_KEY`          |         | Yes       | MinIO access key.                                          |
-| MinIO Secret Key | minio.secret_key  | `MINIO_SECRET_KEY`          |         | Yes       | MinIO secret key.                                          |
-| MinIO Secure     | minio.secure      | `MINIO_SECURE`              | false   | No        | Whether to use SSL.                                        |
-| MinIO Cert Check | minio.cert_check  | `MINIO_CERT_CHECK`          | true    | No        | Whether to verify SSL certificate.                         |
-| Write Interval   | write_every_sec   | `WRITE_EVERY_SEC`           | 60      | No        | Seconds between MinIO writes.                              |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -99,6 +64,7 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
       - CONNECTOR_NAME=Stream Exporter
       - CONNECTOR_SCOPE=stream-exporter
       - CONNECTOR_LOG_LEVEL=info

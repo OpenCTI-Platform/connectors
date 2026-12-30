@@ -17,7 +17,7 @@ class TaniumApiHandler:
         self.source_id = self._get_source_id()
 
     def get_url(self) -> str:
-        return self.config.tanium_url
+        return self.config.tanium_intel.url.rstrip("/")
 
     def _get_source_id(self) -> str:
         """
@@ -46,9 +46,9 @@ class TaniumApiHandler:
         self, method, url_path, params=None, data=None, json=None, headers=None
     ) -> dict | str | None:
         try:
-            url = self.config.tanium_url + url_path
+            url = self.get_url() + url_path
             request_headers = {
-                "session": self.config.tanium_token,
+                "session": self.config.tanium_intel.token.get_secret_value(),
                 "content-type": "application/json",
             }
             if headers:
@@ -60,7 +60,7 @@ class TaniumApiHandler:
                     url,
                     params=params,
                     headers=request_headers,
-                    verify=self.config.tanium_ssl_verify,
+                    verify=self.config.tanium_intel.ssl_verify,
                 )
             elif method == "POST":
                 response = requests.post(
@@ -68,7 +68,7 @@ class TaniumApiHandler:
                     data=data,
                     json=json,
                     headers=request_headers,
-                    verify=self.config.tanium_ssl_verify,
+                    verify=self.config.tanium_intel.ssl_verify,
                 )
             elif method == "PUT":
                 response = requests.put(
@@ -76,13 +76,13 @@ class TaniumApiHandler:
                     data=data,
                     json=json,
                     headers=request_headers,
-                    verify=self.config.tanium_ssl_verify,
+                    verify=self.config.tanium_intel.ssl_verify,
                 )
             elif method == "DELETE":
                 response = requests.delete(
                     url,
                     headers=request_headers,
-                    verify=self.config.tanium_ssl_verify,
+                    verify=self.config.tanium_intel.ssl_verify,
                 )
             if response is None:
                 raise ValueError("HTTP method not supported")
@@ -430,14 +430,14 @@ class TaniumApiHandler:
         )
 
     def deploy_intel(self):
-        if self.config.tanium_deploy_intel:
+        if self.config.tanium_intel.deploy_intel:
             self._request_data(
                 "POST", "/plugin/products/threat-response/api/v1/intel/deploy"
             )
 
     def trigger_quickscan(self, intel_document_id):
-        if self.config.tanium_auto_ondemand_scan:
-            for computer_group in self.config.tanium_computer_groups:
+        if self.config.tanium_intel.auto_ondemand_scan:
+            for computer_group in self.config.tanium_intel.computer_groups:
                 self._request_data(
                     "POST",
                     "/plugin/products/threat-response/api/v1/on-demand-scans",

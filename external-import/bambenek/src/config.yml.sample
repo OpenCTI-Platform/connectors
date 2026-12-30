@@ -3,25 +3,22 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'
-  name: 'Bambenek CTI'
-  scope: 'ipv4-addr,ipv6-addr,domain,url,indicator'
-  log_level: 'info'
-  duration_period: 'PT1H' # Interval given for scheduler process in ISO-8601 format
+  # name: 'Bambenek'
+  # scope: 'ipv4-addr,ipv6-addr,domain,indicator'
+  # log_level: 'error'
+  # duration_period: 'PT1H' # Interval given for scheduler process in ISO-8601 format
   #============================================#
   # Optional connector's definition parameters #
   #============================================#
   #queue_threshold: 500
-  #run_and_terminate: 'False'
-  #send_to_queue: 'True'
-  #send_to_directory: 'False'
+  #run_and_terminate: false
+  #send_to_queue: true
+  #send_to_directory: false
   #send_to_directory_path: 'ChangeMe'
   #send_to_directory_retention: 7
 
 bambenek:
   username: 'ChangeMe'
   password: 'ChangeMe'
-  collections: 'c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf'
-  # possible collections values are: c2_dga, c2_dga_high_conf, c2_domain, c2_domain_highconf,
-  # c2_ip, c2_ip_highconf, c2_masterlist, sinkhole
+  # collections: 'c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf'

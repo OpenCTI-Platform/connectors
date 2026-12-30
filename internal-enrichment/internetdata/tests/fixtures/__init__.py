@@ -177,6 +177,33 @@ PAID_TOR = {
     "cap_reached": False,
 }
 
+# Paid key: an address on a university's network.
+PAID_PLACE = {
+    "ip": "128.112.0.1",
+    "is_bogon": False,
+    "is_vpn": False,
+    "is_relay": False,
+    "is_tor": False,
+    "is_place": True,
+    "place": {
+        "category": "university",
+        "name": "Princeton University",
+        "brand": "",
+        "latitude": None,
+        "longitude": None,
+        "city": "Princeton",
+        "country": "US",
+        "iata": "",
+        "confidence": "high",
+    },
+    "location": {
+        "country": "US",
+        "country_name": "United States",
+        "region": "New Jersey",
+        "city": "Princeton",
+    },
+}
+
 # Past the quota: the basics only. No InternetData API sends this since
 # 2026-12-04, a key past its quota getting a 429, but it must still fail.
 CAPPED = {**KEYLESS_BASICS, "cap_reached": True}

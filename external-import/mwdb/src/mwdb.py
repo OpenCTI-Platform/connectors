@@ -240,7 +240,7 @@ class MWDB:
                 )
             else:
                 observablec2 = URL(
-                    name=value,
+                    value=value,
                     custom_properties=custom_properties,
                     object_marking_refs=[stix2.TLP_GREEN["id"]],
                 )

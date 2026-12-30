@@ -64,7 +64,7 @@ Each enrichment is one lookup of the address. It adds:
 - labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `mobile-proxy`, `isp-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on internetdata.io
 - an `anonymization` Infrastructure for each VPN, relay or proxy provider named, which `consists-of` the address
 - the autonomous system (`belongs-to`) and the country (`located-at`)
-- a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the company, the abuse contact, the location and the hostname
+- a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the company, the abuse contact, the location, the place the address's network serves (an airport, a hotel or a campus) and the hostname
 
 A detection the answer leaves out reads "Not checked" in the note and adds no label: it does not mean the address is clean. Private and reserved addresses and networks are skipped. A key past its quota is refused, so the enrichment fails rather than record less.
 

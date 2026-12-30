@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any, Literal
 
 from connectors_sdk import (
@@ -70,6 +71,16 @@ class ImportDocumentConfig(BaseConfigModel):
             "the mode follows `CONNECTOR_TYPE`."
         ),
         default=None,
+    )
+    entity_cache_ttl: timedelta = Field(
+        description=(
+            "How long the connector keeps the entities it looks for in documents "
+            "(names and aliases of campaigns, identities, countries, malware...) "
+            "before listing them all again, as an ISO 8601 duration. Between two "
+            "full loads, only the entities updated since are fetched for each "
+            "file. `PT0S` lists them all for every file."
+        ),
+        default=timedelta(hours=1),
     )
 
 

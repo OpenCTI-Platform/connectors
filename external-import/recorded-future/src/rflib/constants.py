@@ -75,4 +75,15 @@ SUPPORTED_PLAYBOOK_ALERT_CATEGORIES = [
     "identity_novel_exposures",
     "code_repo_leakage",
     "cyber_vulnerability",
+    "third_party_risk",
 ]
+# Not loaded when the categories option is blank: they need an extra module
+OPT_IN_PLAYBOOK_ALERT_CATEGORIES = ["third_party_risk"]
+
+
+# Priorities imported for each playbook alert priority threshold
+PLAYBOOK_ALERT_PRIORITIES = {
+    "High": ["High"],
+    "Moderate": ["High", "Moderate"],
+    "Informational": ["High", "Moderate", "Informational"],
+}
