@@ -78,7 +78,7 @@ Configure the connector in `docker-compose.yml`:
       # LogRhythm parameters
       - LOGRHYTHM_URL=ChangeMe # e.g. https://LRIP:8501/lr-admin-api
       - LOGRHYTHM_TOKEN=ChangeMe
-      # - LOGRHYTHM_SSL_VERIFY=false # optional (default: false)
+      # - LOGRHYTHM_SSL_VERIFY=true # optional (default: false)
       - LOGRHYTHM_ENTITY=ChangeMe # Entity name from the LogRhythm console or the /identities/ API
       # - LOGRHYTHM_LIST_NAME=prefix # optional (default: 'prefix')
       # - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity,organization # optional (default: 'label,marking-definition,identity,organization')

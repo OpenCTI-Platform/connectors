@@ -6,14 +6,13 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from json.decoder import JSONDecodeError
-from pathlib import Path
 from queue import Queue
 
-import yaml
 from minio import Minio
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 
 from .metrics import Metrics
+from .settings import ConnectorSettings
 
 
 class StreamExporterConnector:
@@ -22,24 +21,12 @@ class StreamExporterConnector:
     def __init__(
         self,
     ) -> None:
-        # Instantiate the connector helper from config
-        config_file_path = Path(__file__).parent.parent.resolve() / "config.yml"
-
-        config = (
-            yaml.load(open(config_file_path, encoding="utf8"), Loader=yaml.FullLoader)
-            if config_file_path.is_file()
-            else {}
-        )
+        self.config = ConnectorSettings()
 
         # Minio client does not support concurrent insert
         self.consumer_count: int = 1
 
-        queue_size = get_config_variable(
-            "QUEUE_SIZE",
-            ["queue", "size"],
-            config,
-            default=1_000,
-        )
+        queue_size = self.config.queue.size
 
         # Buffer to write the events
         self.buffer: bytes = b""
@@ -47,41 +34,21 @@ class StreamExporterConnector:
 
         self.queue = Queue(maxsize=queue_size)
 
-        self.helper = OpenCTIConnectorHelper(config)
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         self.metrics = Metrics(self.helper.connect_name)
 
-        minio_endpoint = get_config_variable(
-            "MINIO_ENDPOINT", ["minio", "endpoint"], config
-        )
-        minio_port = get_config_variable(
-            "MINIO_PORT", ["minio", "port"], config, isNumber=True
-        )
-        self.minio_bucket = get_config_variable(
-            "MINIO_BUCKET", ["minio", "bucket"], config
-        )
-        self.minio_folder = get_config_variable(
-            "MINIO_FOLDER", ["minio", "folder"], config
-        )
-        minio_access_key = get_config_variable(
-            "MINIO_ACCESS_KEY", ["minio", "access_key"], config
-        )
-        minio_secret_key = get_config_variable(
-            "MINIO_SECRET_KEY", ["minio", "secret_key"], config
-        )
-        minio_secure = get_config_variable("MINIO_SECURE", ["minio", "secure"], config)
-        minio_cert_check = get_config_variable(
-            "MINIO_CERT_CHECK", ["minio", "cert_check"], config, default="true"
-        )
+        minio_endpoint = self.config.minio.endpoint
+        minio_port = self.config.minio.port
+        self.minio_bucket = self.config.minio.bucket
+        self.minio_folder = self.config.minio.folder
+        minio_access_key = self.config.minio.access_key.get_secret_value()
+        minio_secret_key = self.config.minio.secret_key.get_secret_value()
+        minio_secure = self.config.minio.secure
+        minio_cert_check = self.config.minio.cert_check
 
         # Bulk config
-        self.write_every = get_config_variable(
-            "WRITE_EVERY_SEC",
-            ["write", "every_sec"],
-            config,
-            isNumber=True,
-            default=900,
-        )
+        self.write_every = self.config.write.every_sec
 
         self.helper.log_info(f"Queue size: {queue_size}")
 

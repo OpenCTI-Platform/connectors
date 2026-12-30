@@ -1,0 +1,21 @@
+version: '3'
+services:
+  connector-tajapps-android-c2:
+    image: opencti/connector-tajapps-android-c2:latest
+    environment:
+      # Connection to OpenCTI
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Parameters common to every external import connector (uncomment to change a default)
+      - CONNECTOR_ID=ChangeMe # a unique UUIDv4
+      # - CONNECTOR_NAME=TajApps Android C2 Feed
+      # - CONNECTOR_SCOPE=Indicator,Malware,Stix-Cyber-Observable
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_DURATION_PERIOD=PT1H # PT15M with an API key
+      # Parameters of this connector, all optional (uncomment to change a default)
+      # - TAJAPPS_ANDROID_C2_API_KEY=ChangeMe # without a key: free feed, 7 days delayed
+      # - TAJAPPS_ANDROID_C2_IMPORT_SINCE=P90D
+      # - TAJAPPS_ANDROID_C2_INDICATOR_CLASSES=c2,delivery,payload
+      # - TAJAPPS_ANDROID_C2_TARGET_COUNTRIES=IN,TR,BR # default: every country
+      # - TAJAPPS_ANDROID_C2_CREATE_OBSERVABLES=true
+    restart: always

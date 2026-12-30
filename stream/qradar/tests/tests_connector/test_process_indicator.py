@@ -1,6 +1,8 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
+import qradar
+from pycti.utils.opencti_logger import AppLogger
 from qradar import QRadarConnector
 
 HASHES = {
@@ -61,3 +63,25 @@ def test_non_hash_indicator_is_still_processed(connector):
     )
 
     assert [(r["type"], r["value"]) for r in result] == [("ipv4-addr", "198.51.100.42")]
+
+
+def test_init_exits_with_error_code_when_reference_sets_fail(monkeypatch):
+    settings = MagicMock()
+    settings.qradar.token.get_secret_value.return_value = "token"
+    settings.qradar.url = "https://qradar.test/"
+    monkeypatch.setattr(qradar, "ConnectorSettings", lambda: settings)
+    helper = MagicMock()
+    # Autospec: a call to a method missing from pycti's logger raises AttributeError
+    helper.connector_logger = create_autospec(AppLogger, instance=True)
+    monkeypatch.setattr(qradar, "OpenCTIConnectorHelper", lambda config: helper)
+    monkeypatch.setattr(
+        QRadarConnector,
+        "_initialize_reference_sets",
+        MagicMock(side_effect=RuntimeError("boom")),
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        QRadarConnector()
+
+    assert exc_info.value.code == 1
+    helper.connector_logger.error.assert_called_once()
