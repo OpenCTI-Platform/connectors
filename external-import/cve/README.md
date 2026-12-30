@@ -146,7 +146,7 @@ Find the connector and click the refresh button to reset the state and trigger a
 
 ## Behavior
 
-The connector fetches CVE data from the NVD API and converts it to STIX Vulnerability objects. When `import_software` is enabled, it also calls the [NVD CPE Match API](https://nvd.nist.gov/developers/products) to resolve CPEs associated with each CVE and creates STIX Software objects with `has` relationships to the corresponding Vulnerability.
+The connector fetches CVE data from the NVD API and converts it to STIX Vulnerability objects. When `import_software` is enabled, it also calls the [NVD CPE Match API](https://nvd.nist.gov/developers/products) to resolve the CPEs each CVE record declares vulnerable and creates STIX Software objects with `has` relationships to the corresponding Vulnerability.
 
 ### Data Flow
 
@@ -231,9 +231,25 @@ When the `import_software` option is enabled, the connector resolves CPEs (Commo
 |---------------|-------------------|-----------------|--------------------------------------------|
 | Software      | `has`             | Vulnerability   | Indicates the software is affected by the vulnerability |
 
+#### Which products get a `has` relationship
+
+The CPE Match API returns every product associated with a CVE, not only the vulnerable ones. The connector compares its answer with the `configurations` of the CVE record:
+
+| CVE record | Software and `has` written |
+|------------|----------------------------|
+| Has `configurations` with criteria marked `vulnerable: true` | Only the CPEs of these criteria. A criterion marked vulnerable in one configuration counts as vulnerable, even if another configuration marks it `vulnerable: false` |
+| Has `configurations`, none marked `vulnerable: true` | None |
+| Has no `configurations` (not analysed by the NVD yet) | Every CPE returned by the CPE Match API |
+
+- **Platforms**: the operating system a vulnerable application runs on is marked `vulnerable: false` by the NVD and gets no `has` relationship.
+- **Hardware**: for a firmware flaw, the NVD marks the firmware as vulnerable and the device itself (`cpe:2.3:h:...`) as not vulnerable. Only the firmware gets a `has` relationship. For example, CVE-2023-1389 is linked to `tp-link archer_ax21_firmware`, not to `tp-link archer_ax21`.
+- **History interval**: `cpe_history_interval` applies on top of this rule, both conditions must hold.
+- **Malformed entries**: an entry without a `vulnerable` flag counts as vulnerable, unless the record marks the same criterion `vulnerable: false` elsewhere. An entry without a `matchCriteriaId` is recognised by its CPE pattern and version bounds. An entry with neither is ignored. The connector logs one warning per CVE with the number of entries kept without a flag and ignored.
+- **Existing relationships are not removed**: the connector only adds data. `has` relationships written by an earlier version, or while the CVE was not analysed yet, stay in OpenCTI until you delete them.
+
 #### Affected version ranges
 
-`import_software` is the way the NVD affected ranges of a CVE become Software objects. The NVD record gives its ranges as CPE match criteria (`versionStartIncluding`, `versionEndExcluding`, ...); the connector does not store these bounds on the Vulnerability. With `import_software=true` it asks the NVD CPE Match API to expand each criterion into the concrete CPE names it matches, and writes one Software per matched version with a `has` relationship to the Vulnerability. An asset inventory that records Software by CPE can then be matched against the vulnerability version by version. With `import_software=false` (the default) no affected version reaches OpenCTI from this connector. This connector writes no `remediates` relationship: the NVD record does not name the fixing release; the [CVE List V5 connector](../cvelistv5) writes `Software remediates Vulnerability` when the CVE record names it.
+`import_software` is the way the NVD affected ranges of a CVE become Software objects. The NVD record gives its ranges as CPE match criteria (`versionStartIncluding`, `versionEndExcluding`, ...); the connector does not store these bounds on the Vulnerability. With `import_software=true` it asks the NVD CPE Match API to expand each criterion declared vulnerable into the concrete CPE names it matches, and writes one Software per matched version with a `has` relationship to the Vulnerability. An asset inventory that records Software by CPE can then be matched against the vulnerability version by version. With `import_software=false` (the default) no affected version reaches OpenCTI from this connector. This connector writes no `remediates` relationship: the NVD record does not name the fixing release; the [CVE List V5 connector](../cvelistv5) writes `Software remediates Vulnerability` when the CVE record names it.
 
 ### Operating Modes
 
@@ -251,7 +267,7 @@ When the `import_software` option is enabled, the connector resolves CPEs (Commo
 3. **Software Import** (`import_software=true`):
    - Resolves CPEs for each CVE via the NVD CPE Match API
    - Creates Software entities with vendor, product, version, and CPE URI
-   - Links each Software to its Vulnerability with a `has` relationship
+   - Links each Software to its Vulnerability with a `has` relationship, only for the products the CVE record declares vulnerable (see [Which products get a `has` relationship](#which-products-get-a-has-relationship))
    - Can be combined with any operating mode (incremental or historical)
    - **⚠️ WARNING: Enabling this option can lead to the ingestion of a VERY SIGNIFICANT volume of data into the platform.** Each CVE may resolve to dozens (or even hundreds) of CPE matches, resulting in massive amounts of Software entities and relationships. This also generates one or more additional NVD API calls per CVE, significantly impacting rate limits and ingestion time. **Ensure your platform is sized accordingly before enabling this option.**
 
