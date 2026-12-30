@@ -1,18 +1,18 @@
-from collections import defaultdict
 from copy import deepcopy
 from typing import Dict
 
 import requests
 import stix2
 from connectors_sdk import InternalEnrichmentConnector
-from dateutil.parser import parse
 from pycti import (
     STIX_EXT_OCTI_SCO,
-    Location,
+    Identity,
     OpenCTIConnectorHelper,
     OpenCTIStix2,
+    StixCoreRelationship,
     StixSightingRelationship,
 )
+from src.connector.bundle import EnrichmentBundle, aggregate_reports
 from src.connector.models import ConfigLoader
 
 
@@ -28,6 +28,11 @@ class ConnectorAbuseIPDB:
             raise ValueError(
                 "The whitelist label could not be created. If your connector does not have the permission to create labels, please create it manually before launching"
             )
+        self.author = stix2.Identity(
+            id=Identity.generate_id("AbuseIPDB", "organization"),
+            name="AbuseIPDB",
+            identity_class="organization",
+        )
 
     @staticmethod
     def extract_abuse_ipdb_category(category_number):
@@ -90,7 +95,7 @@ class ConnectorAbuseIPDB:
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
 
-        stix_objects = data["stix_objects"]
+        bundle = EnrichmentBundle(data["stix_objects"])
         stix_entity = data["stix_entity"]
         # Extract IP from entity data
         url = "https://api.abuseipdb.com/api/v2/check"
@@ -106,91 +111,98 @@ class ConnectorAbuseIPDB:
         }
         r = requests.get(url, headers=headers, params=params)
         r.raise_for_status()
-        data = r.json()
-        data = data["data"]
+        abuse_data = r.json()["data"]
 
-        if data["isWhitelisted"]:
-            OpenCTIStix2.put_attribute_in_extension(
-                stix_entity, STIX_EXT_OCTI_SCO, "score", data["abuseConfidenceScore"]
-            )
-            # External references
-            OpenCTIStix2.put_attribute_in_extension(
-                stix_entity,
-                STIX_EXT_OCTI_SCO,
-                "external_references",
-                {
-                    "source_name": "AbuseIPDB (whitelist)",
-                    "url": "https://www.abuseipdb.com/check/"
-                    + opencti_entity["observable_value"],
-                    "description": "This IP address is from within our whitelist.",
-                },
-                True,
-            )
+        if abuse_data["isWhitelisted"]:
+            self._mark_whitelisted(stix_entity, opencti_entity, abuse_data)
+        elif len(abuse_data["reports"]) > 0:
+            self._add_reports(stix_entity, bundle, abuse_data)
+
+        # Geolocation of the IP itself, whatever the branch above
+        self._add_geolocation(stix_entity, bundle, abuse_data)
+
+    def _mark_whitelisted(
+        self, stix_entity: Dict, opencti_entity: Dict, abuse_data: Dict
+    ) -> None:
+        OpenCTIStix2.put_attribute_in_extension(
+            stix_entity, STIX_EXT_OCTI_SCO, "score", abuse_data["abuseConfidenceScore"]
+        )
+        # External references
+        OpenCTIStix2.put_attribute_in_extension(
+            stix_entity,
+            STIX_EXT_OCTI_SCO,
+            "external_references",
+            {
+                "source_name": "AbuseIPDB (whitelist)",
+                "url": "https://www.abuseipdb.com/check/"
+                + opencti_entity["observable_value"],
+                "description": "This IP address is from within our whitelist.",
+            },
+            True,
+        )
+        OpenCTIStix2.put_attribute_in_extension(
+            stix_entity,
+            STIX_EXT_OCTI_SCO,
+            "labels",
+            self.whitelist_label["value"],
+            True,
+        )
+
+    def _add_reports(
+        self, stix_entity: Dict, bundle: EnrichmentBundle, abuse_data: Dict
+    ) -> None:
+        OpenCTIStix2.put_attribute_in_extension(
+            stix_entity, STIX_EXT_OCTI_SCO, "score", abuse_data["abuseConfidenceScore"]
+        )
+        categories, countries = aggregate_reports(abuse_data["reports"])
+        for category in categories:
             OpenCTIStix2.put_attribute_in_extension(
                 stix_entity,
                 STIX_EXT_OCTI_SCO,
                 "labels",
-                self.whitelist_label["value"],
+                self.extract_abuse_ipdb_category(category),
                 True,
             )
-        elif len(data["reports"]) > 0:
-            OpenCTIStix2.put_attribute_in_extension(
-                stix_entity, STIX_EXT_OCTI_SCO, "score", data["abuseConfidenceScore"]
+
+        for country_code in sorted(countries):
+            summary = countries[country_code]
+            country_location = bundle.add_country(country_code)
+            sighting = stix2.Sighting(
+                id=StixSightingRelationship.generate_id(
+                    stix_entity["id"],
+                    country_location.id,
+                    summary.first_seen,
+                    summary.last_seen,
+                ),
+                where_sighted_refs=[country_location.id],
+                count=summary.count,
+                first_seen=summary.first_seen,
+                last_seen=summary.last_seen,
+                # As SDO are not supported in official STIX, we use a fake ID in ref
+                # Worker will use custom_properties instead
+                sighting_of_ref="indicator--c1034564-a9fb-429b-a1c1-c80116cc8e1e",  # Fake
+                custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
             )
-            found = []
-            cl = defaultdict(dict)
-            for report in data["reports"]:
-                countryN = report.get("reporterCountryCode")
-                if countryN in cl:
-                    cl[countryN]["count"] += 1
-                    cl[countryN]["firstseen"] = report["reportedAt"]
-                else:
-                    cl[countryN]["count"] = 1
-                    cl[countryN]["firstseen"] = report["reportedAt"]
-                    cl[countryN]["lastseen"] = report["reportedAt"]
+            bundle.add_if_absent(sighting)
 
-                for category in report["categories"]:
-                    if category not in found:
-                        found.append(category)
-                        category_text = self.extract_abuse_ipdb_category(category)
-                        OpenCTIStix2.put_attribute_in_extension(
-                            stix_entity,
-                            STIX_EXT_OCTI_SCO,
-                            "labels",
-                            category_text,
-                            True,
-                        )
-
-            for ckey in list(cl.keys()):
-                if ckey is None:
-                    continue
-                country_location = stix2.Location(
-                    id=Location.generate_id(ckey, "Country"),
-                    name=ckey,
-                    country=ckey,
-                    custom_properties={
-                        "x_opencti_location_type": "Country",
-                        "x_opencti_aliases": [ckey],
-                    },
-                )
-                stix_objects.append(country_location)
-                sighting = stix2.Sighting(
-                    id=StixSightingRelationship.generate_id(
-                        stix_entity["id"],
-                        country_location.id,
-                        parse(cl[ckey]["firstseen"]),
-                        parse(cl[ckey]["lastseen"]),
-                    ),
-                    where_sighted_refs=[country_location.id],
-                    count=cl[ckey]["count"],
-                    first_seen=parse(cl[ckey]["firstseen"]),
-                    last_seen=parse(cl[ckey]["lastseen"]),
-                    # As SDO are not supported in official STIX, we use a fake ID in ref
-                    # Worker will use custom_properties instead
-                    sighting_of_ref="indicator--c1034564-a9fb-429b-a1c1-c80116cc8e1e",  # Fake
-                    custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
-                )
-                stix_objects.append(sighting)
+    def _add_geolocation(
+        self, stix_entity: Dict, bundle: EnrichmentBundle, abuse_data: Dict
+    ) -> None:
+        ip_country_code = abuse_data.get("countryCode")
+        if not ip_country_code:
+            return
+        country_location = bundle.add_country(ip_country_code)
+        located_at = stix2.Relationship(
+            id=StixCoreRelationship.generate_id(
+                "located-at", stix_entity["id"], country_location.id
+            ),
+            relationship_type="located-at",
+            source_ref=stix_entity["id"],
+            target_ref=country_location.id,
+            created_by_ref=self.author.id,
+        )
+        bundle.add_if_absent(self.author)
+        bundle.add_if_absent(located_at)
 
     # Start the main loop
     def run(self):

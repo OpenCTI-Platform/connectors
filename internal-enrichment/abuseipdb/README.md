@@ -155,6 +155,7 @@ graph LR
     EnrichedIP --> Labels
     EnrichedIP --> Country
     Country --> Sightings
+    EnrichedIP -->|located-at, created by AbuseIPDB| Country
 ```
 
 ### Enrichment Mapping
@@ -165,7 +166,8 @@ graph LR
 | isWhitelisted            | Label "whitelist"           | Applied when IP is in AbuseIPDB whitelist                         |
 | reports[].categories     | Labels                      | Abuse category labels (e.g., "Brute Force", "Port Scan")          |
 | reports[].reporterCountryCode | Country Location       | Country where the abuse was reported from                         |
-| Report aggregation       | Sighting                    | Sighting relationship linking IP to reporting countries           |
+| countryCode              | Country Location + `located-at` relationship | Country where the IP address is located (when provided) |
+| Report aggregation       | Sighting                    | Sighting relationship linking IP to reporting countries, with the earliest and latest report date per country and the report count |
 
 ### Abuse Categories
 
@@ -195,15 +197,19 @@ The connector maps AbuseIPDB category codes to human-readable labels:
    - Adds category labels for each unique abuse type
    - Aggregates reports by country
    - Creates Country Location entities
-   - Creates Sighting relationships to countries with first/last seen dates and count
+   - Creates Sighting relationships to countries with first/last seen dates (earliest and latest report of that country, whatever the order of the API response) and count
+   - Reports without a reporter country are not used for sightings
+5. **Geolocation**: Whatever the result above (whitelisted or not, with or without reports), if AbuseIPDB returns a `countryCode`, creates (or reuses) the Country Location and a `located-at` relationship from the IP to it, authored by the AbuseIPDB organization
 
 ### Generated STIX Objects
 
 | STIX Object Type | Description                                        |
 |------------------|----------------------------------------------------|
 | IPv4-Addr/IPv6-Addr (updated) | Original observable enriched with score and labels |
-| Location (Country) | Countries from which abuse reports originated     |
+| Location (Country) | Countries from which abuse reports originated, and the country of the IP itself (`countryCode`) |
 | Sighting         | Links IP observable to country with report metadata |
+| Identity (Organization) | The "AbuseIPDB" author of the `located-at` relationship |
+| Relationship (`located-at`) | Links the IP observable to its country (`countryCode`) |
 
 ## Debugging
 
