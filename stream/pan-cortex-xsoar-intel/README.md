@@ -14,9 +14,6 @@ The PAN Cortex XSOAR Intel connector streams OpenCTI indicators to Palo Alto Net
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -47,37 +44,9 @@ Key features:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default              | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|----------------------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |                      | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        | PAN Cortex XSOAR Intel | No      | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       | xsoar                | Yes       | The scope of the connector.                                                    |
-| Live Stream ID                 | live_stream_id            | `CONNECTOR_LIVE_STREAM_ID`              |                      | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.             |
-| Live Stream Listen Delete      | live_stream_listen_delete | `CONNECTOR_LIVE_STREAM_LISTEN_DELETE`   | true                 | No        | Listen to delete events.                                                       |
-| Live Stream No Dependencies    | live_stream_no_dependencies| `CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES`| true                 | No        | Set to `true` unless synchronizing between OpenCTI platforms.                  |
-| Live Stream Start Timestamp    | live_stream_start_timestamp| `CONNECTOR_LIVE_STREAM_START_TIMESTAMP`|                      | No        | Start timestamp used on connector first start.                                 |
-| Consumer Count                 | consumer_count            | `CONNECTOR_CONSUMER_COUNT`              | 5                    | No        | Number of consumer/worker threads.                                             |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | info                 | No        | Determines the verbosity of the logs.                                          |
-
-### Connector extra parameters environment variables
-
-| Parameter        | config.yml     | Docker environment variable | Default | Mandatory | Description                                                |
-|------------------|----------------|-----------------------------|---------|-----------|------------------------------------------------------------|
-| XSOAR URL        | xsoar.url      | `XSOAR_URL`                 |         | Yes       | XSOAR API URL (often prefixed with "api-" in PAN cloud).   |
-| XSOAR Key ID     | xsoar.key_id   | `XSOAR_KEY_ID`              |         | Yes       | XSOAR API key ID.                                          |
-| XSOAR Key        | xsoar.key      | `XSOAR_KEY`                 |         | Yes       | XSOAR API key.                                             |
-| Metrics Enable   | metrics.enable | `METRICS_ENABLE`            | false   | No        | Whether to enable Prometheus metrics.                      |
-| Metrics Address  | metrics.addr   | `METRICS_ADDR`              | 0.0.0.0 | No        | Bind IP address for metrics endpoint.                      |
-| Metrics Port     | metrics.port   | `METRICS_PORT`              | 9113    | No        | Port for metrics endpoint.                                 |
+> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector first receives the current matching data from the OpenCTI database (up to `CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE` if set) as an initial snapshot, then live events. With `false`, there is no database snapshot: without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
 
 ## Deployment
 
@@ -98,11 +67,8 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=PAN Cortex XSOAR Intel
-      - CONNECTOR_SCOPE=xsoar
-      - CONNECTOR_LOG_LEVEL=info
       - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - XSOAR_URL=https://api-xsoar.example.com
+      - XSOAR_URL=ChangeMe
       - XSOAR_KEY_ID=ChangeMe
       - XSOAR_KEY=ChangeMe
     restart: always
