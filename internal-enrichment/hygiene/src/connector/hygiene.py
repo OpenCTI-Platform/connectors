@@ -17,7 +17,6 @@ from src.connector.settings import ConnectorSettings
 
 class HygieneConnector:
     def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
-
         self.config = config
         self.helper = helper
 
@@ -56,6 +55,11 @@ class HygieneConnector:
 
         self.hygiene_label_color = self.config.hygiene.label_color
         self.hygiene_label_parent_color = self.config.hygiene.label_parent_color
+
+        self.hygiene_lists_include = self.config.hygiene.lists_include
+        self.helper.log_debug(f"Lists included: {self.hygiene_lists_include}")
+        self.hygiene_lists_exclude = self.config.hygiene.lists_exclude
+        self.helper.log_debug(f"Lists excluded: {self.hygiene_lists_exclude}")
 
         self.warninglists_slow_search = self.config.hygiene.warninglists_slow_search
         self.helper.log_info(
@@ -103,6 +107,23 @@ class HygieneConnector:
         with self.warninglists_lock:
             return self.warninglists.search(value.lower())
 
+    def _filter_warninglist_hits(
+        self, warninglist_hits: List[WarningList]
+    ) -> List[WarningList]:
+        if self.hygiene_lists_include:
+            warninglist_hits = [
+                hit
+                for hit in warninglist_hits
+                if hit.name in self.hygiene_lists_include
+            ]
+        if self.hygiene_lists_exclude:
+            warninglist_hits = [
+                hit
+                for hit in warninglist_hits
+                if hit.name not in self.hygiene_lists_exclude
+            ]
+        return warninglist_hits
+
     def _process_observable(
         self, stix_objects, stix_entity, opencti_entity
     ) -> Optional[str]:
@@ -115,6 +136,9 @@ class HygieneConnector:
         use_parent, warninglist_hits = self.search_with_parent(
             warninglist_hits, stix_entity
         )
+
+        # Remove hits that do not match include list or match exclude list
+        warninglist_hits = self._filter_warninglist_hits(warninglist_hits)
 
         # Iterate over the hits
         if warninglist_hits:
@@ -146,6 +170,7 @@ class HygieneConnector:
             use_parent, warninglist_hits = self.search_with_parent(
                 warninglist_hits, observable
             )
+            warninglist_hits = self._filter_warninglist_hits(warninglist_hits)
             # Iterate over the hits
             if warninglist_hits:
                 score = self.process_result(

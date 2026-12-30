@@ -19,5 +19,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | HYGIENE_LABEL_COLOR | `string` |  | Length: `string >= 1` |  | `"#fc0341"` | Color to use for the label. |
 | HYGIENE_LABEL_PARENT_NAME | `string` |  | Length: `string >= 1` |  | `"hygiene_parent"` | Label name to be used when enriching sub-domains. |
 | HYGIENE_LABEL_PARENT_COLOR | `string` |  | Length: `string >= 1` |  | `"#fc0341"` | Color to use for the label when enriching subdomains. |
+| HYGIENE_LISTS_INCLUDE | `array` |  | string |  | `[]` | Comma-separated list or JSON array of list names ("name" attribute in pymispwarninglists) to include in search results. If specified, any match not in these lists will be ignored. |
+| HYGIENE_LISTS_EXCLUDE | `array` |  | string |  | `[]` | Comma-separated list or JSON array of list names ("name" attribute in pymispwarninglists) to exclude from search results. If specified, any match in these lists will be ignored. Note that an indicator or an array might still be matched if it appears in a list not included here. |
 | HYGIENE_ENRICH_SUBDOMAINS | `boolean` |  | boolean |  | `false` | Enable enrichment of sub-domains, This option will add 'hygiene_parent' label and ext refs of the parent domain to the subdomain, if sub-domain is not found but parent is. |
 | HYGIENE_MAX_WORKERS | `integer` |  | integer | ⛔️ | `null` | Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI. |

@@ -116,11 +116,12 @@ flowchart LR
     A[Observable/Indicator] --> B[Hygiene Connector]
     B --> C[MISP Warning Lists]
     C --> D{Match Found?}
-    D -->|Yes| E[Add Label]
-    D -->|Yes| F[Adjust Score]
+    D -->|Yes| I{"Match passes include/exclude lists?"}
+    I -->|Yes| E[Add Label]
+    I -->|No| G
+    E --> F[Adjust Score]
     D -->|No| G[No Action]
-    E --> H[OpenCTI]
-    F --> H
+    F --> H[OpenCTI]
 ```
 
 ### Warning Lists
@@ -171,6 +172,20 @@ When this option is set to `true`, it enables **smart matching** with subdomain 
 - Observable: 1.255.30.45
 - WarningList: 1.255.30.0/24
 - Result: ✅ Match found (CIDR matching)
+
+#### List inclusion and exclusion (`HYGIENE_LISTS_INCLUDE` and `HYGIENE_LISTS_EXCLUDE`)
+
+You can use the options `HYGIENE_LISTS_INCLUDE` and `HYGIENE_LISTS_EXCLUDE` to restrict the lists used by PyMISPWarningLists for observable matching.
+
+If `HYGIENE_LISTS_INCLUDE` is specified (either as a comma-separated list or as a JSON array), observables will only get matched if they are included in at least one of the lists specified.
+
+If `HYGIENE_LISTS_EXCLUDE` is specified (either as a comma-separated list or as a JSON array), lists mentioned will not be considered for matching. Note that an observable can still get matched if it is included in another list not mentioned in `HYGIENE_LISTS_EXCLUDE`.
+
+Name to be used is the `name` attribute of the MISP warning list. For example, to include only the list "List of known IPv4 public DNS resolvers", you can specify:
+
+```
+'HYGIENE_LISTS_INCLUDE=["List of known IPv4 public DNS resolvers"]'
+```
 
 ### Score Adjustment
 
