@@ -1,8 +1,10 @@
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.services.client.cpe_match import CPEMatchClient
 from src.services.converter.vulnerability_to_stix2 import CVEConverter
+from src.services.utils import DeclaredCriteria
 from src.services.utils.rate_limiter import AsyncRateLimiter
 
 from tests.conftest import make_cpe_name, make_vulnerability
@@ -103,8 +105,11 @@ def _match_string(
     cpe_name: str,
     last_modified: str | None = None,
     cpe_last_modified: str | None = None,
+    criteria_id: str | None = None,
 ) -> dict:
     match_string: dict = {"matches": [{"cpeName": cpe_name}]}
+    if criteria_id is not None:
+        match_string["matchCriteriaId"] = criteria_id
     if last_modified is not None:
         match_string["lastModified"] = last_modified
     if cpe_last_modified is not None:
@@ -339,6 +344,106 @@ async def test_get_cpes_for_cve_applies_window_on_every_page():
     assert set(result) == {first_in, second_in}
     for call in client.get_complete_collection.await_args_list:
         assert DATE_KEYS.isdisjoint(call.args[1])
+
+
+DECLARED = DeclaredCriteria(
+    vulnerable=frozenset({"APP", "APP2"}), not_vulnerable=frozenset({"OS"})
+)
+
+
+def test_extract_cpe_names_keeps_only_declared_vulnerable():
+    """#9067: running-on platforms and stray match strings are skipped."""
+    app = make_cpe_name(product="app")
+    data = {
+        "matchStrings": [
+            _match_string(app, criteria_id="APP"),
+            _match_string(make_cpe_name(product="os"), criteria_id="OS"),
+            _match_string(make_cpe_name(product="stray"), criteria_id="STRAY"),
+            _match_string(make_cpe_name(product="unidentified")),
+        ]
+    }
+    cpe_names: set[str] = set()
+
+    skipped = CPEMatchClient._extract_cpe_names(data, cpe_names, declared=DECLARED)
+
+    assert cpe_names == {app}
+    assert skipped == Counter(declared_not_vulnerable=1, not_in_cve_record=2)
+
+
+async def test_get_cpes_for_cve_applies_both_filters_on_every_page():
+    """#9067: a match string is kept only if declared vulnerable and in window."""
+    recent = "2024-07-01T00:00:00.000"
+    old = "2024-01-01T00:00:00.000"
+    first = make_cpe_name(product="first")
+    second = make_cpe_name(product="second")
+
+    def page(kept: str, kept_id: str) -> dict:
+        return {
+            "totalResults": 8,
+            "resultsPerPage": 4,
+            "matchStrings": [
+                _match_string(kept, recent, criteria_id=kept_id),
+                _match_string(
+                    make_cpe_name(product=f"old_{kept_id}"), old, criteria_id=kept_id
+                ),
+                _match_string(
+                    make_cpe_name(product=f"os_{kept_id}"), recent, criteria_id="OS"
+                ),
+                _match_string(
+                    make_cpe_name(product=f"stray_{kept_id}"),
+                    recent,
+                    criteria_id="STRAY",
+                ),
+            ],
+        }
+
+    client = CPEMatchClient.__new__(CPEMatchClient)
+    client.helper = MagicMock()
+    client.get_complete_collection = AsyncMock(
+        side_effect=[page(first, "APP"), page(second, "APP2")]
+    )
+
+    result = await client.get_cpes_for_cve(
+        "CVE-2024-0008", datetime(2024, 6, 1, tzinfo=timezone.utc), DECLARED
+    )
+
+    assert set(result) == {first, second}
+    assert client.get_complete_collection.await_count == 2
+    # One line per CVE carries the counts, whatever the number of match strings.
+    summaries = [
+        call.kwargs["meta"]
+        for call in client.helper.connector_logger.debug.call_args_list
+        if "skipped_match_strings" in call.kwargs.get("meta", {})
+    ]
+    assert summaries == [
+        {
+            "cve_id": "CVE-2024-0008",
+            "count": 2,
+            "has_configurations": True,
+            "skipped_match_strings": {
+                "not_modified_in_window": 2,
+                "declared_not_vulnerable": 2,
+                "not_in_cve_record": 2,
+            },
+        }
+    ]
+
+
+async def test_get_cpes_for_cve_returns_nothing_when_nothing_is_vulnerable():
+    """#9067: a record declaring nothing vulnerable needs no NVD request."""
+    client = CPEMatchClient.__new__(CPEMatchClient)
+    client.helper = MagicMock()
+    client.get_complete_collection = AsyncMock()
+
+    result = await client.get_cpes_for_cve(
+        "CVE-2024-0009",
+        declared=DeclaredCriteria(
+            vulnerable=frozenset(), not_vulnerable=frozenset({"OS"})
+        ),
+    )
+
+    assert result == []
+    client.get_complete_collection.assert_not_awaited()
 
 
 async def test_get_cpes_for_cve_warns_with_final_error_when_nvd_keeps_failing():

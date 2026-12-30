@@ -7,6 +7,7 @@ Validates that:
 - TaskGroup exceptions propagate correctly.
 - import_software=False sends CVE-only bundles (no CPE work).
 - Bundles are consistent: every relationship target exists in the same bundle.
+- Only the products the CVE record declares vulnerable get a "has" relationship.
 """
 
 import asyncio
@@ -17,9 +18,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from src.services.client.api import CVEClient
+from src.services.client.cpe_match import CPEMatchClient
 from src.services.utils.rate_limiter import AsyncRateLimiter
 
-from tests.conftest import make_cpe_name, make_vulnerability
+from tests.conftest import make_configuration, make_cpe_name, make_vulnerability
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -71,7 +73,12 @@ def _make_converter(
             yield page
 
     # -- Mock CPEMatchClient.get_cpes_for_cve
-    async def fake_get_cpes_for_cve(cve_id: str) -> list[str]:
+    async def fake_get_cpes_for_cve(
+        cve_id: str, modified_since=None, declared=None
+    ) -> list[str]:
+        # No history interval and no configurations in these fixtures.
+        assert modified_since is None
+        assert declared is None
         async with tracker["async_lock"]:
             tracker["concurrent_cpe_gauge"]["current"] += 1
             tracker["concurrent_cpe_gauge"]["max"] = max(
@@ -329,12 +336,12 @@ async def test_cpe_resolve_error_propagates_via_exception_group():
     call_count = 0
     original_resolve = converter.cpe_match_client.get_cpes_for_cve
 
-    async def flaky_resolve(cve_id: str) -> list[str]:
+    async def flaky_resolve(cve_id: str, **kwargs) -> list[str]:
         nonlocal call_count
         call_count += 1
         if call_count == 3:
             raise RuntimeError("Simulated API failure")
-        return await original_resolve(cve_id)
+        return await original_resolve(cve_id, **kwargs)
 
     converter.cpe_match_client.get_cpes_for_cve = flaky_resolve
 
@@ -343,6 +350,149 @@ async def test_cpe_resolve_error_propagates_via_exception_group():
 
     errors = exc_info.value.exceptions
     assert any(isinstance(e, RuntimeError) for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# #9067: "has" only for the products the CVE record declares vulnerable
+# ---------------------------------------------------------------------------
+
+APP = "cpe:2.3:a:vendor:app:1.0:*:*:*:*:*:*:*"
+OS = "cpe:2.3:o:vendor:os:-:*:*:*:*:*:*:*"
+STRAY = "cpe:2.3:a:other:stray:4.0:*:*:*:*:*:*:*"
+FIRMWARE = "cpe:2.3:o:vendor:router_firmware:1.1:*:*:*:*:*:*:*"
+DEVICE = "cpe:2.3:h:vendor:router:-:*:*:*:*:*:*:*"
+
+
+async def _import_software(
+    configurations: list | None, match_strings: list[dict]
+) -> tuple[set[str], MagicMock]:
+    """Run the pipeline on one CVE against a mocked CPE Match API response.
+
+    Returns the CPEs that have a "has" relationship to the CVE, and the logger.
+    """
+    converter, tracker = _make_converter()
+    vulnerability = make_vulnerability("CVE-2024-0001", configurations=configurations)
+
+    async def fake_get_vulnerabilities(cve_params=None):
+        yield [vulnerability]
+
+    client = CPEMatchClient.__new__(CPEMatchClient)
+    client.helper = converter.helper
+    client.get_complete_collection = AsyncMock(
+        return_value={
+            "totalResults": len(match_strings),
+            "resultsPerPage": len(match_strings),
+            "matchStrings": [{"matchString": item} for item in match_strings],
+        }
+    )
+    converter.client_api.get_vulnerabilities = fake_get_vulnerabilities
+    converter.cpe_match_client = client
+
+    await converter.ingest({})
+
+    (bundle,) = tracker["bundles_sent"]
+    objects = {item["id"]: item for item in bundle["objects"]}
+    relationships = [o for o in objects.values() if o["type"] == "relationship"]
+    for relationship in relationships:
+        assert relationship["relationship_type"] == "has"
+        assert objects[relationship["target_ref"]]["name"] == "CVE-2024-0001"
+    linked = {objects[r["source_ref"]]["cpe"] for r in relationships}
+    # No Software is written without its relationship.
+    assert linked == {o["cpe"] for o in objects.values() if o["type"] == "software"}
+    return linked, converter.helper.connector_logger
+
+
+def _match(cpe_name: str, **fields) -> dict:
+    return {"matches": [{"cpeName": cpe_name}], **fields}
+
+
+MATCH_STRINGS = [
+    _match(APP, matchCriteriaId="APP"),
+    _match(OS, matchCriteriaId="OS"),
+    _match(STRAY, matchCriteriaId="STRAY"),
+]
+
+
+async def test_only_declared_vulnerable_products_are_linked():
+    linked, logger = await _import_software(
+        [
+            make_configuration(
+                [{"matchCriteriaId": "APP", "vulnerable": True}],
+                [{"matchCriteriaId": "OS", "vulnerable": False}],
+            )
+        ],
+        MATCH_STRINGS,
+    )
+
+    assert linked == {APP}
+    logger.warning.assert_not_called()
+
+
+@pytest.mark.parametrize("configurations", [None, []])
+async def test_cve_without_configurations_keeps_every_cpe(configurations):
+    """A CVE that is not analysed yet has no configurations."""
+    linked, _ = await _import_software(configurations, MATCH_STRINGS)
+
+    assert linked == {APP, OS, STRAY}
+
+
+async def test_configurations_without_vulnerable_criteria_link_nothing():
+    linked, _ = await _import_software(
+        [make_configuration([{"matchCriteriaId": "OS", "vulnerable": False}])],
+        MATCH_STRINGS,
+    )
+
+    assert linked == set()
+
+
+async def test_firmware_flaw_links_the_firmware_and_not_the_device():
+    linked, _ = await _import_software(
+        [
+            make_configuration(
+                [{"matchCriteriaId": "FIRMWARE", "vulnerable": True}],
+                [{"matchCriteriaId": "DEVICE", "vulnerable": False}],
+            )
+        ],
+        [
+            _match(DEVICE, matchCriteriaId="DEVICE"),
+            _match(FIRMWARE, matchCriteriaId="FIRMWARE"),
+        ],
+    )
+
+    assert linked == {FIRMWARE}
+
+
+async def test_malformed_configuration_entries_are_reported_and_drop_no_product():
+    """An entry with no matchCriteriaId is recognised by its pattern and version
+    bounds, an entry with no flag is kept, an entry naming nothing is ignored."""
+    by_pattern = {
+        "criteria": "cpe:2.3:a:vendor:app:*:*:*:*:*:*:*:*",
+        "versionEndExcluding": "2.0",
+    }
+    linked, logger = await _import_software(
+        [
+            make_configuration(
+                [
+                    {**by_pattern, "vulnerable": True},
+                    {"matchCriteriaId": "FIRMWARE"},
+                    {"vulnerable": True},
+                ],
+            )
+        ],
+        [
+            _match(APP, matchCriteriaId="APP", **by_pattern),
+            _match(FIRMWARE, matchCriteriaId="FIRMWARE"),
+            _match(STRAY, matchCriteriaId="STRAY"),
+        ],
+    )
+
+    assert linked == {APP, FIRMWARE}
+    logger.warning.assert_called_once()
+    assert logger.warning.call_args.kwargs["meta"] == {
+        "cve_id": "CVE-2024-0001",
+        "kept": 1,
+        "ignored": 1,
+    }
 
 
 async def test_every_bundle_includes_author():
