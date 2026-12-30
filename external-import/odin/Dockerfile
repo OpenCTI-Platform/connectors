@@ -18,4 +18,7 @@ WORKDIR /opt/opencti-connector-odin
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
+RUN addgroup -S odin && adduser -S -G odin odin
+USER odin
+
 ENTRYPOINT ["python", "main.py"]
