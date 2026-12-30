@@ -360,9 +360,8 @@ def test_build_bundle_skips_self_loop_relationship(rel_type, caplog):
         bundle = build_bundle(nodes, edges)
     types = [o["type"] for o in bundle.objects]
     assert "relationship" not in types
-    # build_bundle does not dedup node objects, so both same-value nodes
-    # land in the bundle (same STIX ID twice); OpenCTI dedups on ingest.
-    assert types.count("domain-name") == 2
+    # One STIX id is one object, however many graph nodes led to it.
+    assert types.count("domain-name") == 1
     assert bundle.objects[0] == WHISPER_AUTHOR
     # The skip is logged at info with the shared STIX ID and rel type for
     # QA traceability.
@@ -462,16 +461,14 @@ def test_relationship_carries_created_by_ref():
     assert rel.created_by_ref == WHISPER_AUTHOR.id
 
 
-def test_note_carries_created_by_ref_without_rekeying_id():
-    # created_by_ref must not change the Note ID — pycti.Note.generate_id
-    # only hashes (created, content, abstract).
-    import pycti
-
-    note = build_note(
-        "ipv4-addr--00000000-0000-4000-8000-000000000000", "content", abstract="abs"
-    )
+def test_note_id_depends_on_seed_and_abstract_not_on_content():
+    seed = "ipv4-addr--00000000-0000-4000-8000-000000000000"
+    other = "ipv4-addr--00000000-0000-4000-8000-000000000001"
+    note = build_note(seed, "25 of 100", abstract="abs")
     assert note.created_by_ref == WHISPER_AUTHOR.id
-    assert note.id == pycti.Note.generate_id(None, "content", "abs")
+    assert build_note(seed, "25 of 101", abstract="abs").id == note.id
+    assert build_note(seed, "25 of 100", abstract="other").id != note.id
+    assert build_note(other, "25 of 100", abstract="abs").id != note.id
 
 
 def test_build_bundle_with_sco_allows_custom_and_prepends_author():
@@ -510,3 +507,25 @@ def test_every_node_type_has_a_mapper_smoke():
         "identity",
     }
     assert set(NODE_MAPPERS.keys()) == expected_types
+
+
+def test_build_bundle_keeps_the_first_object_per_id():
+    # pycti ignores case when it builds an Identity id.
+    nodes = [
+        {"id": "seed", "type": "domain-name", "properties": {"value": "a.test"}},
+        {"id": "now", "type": "identity", "properties": {"name": "GoDaddy.com, LLC"}},
+        {"id": "old", "type": "identity", "properties": {"name": "GODADDY.COM, LLC"}},
+    ]
+    edges = [
+        {
+            "source_id": "seed",
+            "target_id": target,
+            "type": "related-to",
+            "properties": {"description": description},
+        }
+        for target, description in (("now", "registrar"), ("old", "previous-registrar"))
+    ]
+    objects = build_bundle(nodes, edges).objects
+    assert len({o.id for o in objects}) == len(objects)
+    [link] = [o for o in objects if o.type == "relationship"]
+    assert link.description == "registrar"

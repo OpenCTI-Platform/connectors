@@ -1,1363 +1,504 @@
+"""End-to-end tests of the enrichment callback against a fake graph."""
+
 import json
 
 import pytest
-from conftest import _v7_payload
+import stix2
+from conftest import _v7_payload, neighbour
 from connector.connector import WhisperConnector
-from connector.exceptions import WhisperTransportError
-from connector.whisper_client import CypherResult
+from connector.exceptions import (
+    StixMappingError,
+    WhisperAuthError,
+    WhisperEntitlementError,
+    WhisperQuotaError,
+    WhisperTransportError,
+)
+from connector.whisper_client import Quota
+
+DOMAIN = "example.test"
+IP = "192.0.2.10"
+EVIDENCED = "malicious-evidenced"
 
 
-def test_process_message_no_enrichment_entity_returns_status(connector, helper):
-    # v7 callback shape: the worker hands us the entity directly via
-    # data["enrichment_entity"]. Empty payload is an upstream-side bug
-    # — return a clear status, don't try to enrich.
-    result = connector._process_message({})
-    assert "missing enrichment_entity" in result
-    helper.send_stix2_bundle.assert_not_called()
-
-
-def test_process_message_unsupported_entity_type(connector, helper, client):
+def _enrich(connector, entity_type="Domain-Name", value=DOMAIN, **extra):
     observable = {
-        "id": "url--x",
-        "entity_type": "Url",
-        "value": "https://example.test/",
+        "id": "observable--x",
+        "entity_type": entity_type,
+        "observable_value": value,
+        **extra,
     }
-    result = connector._process_message(_v7_payload(observable))
-    assert "not supported" in result
-    client.execute_cypher.assert_not_called()
-    helper.send_stix2_bundle.assert_not_called()
+    return connector._process_message(_v7_payload(observable))
 
 
-def test_process_message_observable_without_value(connector, helper):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-    }
-    result = connector._process_message(_v7_payload(observable))
-    assert "no value to enrich" in result
-    helper.send_stix2_bundle.assert_not_called()
-
-
-def test_process_message_no_whisper_data(connector, helper, client):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "1.2.3.4",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    result = connector._process_message(_v7_payload(observable))
-    assert "No Whisper data" in result
-    helper.send_stix2_bundle.assert_not_called()
-
-
-def test_process_message_enriches_ipv4_with_resolves_to_hostname(
-    connector, helper, client
-):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "1", "label": "IPV4", "name": "8.8.8.8"},
-                "r": {"type": "RESOLVES_TO"},
-                "m": {"nodeId": "2", "label": "HOSTNAME", "name": "dns.google"},
-            }
-        ],
-        statistics={"rowCount": 1, "executionTimeMs": 3},
-    )
-
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched 8.8.8.8" in result
-
+def _objects(helper):
     helper.send_stix2_bundle.assert_called_once()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    types_by_id = {o["id"]: o["type"] for o in bundle["objects"]}
-    assert "ipv4-addr" in types_by_id.values()
-    assert "domain-name" in types_by_id.values()
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    assert len(rels) == 1
-    rel = rels[0]
-    assert rel["relationship_type"] == "resolves-to"
-    assert rel["source_ref"].startswith("domain-name--")
-    assert rel["target_ref"].startswith("ipv4-addr--")
+    return json.loads(helper.send_stix2_bundle.call_args[0][0])["objects"]
 
 
-def test_process_message_inlines_value_and_limit_into_query(connector, helper, client):
-    # Whisper rejects parameterised queries entirely — both $value and $limit
-    # are substituted client-side as Cypher literals.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
+def _relationships(objects):
+    """``{(type, description, source value, target value)}``."""
+    label = {
+        o["id"]: o.get("value") or o.get("name") or o.get("country") for o in objects
     }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    connector._process_message(_v7_payload(observable))
-    args, _kwargs = client.execute_cypher.call_args
-    query = args[0]
-    assert "$value" not in query
-    assert "$limit" not in query
-    assert '"8.8.8.8"' in query
-    assert "LIMIT " in query
-    # execute_cypher called with no params dict (single positional arg).
-    assert len(args) == 1
-
-
-def test_process_message_returns_no_mappable_rels_when_only_seed_remains(
-    connector, helper, client
-):
-    # Issue #44: when the parser drops every neighbour (unmappable labels
-    # like CITY / PREFIX / COUNTRY / FEED_SOURCE) and leaves only the seed
-    # observable plus no edges, the connector must NOT report success.
-    # Sending a bundle with just the seed adds no new info to OpenCTI and
-    # produces a misleading green status. The correct outcome is a clear
-    # "No mappable Whisper relationships for X" status with no bundle sent.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "1", "label": "IPV4", "name": "8.8.8.8"},
-                "r": {"type": "BELONGS_TO"},
-                "m": {"nodeId": "2", "label": "PREFIX", "name": "8.8.8.0/24"},
-            }
-        ],
-        statistics={},
-    )
-
-    result = connector._process_message(_v7_payload(observable))
-
-    assert result == "No mappable Whisper relationships for 8.8.8.8"
-    helper.send_stix2_bundle.assert_not_called()
-
-
-def test_process_message_whisper_transport_error_propagates_and_logs(
-    connector, helper, client
-):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "1.2.3.4",
-    }
-    client.execute_cypher.side_effect = WhisperTransportError("connection refused")
-    with pytest.raises(WhisperTransportError):
-        connector._process_message(_v7_payload(observable))
-    helper.send_stix2_bundle.assert_not_called()
-    helper.connector_logger.error.assert_called()
-
-
-def test_process_message_accepts_observable_value_or_value_field(
-    connector, helper, client
-):
-    # pycti returns different field names across versions — handle both.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",  # not observable_value
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    result = connector._process_message(_v7_payload(observable))
-    # Should have inlined the "value" field's value as a Cypher literal.
-    assert "No Whisper data for example.test" in result
-    # Domain-Name seeds now trigger LINKS_TO supplementary queries (issue
-    # #48 Phase A), so we don't assert call-count — just that the main
-    # template's value substitution happened in the first call.
-    first_query = client.execute_cypher.call_args_list[0][0][0]
-    assert '"example.test"' in first_query
-
-
-def test_process_message_enriches_autonomous_system_via_asn_anchor(
-    connector, helper, client
-):
-    # Issue #48: Autonomous-System is now an in-scope entity type. The
-    # connector must derive the Whisper-anchor value from the observable's
-    # `number` field (OpenCTI's `observable_value` for autonomous-system
-    # is the AS *name* like "Google LLC", not the canonical "AS<number>"
-    # form Whisper uses), then issue an ASN-anchored Cypher query.
-    observable = {
-        "id": "autonomous-system--x",
-        "entity_type": "Autonomous-System",
-        "observable_value": "Google LLC",  # human-readable name
-        "number": 15169,
-        "name": "Google LLC",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "1", "label": "ASN", "name": "AS15169"},
-                "r": {"type": "BELONGS_TO"},
-                "m": {"nodeId": "2", "label": "IPV4", "name": "8.8.8.8"},
-            }
-        ],
-        statistics={"rowCount": 1, "executionTimeMs": 5},
-    )
-
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched AS15169" in result
-
-    # Cypher template fired with the ASN anchor + AS-number-derived value,
-    # not the human-readable AS name.
-    query = client.execute_cypher.call_args[0][0]
-    assert ":ASN" in query
-    assert '"AS15169"' in query
-    assert "Google LLC" not in query
-
-    helper.send_stix2_bundle.assert_called_once()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    types = [o["type"] for o in bundle["objects"]]
-    assert "autonomous-system" in types
-    assert "ipv4-addr" in types
-
-
-def test_process_message_autonomous_system_without_number_falls_back(
-    connector, helper, client
-):
-    # Edge case: if the observable somehow lacks a `number` field (older
-    # OpenCTI versions, manual STIX import, etc.), we fall back to whatever
-    # observable_value / value carries — even if it likely won't match a
-    # Whisper ASN node. Better to issue the query and return "No Whisper
-    # data" than crash.
-    observable = {
-        "id": "autonomous-system--x",
-        "entity_type": "Autonomous-System",
-        "observable_value": "Some-Network",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    result = connector._process_message(_v7_payload(observable))
-    assert "No Whisper data for Some-Network" in result
-
-
-# --- LINKS_TO supplementary enrichment (issue #48 Phase A) -----------------
-
-
-# Substring fingerprints that pick a query out of the targeted Domain-Name
-# flow (issue #61). Direction-bearing arrows distinguish a domain's OWN
-# records (direct facts) from the reverse-direction pivots.
-_DIRECT_FACT_NEEDLE = {
-    "a-record": "-[:RESOLVES_TO]->(m:IPV4)",
-    "aaaa-record": "-[:RESOLVES_TO]->(m:IPV6)",
-    "cname": "-[:ALIAS_OF]->(m:HOSTNAME)",
-    "name-server": "<-[:NAMESERVER_FOR]-(m:HOSTNAME)",
-    "mx-server": "<-[:MAIL_FOR]-(m:HOSTNAME)",
-    "registrar": "-[:HAS_REGISTRAR]->",
-    "previous-registrar": "-[:PREV_REGISTRAR]->",
-    "registered-by": "-[:REGISTERED_BY]->",
-    "whois-email": "-[:HAS_EMAIL]->",
-}
-_PIVOT_NEEDLE = {
-    "nameserver-for-domain": "-[:NAMESERVER_FOR]->(m:HOSTNAME)",
-    "mail-server-for-domain": "-[:MAIL_FOR]->(m:HOSTNAME)",
-    "subdomain": "<-[:CHILD_OF]-(m:HOSTNAME)",
-    "cname-pointing-to-seed": "<-[:ALIAS_OF]-(m:HOSTNAME)",
-}
-
-
-def _hm_row(seed_name, seed_id, m_id, m_label, m_name):
-    """One ``RETURN h, m`` row pairing the seed HOSTNAME with a neighbour."""
     return {
-        "h": {"nodeId": seed_id, "label": "HOSTNAME", "name": seed_name},
-        "m": {"nodeId": m_id, "label": m_label, "name": m_name},
-    }
-
-
-def _domain_side_effect(
-    seed_name="example.test",
-    direct=None,
-    pivot=None,
-    counts=None,
-    links=None,
-    threat_rows=None,
-    variant_names=None,
-    spf_rows=None,
-    phone_rows=None,
-):
-    """execute_cypher side_effect for the targeted Domain-Name flow.
-
-    ``direct``/``pivot`` map a category description to its ``RETURN h, m`` rows;
-    ``counts`` maps a pivot description to its total count; ``links`` carries
-    the LINKS_TO outbound/inbound rows + counts. Anything not supplied returns
-    empty. By default ``direct`` seeds a single A record so the seed
-    Domain-Name SCO is present in the bundle.
-    """
-    if direct is None:
-        direct = {"a-record": [_hm_row(seed_name, "seed", "ip-a", "IPV4", "1.2.3.4")]}
-    pivot = pivot or {}
-    counts = counts or {}
-    links = links or {}
-
-    def _se(query, *_args, **_kwargs):
-        # LINKS_TO directed rows + counts (handled by the existing collector).
-        if "count(m)" in query and "-[r:LINKS_TO]->" in query:
-            return CypherResult(
-                columns=["c"],
-                rows=[{"c": links.get("outbound_count", 0)}],
-                statistics={},
-            )
-        if "count(m)" in query and "<-[r:LINKS_TO]-" in query:
-            return CypherResult(
-                columns=["c"],
-                rows=[{"c": links.get("inbound_count", 0)}],
-                statistics={},
-            )
-        if "-[r:LINKS_TO]->" in query:
-            return CypherResult(
-                columns=["n", "r", "m"], rows=links.get("outbound", []), statistics={}
-            )
-        if "<-[r:LINKS_TO]-" in query:
-            return CypherResult(
-                columns=["n", "r", "m"], rows=links.get("inbound", []), statistics={}
-            )
-        # Pivot count queries (check before pivot rows — both share the arrow).
-        if "count(m) AS c" in query:
-            for desc, needle in _PIVOT_NEEDLE.items():
-                if needle in query:
-                    return CypherResult(
-                        columns=["c"], rows=[{"c": counts.get(desc, 0)}], statistics={}
-                    )
-            return CypherResult(columns=["c"], rows=[{"c": 0}], statistics={})
-        # Direct-fact rows.
-        for desc, needle in _DIRECT_FACT_NEEDLE.items():
-            if needle in query:
-                return CypherResult(
-                    columns=["h", "m"],
-                    rows=direct.get(desc, []),
-                    statistics={"executionTimeMs": 1},
-                )
-        # Pivot rows.
-        for desc, needle in _PIVOT_NEEDLE.items():
-            if needle in query:
-                return CypherResult(
-                    columns=["h", "m"], rows=pivot.get(desc, []), statistics={}
-                )
-        # Supplementary Note sources.
-        if "FEED_SOURCE" in query and "LISTED_IN" in query:
-            return CypherResult(
-                columns=["threatScore", "threatLevel", "feedName"],
-                rows=threat_rows or [],
-                statistics={},
-            )
-        if query.startswith("UNWIND ["):
-            return CypherResult(
-                columns=["name"],
-                rows=[{"name": n} for n in (variant_names or [])],
-                statistics={},
-            )
-        if 'STARTS WITH "SPF_"' in query:
-            return CypherResult(
-                columns=["spfType", "target"], rows=spf_rows or [], statistics={}
-            )
-        if "-[:HAS_PHONE]->" in query:
-            return CypherResult(columns=["phone"], rows=phone_rows or [], statistics={})
-        return CypherResult(columns=["h", "m"], rows=[], statistics={})
-
-    return _se
-
-
-def test_domain_seed_fires_targeted_category_queries_not_broad(
-    connector, helper, client
-):
-    # AC #1: a Domain-Name seed drives category-specific directional queries,
-    # NOT the broad one-hop template. Assert the direct-fact + pivot + LINKS_TO
-    # shapes all fire and that no broad `type(r) <> "LINKS_TO"` query is sent.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect()
-    connector._process_message(_v7_payload(observable))
-
-    queries = [c.args[0] for c in client.execute_cypher.call_args_list]
-    # No broad undirected one-hop query for the domain seed.
-    assert not [q for q in queries if 'type(r) <> "LINKS_TO"' in q]
-    # Every direct-fact and pivot category query was issued.
-    for needle in _DIRECT_FACT_NEEDLE.values():
-        assert any(needle in q for q in queries), needle
-    for needle in _PIVOT_NEEDLE.values():
-        assert any(needle in q for q in queries), needle
-    # Four LINKS_TO queries (outbound, inbound, count_outbound, count_inbound).
-    links_to_queries = [q for q in queries if ":LINKS_TO" in q]
-    assert len(links_to_queries) == 4
-    # SPF, WHOIS-phone, threat-feed and variant-existence passes all fire.
-    assert any('STARTS WITH "SPF_"' in q for q in queries)
-    assert any("-[:HAS_PHONE]->" in q for q in queries)
-    assert any("FEED_SOURCE" in q and "LISTED_IN" in q for q in queries)
-    assert any(q.startswith("UNWIND [") for q in queries)
-
-
-def test_links_to_outbound_edge_tagged_and_oriented_seed_to_neighbour(
-    connector, helper, client
-):
-    # Outbound LINKS_TO: seed → neighbour. The edge `description` must say
-    # "links-to-outbound" (AC wording) so analysts can distinguish direction.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        direct={},  # suppress the default A record so only the link edge remains
-        links={
-            "outbound": [
-                {
-                    "n": {
-                        "nodeId": "seed",
-                        "label": "HOSTNAME",
-                        "name": "example.test",
-                    },
-                    "r": {"type": "LINKS_TO"},
-                    "m": {
-                        "nodeId": "out1",
-                        "label": "HOSTNAME",
-                        "name": "neighbour.test",
-                    },
-                }
-            ],
-            "outbound_count": 1,
-        },
-    )
-    connector._process_message(_v7_payload(observable))
-
-    helper.send_stix2_bundle.assert_called_once()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    assert len(rels) == 1
-    # Edge collapses to related-to with the direction tag in description.
-    assert rels[0]["relationship_type"] == "related-to"
-    assert rels[0]["description"] == "links-to-outbound"
-
-
-def test_links_to_inbound_edge_source_target_swapped(connector, helper, client):
-    # Inbound LINKS_TO: neighbour → seed semantically. The Whisper query
-    # uses the seed-anchored MATCH pattern that puts the seed in column `n`
-    # regardless of direction, so the parser's column-position default
-    # gives us (seed → neighbour). The connector must swap source/target
-    # before emitting so the STIX relationship correctly reads
-    # neighbour → seed.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        direct={},  # suppress the default A record so only the link edge remains
-        links={
-            "inbound": [
-                {
-                    "n": {
-                        "nodeId": "seed",
-                        "label": "HOSTNAME",
-                        "name": "example.test",
-                    },
-                    "r": {"type": "LINKS_TO"},
-                    "m": {
-                        "nodeId": "in1",
-                        "label": "HOSTNAME",
-                        "name": "referrer.test",
-                    },
-                }
-            ],
-            "inbound_count": 1,
-        },
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    assert len(rels) == 1
-    rel = rels[0]
-    assert rel["description"] == "links-to-inbound"
-    # Resolve refs back to SCO values to assert direction.
-    by_id = {o["id"]: o for o in bundle["objects"]}
-    source = by_id[rel["source_ref"]]
-    target = by_id[rel["target_ref"]]
-    assert source["value"] == "referrer.test"
-    assert target["value"] == "example.test"
-
-
-def test_links_to_cap_overflow_emits_note_attached_to_seed(connector, helper, client):
-    # When Whisper has more than LINKS_TO_CAP (25) neighbours in either
-    # direction, the connector must emit a STIX Note attached to the seed
-    # so the analyst sees "showing first 25" instead of being misled into
-    # thinking 25 is the full picture. Both directions overflow here.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        links={"outbound_count": 42, "inbound_count": 12_800_000},
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    notes = [o for o in bundle["objects"] if o["type"] == "note"]
-    assert len(notes) == 1
-    note = notes[0]
-    assert note["abstract"] == "LINKS_TO neighbour overflow"
-    assert "42 outbound" in note["content"]
-    assert "12800000 inbound" in note["content"]
-    assert "showing first 25" in note["content"]
-    # Note must be attached to the seed Domain-Name SCO.
-    seed_id = next(
-        o["id"]
-        for o in bundle["objects"]
-        if o["type"] == "domain-name" and o["value"] == "example.test"
-    )
-    assert note["object_refs"] == [seed_id]
-
-
-def test_links_to_no_overflow_omits_note(connector, helper, client):
-    # Counts at-or-below the cap should NOT generate a Note. Only emit the
-    # overflow notice when it's actually informative.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        links={"outbound_count": 3, "inbound_count": 25},  # 25 == cap, not over
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert not any(o["type"] == "note" for o in bundle["objects"])
-
-
-def test_links_to_supplementary_skipped_for_non_domain_seeds(connector, helper, client):
-    # IPv4, IPv6, and Autonomous-System seeds must NOT trigger directed
-    # LINKS_TO queries — that edge type only exists between HOSTNAME nodes
-    # in Whisper's schema. (Threat-context Phase B does fire for IPv4/IPv6
-    # but that's a different supplementary query; we assert "no LINKS_TO
-    # directed/count templates" rather than "exactly one query".)
-    for entity_id, entity_type, extra in (
-        ("ipv4--x", "IPv4-Addr", {"observable_value": "1.2.3.4"}),
-        ("ipv6--x", "IPv6-Addr", {"observable_value": "::1"}),
         (
-            "autonomous-system--x",
-            "Autonomous-System",
-            {"observable_value": "Google LLC", "number": 15169},
-        ),
-    ):
-        client.reset_mock()
-        observable = {
-            "id": entity_id,
-            "entity_type": entity_type,
-            **extra,
-        }
-        client.execute_cypher.return_value = CypherResult(
-            columns=["n", "r", "m"], rows=[], statistics={}
+            o["relationship_type"],
+            o.get("description"),
+            label[o["source_ref"]],
+            label[o["target_ref"]],
         )
-        connector._process_message(_v7_payload(observable))
-        queries = [c.args[0] for c in client.execute_cypher.call_args_list]
-        # Zero directed/count LINKS_TO queries for non-Domain-Name seeds.
-        for q in queries:
-            assert (
-                "-[r:LINKS_TO]" not in q
-            ), f"{entity_type}: unexpected LINKS_TO query: {q}"
-            assert (
-                "<-[r:LINKS_TO]" not in q
-            ), f"{entity_type}: unexpected LINKS_TO query: {q}"
-
-
-def test_links_to_supplementary_failure_does_not_fail_enrichment(
-    connector, helper, client
-):
-    # The LINKS_TO supplementary pass is nice-to-have. If it raises a
-    # transport error mid-flight, the main enrichment result still gets
-    # delivered — we don't punish the seed because of a flaky follow-up.
-    from connector.exceptions import WhisperTransportError
-
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
+        for o in objects
+        if o["type"] == "relationship"
     }
 
-    base = _domain_side_effect()  # default A record keeps the seed bundle alive
 
-    def _flaky(query, *_args, **_kwargs):
-        if ":LINKS_TO" in query:
-            raise WhisperTransportError("connection reset")
-        return base(query)
-
-    client.execute_cypher.side_effect = _flaky
-
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched example.test" in result
-    helper.send_stix2_bundle.assert_called_once()
-    helper.connector_logger.error.assert_called()
-
-
-# --- Threat-context Note (issue #48 Phase B) -------------------------------
-
-
-def _threat_context_side_effect(main_rows, threat_rows):
-    """Dispatch helper: ignore LINKS_TO supplementary queries (return empty),
-    return ``threat_rows`` for the threat-context query, ``main_rows`` for
-    the main template. Keeps Phase B tests independent of Phase A wiring.
-    """
-
-    def _side_effect(query, *_args, **_kwargs):
-        if "FEED_SOURCE" in query and "LISTED_IN" in query:
-            return CypherResult(
-                columns=["threatScore", "threatLevel", "feedName"],
-                rows=threat_rows,
-                statistics={},
-            )
-        if ":LINKS_TO" in query:
-            cols = ["c"] if "count(m)" in query else ["n", "r", "m"]
-            return CypherResult(columns=cols, rows=[], statistics={})
-        return CypherResult(columns=["n", "r", "m"], rows=main_rows, statistics={})
-
-    return _side_effect
-
-
-def test_threat_context_emits_note_with_score_level_flags_and_feeds(
-    connector, helper, client
-):
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "malware-traffic-analysis.net",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        seed_name="malware-traffic-analysis.net",
-        threat_rows=[
-            {
-                "threatScore": 3.169,
-                "threatLevel": "MEDIUM",
-                "isMalware": True,
-                "isC2": False,
-                "isPhishing": False,
-                "isThreat": True,
-                "threatFirstSeen": 1779849886074,
-                "threatLastSeen": 1779849886718,
-                "feedName": "tranco-top1m",
-                "feedFirstSeen": 1779849886074,
-                "feedLastSeen": 1779849886074,
-                "feedWeight": 1.0,
-            },
-            {
-                "threatScore": 3.169,
-                "threatLevel": "MEDIUM",
-                "isMalware": True,
-                "isThreat": True,
-                "threatFirstSeen": 1779849886074,
-                "threatLastSeen": 1779849886718,
-                "feedName": "cloudflare-radar-top1m",
-                "feedFirstSeen": None,
-                "feedLastSeen": None,
-                "feedWeight": None,
-            },
-        ],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    # AC #12: domain threat data ships under the "feed evidence" abstract with
-    # the not-an-authoritative-verdict caveat.
-    threat_notes = [
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper threat feed evidence"
+def _note(objects, abstract):
+    found = [
+        o["content"]
+        for o in objects
+        if o["type"] == "note" and o["abstract"] == abstract
     ]
-    assert len(threat_notes) == 1
-    note = threat_notes[0]
-    content = note["content"]
-    assert "not an authoritative verdict" in content
-    assert "Threat assessment: MEDIUM (score 3.169)" in content
-    # ISO-formatted timestamps for first/last seen — epoch ms 1779849886074
-    # is 2026-05-27 UTC. Asserting the prefix exactly catches regressions
-    # where the formatter forgets the UTC conversion.
-    assert "First seen: 2026-05-27T02:44:46Z" in content
-    assert "Last seen: 2026-05-27T02:44:46Z" in content
-    # Only true flags should be listed.
-    assert "isMalware" in content
-    assert "isThreat" in content
-    assert "isC2" not in content
-    # Feed listings.
-    assert "Listed in 2 source(s):" in content
-    assert "tranco-top1m" in content
-    assert "cloudflare-radar-top1m" in content
-    # Note must be attached to the seed Domain-Name SCO.
-    seed_id = next(
-        o["id"]
-        for o in bundle["objects"]
-        if o["type"] == "domain-name" and o["value"] == "malware-traffic-analysis.net"
-    )
-    assert note["object_refs"] == [seed_id]
+    return found[0] if found else None
 
 
-def test_threat_context_omits_note_when_no_threat_data(connector, helper, client):
-    # Whisper has the seed but no threat properties / no feed listings.
-    # Emitting a Note that says "no threat data" would be noise — skip it.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "boring.test",
-    }
-    client.execute_cypher.side_effect = _domain_side_effect(
-        seed_name="boring.test",
-        threat_rows=[
-            {
-                "threatScore": 0.0,
-                "threatLevel": "NONE",
-                "isMalware": False,
-                "isThreat": False,
-                "threatFirstSeen": None,
-                "threatLastSeen": None,
-                "feedName": None,
-            }
-        ],
-    )
+def _seed_row(**properties):
+    return {"feeds": [], "actors": [], "techniques": [], "truncated": [], **properties}
+
+
+# --- Callback guards --------------------------------------------------------
+
+
+def test_missing_enrichment_entity_returns_status(connector, helper):
+    assert "missing enrichment_entity" in connector._process_message({})
+    helper.send_stix2_bundle.assert_not_called()
+
+
+def test_observable_without_value(connector, helper, client):
+    assert "no value to enrich" in _enrich(connector, "IPv4-Addr", None)
+    client.execute_cypher.assert_not_called()
+
+
+def test_as_without_number(connector, client):
+    status = _enrich(connector, "Autonomous-System", "Some Network")
+    assert "no AS number to enrich" in status
+    client.execute_cypher.assert_not_called()
+
+
+def test_no_data_sends_nothing(connector, helper):
+    assert _enrich(connector) == f"No Whisper data for {DOMAIN}"
+    helper.send_stix2_bundle.assert_not_called()
+
+
+def test_value_field_is_accepted(connector, graph):
+    observable = {"id": "x", "entity_type": "Domain-Name", "value": "Example.TEST"}
     connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert not any(
-        o.get("abstract") == "Whisper threat feed evidence"
-        for o in bundle["objects"]
-        if o["type"] == "note"
-    )
+    assert '"example.test"' in graph.queries["seed"]
 
 
-def test_threat_context_note_emitted_with_score_only_no_feeds(
-    connector, helper, client
-):
-    # Seed has a score and level but isn't on any FEED_SOURCE — still
-    # produces a Note. The Note is the only analyst-visible breadcrumb that
-    # Whisper has any threat opinion on this seed.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "203.0.113.42",
-    }
-    client.execute_cypher.side_effect = _threat_context_side_effect(
-        main_rows=[
-            {
-                "n": {"nodeId": "seed", "label": "IPV4", "name": "203.0.113.42"},
-                "r": {"type": "RESOLVES_TO"},
-                "m": {"nodeId": "h1", "label": "HOSTNAME", "name": "example.test"},
-            }
-        ],
-        threat_rows=[
-            {
-                "threatScore": 1.5,
-                "threatLevel": "LOW",
-                "feedName": None,
-            }
-        ],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper threat intelligence"
-    )
-    assert "Threat assessment: LOW (score 1.5)" in note["content"]
-    assert "Listed in" not in note["content"]
+# --- Domain-Name ------------------------------------------------------------
 
 
-def test_threat_context_query_failure_does_not_fail_enrichment(
-    connector, helper, client
-):
-    # Threat-context Phase B is best-effort — a transport error there must
-    # still let the main bundle ship. Mirrors the Phase A LINKS_TO failure
-    # path.
-    from connector.exceptions import WhisperTransportError
-
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    main_result = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "seed", "label": "IPV4", "name": "8.8.8.8"},
-                "r": {"type": "RESOLVES_TO"},
-                "m": {"nodeId": "h1", "label": "HOSTNAME", "name": "dns.google"},
-            }
-        ],
-        statistics={"executionTimeMs": 2},
-    )
-
-    def _flaky(query, *_args, **_kwargs):
-        if "FEED_SOURCE" in query and "LISTED_IN" in query:
-            raise WhisperTransportError("threat-context timeout")
-        return main_result
-
-    client.execute_cypher.side_effect = _flaky
-
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched 8.8.8.8" in result
-    helper.send_stix2_bundle.assert_called_once()
-    helper.connector_logger.error.assert_called()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert not any(
-        o.get("abstract") == "Whisper threat intelligence"
-        for o in bundle["objects"]
-        if o["type"] == "note"
-    )
-
-
-def test_threat_context_skipped_for_autonomous_system_seed(connector, helper, client):
-    # ASN nodes don't carry threat properties in Whisper's schema, so no
-    # threat-context query should fire for Autonomous-System seeds.
-    observable = {
-        "id": "autonomous-system--x",
-        "entity_type": "Autonomous-System",
-        "observable_value": "Google LLC",
-        "number": 15169,
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    connector._process_message(_v7_payload(observable))
-
-    queries = [c.args[0] for c in client.execute_cypher.call_args_list]
-    for q in queries:
-        assert not (
-            "FEED_SOURCE" in q and "LISTED_IN" in q
-        ), f"threat-context query unexpectedly fired for ASN: {q}"
-
-
-def test_threat_context_note_ships_even_when_no_mappable_relationships(
-    connector, helper, client
-):
-    # Seed has threat data but every main-query neighbour is a dropped
-    # label (PREFIX). Without Phase B that's "No mappable Whisper
-    # relationships" — but the threat Note IS meaningful, so the bundle
-    # ships and the status is the regular "Enriched" line.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "192.0.2.7",
-    }
-    client.execute_cypher.side_effect = _threat_context_side_effect(
-        main_rows=[
-            {
-                "n": {"nodeId": "seed", "label": "IPV4", "name": "192.0.2.7"},
-                "r": {"type": "BELONGS_TO"},
-                "m": {"nodeId": "p1", "label": "PREFIX", "name": "192.0.2.0/24"},
-            }
-        ],
-        threat_rows=[
-            {
-                "threatScore": 7.2,
-                "threatLevel": "HIGH",
-                "isMalware": True,
-                "feedName": "abuse-ch-feodo",
-            }
-        ],
-    )
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched 192.0.2.7" in result
-    helper.send_stix2_bundle.assert_called_once()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert any(
-        o.get("abstract") == "Whisper threat intelligence"
-        for o in bundle["objects"]
-        if o["type"] == "note"
-    )
-
-
-# --- Network-context Phase C (issue #48) -----------------------------------
-
-
-def _network_context_side_effect(main_rows, network_rows, threat_rows=None):
-    """Dispatch helper for Phase C tests.
-
-    - LINKS_TO queries → empty (Phase A is independently tested).
-    - threat-context query → ``threat_rows`` or empty.
-    - network-context query (matches by "ANNOUNCED_BY" + "ROUTES") → ``network_rows``.
-    - everything else → main template result.
-    """
-    threat_rows = threat_rows or []
-
-    def _side_effect(query, *_args, **_kwargs):
-        if "ANNOUNCED_BY" in query and "ROUTES" in query:
-            return CypherResult(
-                columns=[
-                    "seed",
-                    "asn",
-                    "asnDescription",
-                    "announcedPrefix",
-                    "apThreatScore",
-                    "apThreatLevel",
-                    "isAnycast",
-                    "isMoas",
-                    "isWithdrawn",
-                    "prefix",
-                ],
-                rows=network_rows,
-                statistics={},
-            )
-        if "FEED_SOURCE" in query and "LISTED_IN" in query:
-            return CypherResult(
-                columns=["threatScore", "threatLevel", "feedName"],
-                rows=threat_rows,
-                statistics={},
-            )
-        if ":LINKS_TO" in query:
-            cols = ["c"] if "count(m)" in query else ["n", "r", "m"]
-            return CypherResult(columns=cols, rows=[], statistics={})
-        return CypherResult(columns=["n", "r", "m"], rows=main_rows, statistics={})
-
-    return _side_effect
-
-
-def _ip_seed_row(value="8.8.8.8"):
-    return {
-        "n": {"nodeId": "seed", "label": "IPV4", "name": value},
-        "r": {"type": "RESOLVES_TO"},
-        "m": {"nodeId": "h1", "label": "HOSTNAME", "name": "dns.google"},
-    }
-
-
-def _network_row(
-    *,
-    seed_id="seed",
-    seed_name="8.8.8.8",
-    seed_label="IPV4",
-    asn_id="asn1",
-    asn_name="AS15169",
-    asn_desc="GOOGLE - Google LLC",
-    prefix_announced="8.8.8.0/24",
-    score=1.0,
-    level="LOW",
-    anycast=True,
-    moas=False,
-    withdrawn=False,
-    static_prefix="8.8.8.8/32",
-):
-    return {
-        "seed": {"nodeId": seed_id, "label": seed_label, "name": seed_name},
-        "asn": {"nodeId": asn_id, "label": "ASN", "name": asn_name},
-        "asnDescription": asn_desc,
-        "announcedPrefix": prefix_announced,
-        "apThreatScore": score,
-        "apThreatLevel": level,
-        "isAnycast": anycast,
-        "isMoas": moas,
-        "isWithdrawn": withdrawn,
-        "prefix": static_prefix,
-    }
-
-
-def test_network_context_emits_as_sco_edge_and_note(connector, helper, client):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    client.execute_cypher.side_effect = _network_context_side_effect(
-        main_rows=[_ip_seed_row()],
-        network_rows=[_network_row()],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-
-    as_sco = next(o for o in bundle["objects"] if o["type"] == "autonomous-system")
-    assert as_sco["number"] == 15169
-    # ASN_NAME human label should win over the bare "AS15169" string.
-    assert as_sco["name"] == "GOOGLE - Google LLC"
-
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    announced_by = [r for r in rels if r.get("description") == "ANNOUNCED_BY"]
-    assert len(announced_by) == 1
-    rel = announced_by[0]
-    assert rel["relationship_type"] == "related-to"
-    assert rel["source_ref"].startswith("ipv4-addr--")
-    assert rel["target_ref"] == as_sco["id"]
-
-    notes = [
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper network context"
+def test_domain_relationships_keep_their_descriptions(connector, helper, graph):
+    graph["outbound"] = [
+        neighbour("RESOLVES_TO", "IPV4", "192.0.2.1"),
+        neighbour("RESOLVES_TO", "IPV6", "2001:db8::1"),
+        neighbour("ALIAS_OF", "HOSTNAME", "cdn.example"),
+        neighbour("HAS_REGISTRAR", "REGISTRAR", "iana:292"),
+        neighbour("NAMESERVER_FOR", "HOSTNAME", "served.example"),
+        neighbour("MAIL_FOR", "HOSTNAME", "mailed.example"),
     ]
-    assert len(notes) == 1
-    content = notes[0]["content"]
-    assert "Announced by: AS15169 (GOOGLE - Google LLC)" in content
-    assert "Announced prefix: 8.8.8.0/24" in content
-    assert "BGP flags: anycast" in content
-    assert "ANNOUNCED_PREFIX threat: LOW (score 1)" in content
-    assert "Static allocation: 8.8.8.8/32" in content
-
-
-def test_network_context_falls_back_to_as_number_label_without_has_name(
-    connector, helper, client
-):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "203.0.113.5",
-    }
-    client.execute_cypher.side_effect = _network_context_side_effect(
-        main_rows=[_ip_seed_row(value="203.0.113.5")],
-        network_rows=[
-            _network_row(
-                seed_name="203.0.113.5",
-                asn_id="asn99",
-                asn_name="AS64500",
-                asn_desc=None,
-                prefix_announced="203.0.113.0/24",
-                static_prefix=None,
-                level="NONE",
-            )
-        ],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    as_sco = next(o for o in bundle["objects"] if o["type"] == "autonomous-system")
-    assert as_sco["number"] == 64500
-    # No HAS_NAME → name is omitted, so the SCO has just `number`.
-    assert "name" not in as_sco
-
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper network context"
-    )
-    # Without a description the announcer line is just "AS64500".
-    assert "Announced by: AS64500\n" in note["content"] or note["content"].endswith(
-        "Announced by: AS64500"
-    )
-    # NONE-level threat line should be omitted.
-    assert "ANNOUNCED_PREFIX threat" not in note["content"]
-
-
-def test_network_context_handles_moas_multiple_announcers(connector, helper, client):
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "1.2.3.4",
-    }
-    client.execute_cypher.side_effect = _network_context_side_effect(
-        main_rows=[_ip_seed_row(value="1.2.3.4")],
-        network_rows=[
-            _network_row(
-                seed_name="1.2.3.4",
-                asn_id="asn-a",
-                asn_name="AS100",
-                asn_desc="ASN A Inc",
-                prefix_announced="1.2.3.0/24",
-                moas=True,
-            ),
-            _network_row(
-                seed_name="1.2.3.4",
-                asn_id="asn-b",
-                asn_name="AS200",
-                asn_desc="ASN B Corp",
-                prefix_announced="1.2.0.0/16",
-                moas=True,
-                score=None,
-                level=None,
-                anycast=False,
-            ),
-        ],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    as_numbers = sorted(
-        o["number"] for o in bundle["objects"] if o["type"] == "autonomous-system"
-    )
-    assert as_numbers == [100, 200]
-
-    rels = [
-        o
-        for o in bundle["objects"]
-        if o["type"] == "relationship" and o.get("description") == "ANNOUNCED_BY"
+    graph["inbound"] = [
+        neighbour("NAMESERVER_FOR", "HOSTNAME", "ns1.example"),
+        neighbour("MAIL_FOR", "HOSTNAME", "mx1.example"),
+        neighbour("CHILD_OF", "HOSTNAME", "www.example.test"),
+        neighbour("ALIAS_OF", "HOSTNAME", "alias.example"),
     ]
-    assert len(rels) == 2
-
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper network context"
-    )
-    assert "Announced by 2 ASN(s) — multi-origin (MOAS):" in note["content"]
-    assert "AS100 (ASN A Inc)" in note["content"]
-    assert "AS200 (ASN B Corp)" in note["content"]
-
-
-def test_network_context_dedups_repeated_asn_rows(connector, helper, client):
-    # Whisper can emit multiple rows for the same ASN when the OPTIONAL
-    # MATCHes cross-join (e.g. the IP has multiple BELONGS_TO PREFIXes).
-    # The connector must dedup by ASN nodeId — otherwise we get duplicate
-    # AS SCOs and edges.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    client.execute_cypher.side_effect = _network_context_side_effect(
-        main_rows=[_ip_seed_row()],
-        network_rows=[
-            _network_row(static_prefix="8.8.8.0/24"),
-            _network_row(static_prefix="8.8.0.0/16"),  # same ASN, different PREFIX
-        ],
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    as_scos = [o for o in bundle["objects"] if o["type"] == "autonomous-system"]
-    assert len(as_scos) == 1
-    rels = [
-        o
-        for o in bundle["objects"]
-        if o["type"] == "relationship" and o.get("description") == "ANNOUNCED_BY"
+    graph["contacts"] = [
+        neighbour("REGISTERED_BY", "ORGANIZATION", "Example Inc"),
+        neighbour("HAS_EMAIL", "EMAIL", "admin@example.test"),
     ]
-    assert len(rels) == 1
-
-
-def test_network_context_skipped_for_domain_seed(connector, helper, client):
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.test",
+    graph["links_out"] = [neighbour("LINKS_TO", "HOSTNAME", "out.example")]
+    graph["links_in"] = [neighbour("LINKS_TO", "HOSTNAME", "in.example")]
+    _enrich(connector)
+    assert _relationships(_objects(helper)) == {
+        ("resolves-to", "a-record", DOMAIN, "192.0.2.1"),
+        ("resolves-to", "aaaa-record", DOMAIN, "2001:db8::1"),
+        ("related-to", "cname", DOMAIN, "cdn.example"),
+        ("related-to", "registrar", DOMAIN, "MarkMonitor Inc."),
+        ("related-to", "nameserver-for-domain", DOMAIN, "served.example"),
+        ("related-to", "mail-server-for-domain", DOMAIN, "mailed.example"),
+        ("related-to", "name-server", DOMAIN, "ns1.example"),
+        ("related-to", "mx-server", DOMAIN, "mx1.example"),
+        ("related-to", "subdomain", DOMAIN, "www.example.test"),
+        ("related-to", "cname-pointing-to-seed", DOMAIN, "alias.example"),
+        ("related-to", "registered-by", DOMAIN, "Example Inc"),
+        ("related-to", "whois-email", DOMAIN, "admin@example.test"),
+        ("related-to", "links-to-outbound", DOMAIN, "out.example"),
+        ("related-to", "links-to-inbound", "in.example", DOMAIN),
     }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    connector._process_message(_v7_payload(observable))
-
-    queries = [c.args[0] for c in client.execute_cypher.call_args_list]
-    for q in queries:
-        assert not (
-            "ANNOUNCED_BY" in q and "ROUTES" in q
-        ), f"network-context query unexpectedly fired for Domain-Name: {q}"
 
 
-def test_network_context_skipped_for_asn_seed(connector, helper, client):
-    observable = {
-        "id": "autonomous-system--x",
-        "entity_type": "Autonomous-System",
-        "observable_value": "Google LLC",
-        "number": 15169,
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
-    connector._process_message(_v7_payload(observable))
-
-    queries = [c.args[0] for c in client.execute_cypher.call_args_list]
-    for q in queries:
-        assert not (
-            "ANNOUNCED_BY" in q and "ROUTES" in q
-        ), f"network-context query unexpectedly fired for ASN: {q}"
+def test_domain_uses_ten_charged_lookups(connector, graph):
+    _enrich(connector)
+    charged = [lookup for lookup in graph.asked if lookup != "history"]
+    assert len(charged) == 10
+    assert len(set(charged)) == len(charged)
 
 
-def test_network_context_query_failure_does_not_fail_enrichment(
-    connector, helper, client
-):
-    from connector.exceptions import WhisperTransportError
-
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    main_result = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[_ip_seed_row()],
-        statistics={"executionTimeMs": 2},
-    )
-
-    def _flaky(query, *_args, **_kwargs):
-        if "ANNOUNCED_BY" in query and "ROUTES" in query:
-            raise WhisperTransportError("network-context timeout")
-        return main_result
-
-    client.execute_cypher.side_effect = _flaky
-
-    result = connector._process_message(_v7_payload(observable))
-    assert "Enriched 8.8.8.8" in result
-    helper.send_stix2_bundle.assert_called_once()
-    helper.connector_logger.error.assert_called()
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert not any(o["type"] == "autonomous-system" for o in bundle["objects"])
-
-
-def test_network_context_omits_static_allocation_when_same_as_announced(
-    connector, helper, client
-):
-    # Issue #48 follow-up sanity: if Whisper returns a static PREFIX that
-    # already matches the ANNOUNCED_PREFIX, the Note shouldn't repeat it
-    # under a separate "Static allocation" line — that's pure noise.
-    observable = {
-        "id": "ipv4--x",
-        "entity_type": "IPv4-Addr",
-        "observable_value": "8.8.8.8",
-    }
-    client.execute_cypher.side_effect = _network_context_side_effect(
-        main_rows=[_ip_seed_row()],
-        network_rows=[_network_row(static_prefix="8.8.8.0/24")],  # same as announced
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper network context"
-    )
-    assert "Static allocation" not in note["content"]
-
-
-# --- Dropped-HOSTNAME Note (issue #51) -------------------------------------
-
-
-def test_dropped_hostnames_note_emitted_with_seed_attachment(connector, helper, client):
-    # Main query has a NAMESERVER_FOR edge to an SPF-style invalid HOSTNAME.
-    # The parser drops it (per #47); the connector now ALSO surfaces it
-    # via a Note attached to the seed.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "telus.ca",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "seed", "label": "HOSTNAME", "name": "telus.ca"},
-                "r": {"type": "NAMESERVER_FOR"},
-                "m": {
-                    "nodeId": "ns-invalid",
-                    "label": "HOSTNAME",
-                    "name": "_spf_telus_com.nssi.telus.com",
-                },
-            },
-            {
-                "n": {"nodeId": "seed", "label": "HOSTNAME", "name": "telus.ca"},
-                "r": {"type": "NAMESERVER_FOR"},
-                "m": {
-                    "nodeId": "ns-valid",
-                    "label": "HOSTNAME",
-                    "name": "ns.telus.com",
-                },
-            },
-        ],
-        statistics={"executionTimeMs": 2},
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    notes = [
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note"
-        and o.get("abstract") == "Whisper dropped non-RFC-1035 DNS records"
+def test_current_registrar_wins_over_previous(connector, helper, graph):
+    # The graph names a past registrar by raw text and the current by IANA id.
+    graph["outbound"] = [
+        neighbour("PREV_REGISTRAR", "REGISTRAR", "registrar:MarkMonitor Inc."),
+        neighbour("HAS_REGISTRAR", "REGISTRAR", "iana:292"),
     ]
-    assert len(notes) == 1
-    note = notes[0]
-    assert "_spf_telus_com.nssi.telus.com" in note["content"]
-    assert "Whisper edge: NAMESERVER_FOR" in note["content"]
-    # Sanity: the VALID neighbour must not appear in the dropped list.
-    assert "ns.telus.com" not in note["content"]
-    # Note attached to the seed Domain-Name SCO.
-    seed_id = next(
-        o["id"]
-        for o in bundle["objects"]
-        if o["type"] == "domain-name" and o["value"] == "telus.ca"
-    )
-    assert note["object_refs"] == [seed_id]
-
-
-def test_dropped_hostnames_note_skipped_when_nothing_dropped(connector, helper, client):
-    # Clean enrichment with no underscore-bearing neighbours must not
-    # produce a dropped-records Note — bundle shape unchanged from
-    # pre-#51 behaviour.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "telus.ca",
+    _enrich(connector)
+    objects = _objects(helper)
+    assert _relationships(objects) == {
+        ("related-to", "registrar", DOMAIN, "MarkMonitor Inc.")
     }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "seed", "label": "HOSTNAME", "name": "telus.ca"},
-                "r": {"type": "RESOLVES_TO"},
-                "m": {"nodeId": "ip1", "label": "IPV4", "name": "1.2.3.4"},
-            }
-        ],
-        statistics={},
-    )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    assert not any(
-        o.get("abstract") == "Whisper dropped non-RFC-1035 DNS records"
-        for o in bundle["objects"]
-        if o["type"] == "note"
-    )
+    ids = [o["id"] for o in objects]
+    assert len(ids) == len(set(ids))
 
 
-def test_dropped_hostnames_note_dedupes_same_name_across_rows(
-    connector, helper, client
+def test_pivots_are_capped_and_the_total_is_reported(connector, helper, graph):
+    graph["inbound"] = [
+        neighbour("CHILD_OF", "HOSTNAME", f"h{n}.example.test") for n in range(50)
+    ] + [neighbour("ALIAS_OF", "HOSTNAME", f"a{n}.example") for n in range(30)]
+    graph["count"] = [{"total": 37841}]
+    _enrich(connector)
+    objects = _objects(helper)
+    subdomains = [r for r in _relationships(objects) if r[1] == "subdomain"]
+    assert len(subdomains) == 25
+    content = _note(objects, "Whisper results not shown")
+    assert "37,841 subdomains; showing 25" in content
+    # 30 rows came back below the lookup's own cap, so no count is needed.
+    assert "30 domains with a CNAME to it; showing 25" in content
+    assert graph.asked.count("count") == 1
+
+
+def test_pivot_total_unknown_when_the_count_fails(connector, helper, graph):
+    graph["inbound"] = [
+        neighbour("CHILD_OF", "HOSTNAME", f"h{n}.example.test") for n in range(50)
+    ]
+    graph["count"] = WhisperTransportError("timeout")
+    status = _enrich(connector)
+    content = _note(_objects(helper), "Whisper results not shown")
+    assert "at least 50 subdomains; showing 25" in content
+    assert "failed: count of subdomains" in status
+
+
+def test_web_links_use_the_stored_counts(connector, helper, graph):
+    graph["seed"] = [_seed_row(webOutLinks=0, webInLinks=919229)]
+    graph["links_in"] = [neighbour("LINKS_TO", "HOSTNAME", "in.example")]
+    _enrich(connector)
+    assert "links_out" not in graph.asked
+    content = _note(_objects(helper), "Whisper results not shown")
+    assert "919,229 domains linking to it" in content
+
+
+def test_domain_notes(connector, helper, graph):
+    graph["seed"] = [_seed_row(companyName="Example Inc")]
+    graph["outbound"] = [neighbour("SPF_INCLUDE", "HOSTNAME", "_spf.example.com")]
+    graph["contacts"] = [neighbour("HAS_PHONE", "PHONE", "+15550100")]
+    graph["variants"] = [{"variant": "examp1e.test"}]
+    graph["history"] = [{"rrtype": "A", "value": "192.0.2.9", "current": False}]
+    graph["inbound"] = [neighbour("CHILD_OF", "HOSTNAME", "_dmarc.example.test")]
+    _enrich(connector)
+    objects = _objects(helper)
+    assert "Example Inc" in _note(objects, "Whisper domain profile")
+    assert "_spf.example.com" in _note(objects, "Whisper SPF policy")
+    assert "+15550100" in _note(objects, "Whisper WHOIS phone contacts")
+    assert "examp1e.test" in _note(objects, "Whisper domain variants")
+    assert "192.0.2.9" in _note(objects, "Whisper past DNS records")
+    dropped = _note(objects, "Whisper dropped non-RFC-1035 DNS records")
+    assert "_dmarc.example.test (CHILD_OF)" in dropped
+    # An SPF include is policy, not a name we failed to import.
+    assert "_spf.example.com" not in dropped
+
+
+def test_domain_that_is_its_own_nameserver_ships_no_self_loop(connector, helper, graph):
+    graph["inbound"] = [
+        neighbour("NAMESERVER_FOR", "HOSTNAME", DOMAIN),
+        neighbour("NAMESERVER_FOR", "HOSTNAME", "ns2.example"),
+    ]
+    _enrich(connector)
+    assert _relationships(_objects(helper)) == {
+        ("related-to", "name-server", DOMAIN, "ns2.example")
+    }
+
+
+def test_reenrichment_updates_the_same_objects(connector, helper, graph):
+    graph["seed"] = [_seed_row(popularityRank=10)]
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    _enrich(connector)
+    first = {o["id"] for o in _objects(helper)}
+    helper.send_stix2_bundle.reset_mock()
+    # A number that moved must update the Note, not add a second one.
+    graph["seed"] = [_seed_row(popularityRank=11)]
+    _enrich(connector)
+    assert {o["id"] for o in _objects(helper)} == first
+
+
+# --- IP addresses -----------------------------------------------------------
+
+
+def test_ip_relationships(connector, helper, graph):
+    graph["location"] = [
+        neighbour("RESOLVES_TO", "HOSTNAME", "host.example"),
+        neighbour("SPF_IP", "HOSTNAME", "sender.example"),
+        neighbour("LOCATED_IN", "CITY", "geoname:1", displayName="Berlin (Mitte), DE"),
+        neighbour("HAS_COUNTRY", "COUNTRY", "DE"),
+    ]
+    graph["ptr"] = [neighbour("HAS_PTR", "HOSTNAME", "ptr.example")]
+    graph["network"] = [
+        {"prefix": "192.0.2.0/24", "asn": "AS64500", "orgName": "Example Net"}
+    ]
+    _enrich(connector, "IPv4-Addr", IP)
+    assert _relationships(_objects(helper)) == {
+        ("resolves-to", "RESOLVES_TO", "host.example", IP),
+        ("related-to", "SPF_IP", IP, "sender.example"),
+        ("related-to", "LOCATED_IN", IP, "Berlin, DE"),
+        ("related-to", "HAS_COUNTRY", IP, "DE"),
+        ("related-to", "HAS_PTR", IP, "ptr.example"),
+        ("related-to", "ANNOUNCED_BY", IP, "Example Net"),
+    }
+
+
+def test_network_name_missing_still_ships_the_as(connector, helper, graph):
+    # Issue #103: a missing name must not cost the AS or its relationship.
+    graph["network"] = [{"prefix": "192.0.2.0/24", "asn": "AS64500", "orgName": None}]
+    _enrich(connector, "IPv4-Addr", IP)
+    objects = _objects(helper)
+    [asn] = [o for o in objects if o["type"] == "autonomous-system"]
+    assert asn["number"] == 64500 and "name" not in asn
+    assert "Announced by: AS64500" in _note(objects, "Whisper network context")
+
+
+def test_static_prefix_failure_keeps_the_announcing_network(connector, helper, graph):
+    # Issue #103: the registered prefix fails on its own.
+    graph["network"] = [{"prefix": "192.0.2.0/24", "asn": "AS64500"}]
+    graph["static"] = WhisperTransportError("HTTP 503")
+    status = _enrich(connector, "IPv4-Addr", IP)
+    objects = _objects(helper)
+    assert [o for o in objects if o["type"] == "autonomous-system"]
+    content = _note(objects, "Whisper network context")
+    assert "AS64500" in content and "Registered prefix" not in content
+    assert "failed: registered prefix" in status
+
+
+def test_malformed_network_rows_are_skipped(connector, helper, graph):
+    # Issue #103: a malformed row used to abort the whole enrichment.
+    graph["network"] = ["junk", {"asn": None}, {"asn": "AS64500", "prefix": None}]
+    graph["static"] = [{"prefix": ["192.0.0.0/16"]}, {"prefix": "192.0.0.0/8"}]
+    _enrich(connector, "IPv4-Addr", IP)
+    content = _note(_objects(helper), "Whisper network context")
+    assert "AS64500" in content
+    assert "Registered prefix: 192.0.0.0/8" in content
+
+
+def test_several_announcers_become_several_as(connector, helper, graph):
+    graph["network"] = [
+        {"prefix": "192.0.2.0/24", "asn": "AS64500", "isMoas": True},
+        {"prefix": "192.0.2.0/24", "asn": "AS64501", "isMoas": True},
+        {"prefix": "192.0.0.0/16", "asn": "AS64500"},
+    ]
+    _enrich(connector, "IPv4-Addr", IP)
+    objects = _objects(helper)
+    numbers = [o["number"] for o in objects if o["type"] == "autonomous-system"]
+    assert numbers == [64500, 64501]
+
+
+# --- Autonomous systems -----------------------------------------------------
+
+
+def test_as_enrichment(connector, helper, graph):
+    graph["asn_seed"] = [{"name": "AS64500", "orgName": "Example Net", "asRank": 7}]
+    graph["asn_neighbours"] = [
+        neighbour("BGP_NEIGHBOR", "ASN", "AS64501", orgName="Peer Net"),
+        neighbour("HAS_COUNTRY", "COUNTRY", "NL"),
+    ]
+    _enrich(connector, "Autonomous-System", "Example Net", number=64500)
+    objects = _objects(helper)
+    assert _relationships(objects) == {
+        ("related-to", "BGP_NEIGHBOR", "Example Net", "Peer Net"),
+        ("related-to", "HAS_COUNTRY", "Example Net", "NL"),
+    }
+    assert "CAIDA AS rank: 7" in _note(objects, "Whisper network profile")
+    assert '"AS64500"' in graph.queries["asn_seed"]
+    assert "identify" not in graph.asked
+
+
+# --- Threat verdicts → Indicators (issue #32) --------------------------------
+
+
+def _indicators(objects):
+    return [o for o in objects if o["type"] == "indicator"]
+
+
+def test_flagged_seed_becomes_an_indicator(connector, helper, graph):
+    graph["seed"] = [
+        _seed_row(
+            verdictLevel="CRITICAL",
+            verdictScore=60.0,
+            verdictCoverage="malicious-evidenced",
+            threatFirstSeen=1772634519000,
+            threatLastSeen=1787755487594,
+        )
+    ]
+    _enrich(connector, "IPv4-Addr", IP)
+    objects = _objects(helper)
+    [indicator] = _indicators(objects)
+    assert indicator["pattern"] == f"[ipv4-addr:value = '{IP}']"
+    # OpenCTI sets the confidence itself, from the connector user.
+    assert "confidence" not in indicator
+    assert indicator["x_opencti_score"] == 90
+    # An import only adds labels, so a level in the label would never go away.
+    assert indicator["labels"] == ["whisper:malicious-evidenced"]
+    # OpenCTI refuses an update that carries these to a normal connector account.
+    assert "opencti_upsert_operations" not in indicator
+    # OpenCTI counts the expiry from valid_from, so it is the last listing.
+    assert indicator["valid_from"].startswith("2026-08-26")
+    assert "First listed on 2026-03-04" in indicator["description"]
+    [seed] = [o for o in objects if o["type"] == "ipv4-addr"]
+    links = [
+        (o["source_ref"], o["target_ref"])
+        for o in objects
+        if o.get("relationship_type") == "based-on"
+    ]
+    assert links == [(indicator["id"], seed["id"])]
+
+
+def test_flagged_neighbour_becomes_an_indicator(connector, helper, graph):
+    graph["outbound"] = [
+        neighbour(
+            "RESOLVES_TO",
+            "IPV4",
+            "192.0.2.1",
+            verdictLevel="HIGH",
+            verdictCoverage=EVIDENCED,
+        ),
+        neighbour(
+            "RESOLVES_TO",
+            "IPV4",
+            "192.0.2.2",
+            verdictLevel="LOW",
+            verdictCoverage=EVIDENCED,
+        ),
+    ]
+    _enrich(connector)
+    [indicator] = _indicators(_objects(helper))
+    assert indicator["name"] == "192.0.2.1"
+
+
+@pytest.mark.parametrize(
+    ("level", "coverage"),
+    [
+        ("LOW", "malicious-evidenced"),
+        ("NONE", "listing-stopped"),
+        ("UNKNOWN", "no-data"),
+        (None, None),
+        # Public resolvers sit on many lists; the allowlist overrides them.
+        ("HIGH", "known-clean"),
+        # Evidence that points both ways is for a person to decide.
+        ("HIGH", "ambiguous"),
+    ],
+)
+def test_weak_or_allowlisted_verdicts_create_no_indicator(
+    connector, helper, graph, level, coverage
 ):
-    # The same invalid HOSTNAME may appear in multiple rows (e.g. once
-    # via NAMESERVER_FOR, once via MAIL_FOR). The Note must list it
-    # exactly once — the first edge type wins so the content is stable.
-    observable = {
-        "id": "domain-name--x",
-        "entity_type": "Domain-Name",
-        "value": "example.com",
-    }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"],
-        rows=[
-            {
-                "n": {"nodeId": "seed", "label": "HOSTNAME", "name": "example.com"},
-                "r": {"type": "NAMESERVER_FOR"},
-                "m": {"nodeId": "bad", "label": "HOSTNAME", "name": "_spf.example.com"},
-            },
-            {
-                "n": {"nodeId": "seed", "label": "HOSTNAME", "name": "example.com"},
-                "r": {"type": "MAIL_FOR"},
-                "m": {"nodeId": "bad", "label": "HOSTNAME", "name": "_spf.example.com"},
-            },
-        ],
-        statistics={},
+    graph["seed"] = [_seed_row(verdictLevel=level, verdictCoverage=coverage)]
+    graph["ptr"] = [neighbour("HAS_PTR", "HOSTNAME", "ptr.example")]
+    _enrich(connector, "IPv4-Addr", IP)
+    assert _indicators(_objects(helper)) == []
+
+
+@pytest.mark.parametrize(("setting", "count"), [("OFF", 0), ("HIGH", 1), ("LOW", 2)])
+def test_indicator_level_is_configurable(
+    helper, client, graph, make_config, setting, count
+):
+    config = make_config(indicator_min_level=setting)
+    connector = WhisperConnector(helper=helper, config=config, client=client)
+    graph["outbound"] = [
+        neighbour(
+            "RESOLVES_TO",
+            "IPV4",
+            "192.0.2.1",
+            verdictLevel="HIGH",
+            verdictCoverage=EVIDENCED,
+        ),
+        neighbour(
+            "RESOLVES_TO",
+            "IPV4",
+            "192.0.2.2",
+            verdictLevel="LOW",
+            verdictCoverage=EVIDENCED,
+        ),
+    ]
+    _enrich(connector)
+    assert len(_indicators(_objects(helper))) == count
+
+
+def test_threat_actor_is_linked_without_an_author(connector, helper, graph):
+    graph["seed"] = [_seed_row(actors=[{"id": "G0016", "name": "APT29"}])]
+    _enrich(connector)
+    objects = _objects(helper)
+    [actor] = [o for o in objects if o["type"] == "intrusion-set"]
+    # The actor belongs to the MITRE connector; Whisper only adds the link.
+    assert "created_by_ref" not in actor
+    assert ("related-to", "threat-actor-attribution", DOMAIN, "APT29") in (
+        _relationships(objects)
     )
-    connector._process_message(_v7_payload(observable))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note"
-        and o.get("abstract") == "Whisper dropped non-RFC-1035 DNS records"
-    )
-    # The dropped name must appear exactly once in the body.
-    assert note["content"].count("_spf.example.com") == 1
 
 
-# --- v7 callback shape: TLP marking check (issue #65) ----------------------
+# --- Quota, entitlement and failures (issue #115) ----------------------------
+
+
+def test_low_quota_finishes_and_logs_what_it_skipped(connector, helper, graph):
+    graph.quota = Quota(hourly_remaining=2)
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    status = _enrich(connector)
+    assert [a for a in graph.asked if a != "history"] == ["seed", "outbound"]
+    assert _objects(helper)
+    assert "skipped to stay within quota" in status
+    assert "lookalike domains" in status
+    message, meta = helper.connector_logger.warning.call_args[0]
+    assert message == "Whisper lookups skipped"
+    assert "lookalike domains" in meta["lookups"]
+
+
+def test_spent_quota_stops_with_a_clear_message(connector, helper, graph):
+    graph.quota = Quota(hourly_remaining=0, hourly_reset_at="2026-12-22T23:00:00Z")
+    with pytest.raises(WhisperQuotaError, match="hourly.*resets at 2026-12-22T23"):
+        _enrich(connector)
+    assert graph.asked == []
+    helper.send_stix2_bundle.assert_not_called()
+
+
+def test_missing_contact_entitlement_keeps_the_rest(connector, helper, graph):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    graph["contacts"] = WhisperEntitlementError("not entitled to contact data")
+    status = _enrich(connector)
+    assert "not in the key's plan: WHOIS contacts" in status
+    assert "variants" in graph.asked
+    assert _objects(helper)
+
+
+def test_rejected_key_fails_the_enrichment(connector, helper, graph):
+    graph.quota = WhisperAuthError("rejected the API key")
+    with pytest.raises(WhisperAuthError):
+        _enrich(connector)
+    helper.send_stix2_bundle.assert_not_called()
+
+
+def test_outage_is_an_error_not_an_empty_result(connector, helper, graph):
+    for lookup in ("seed", "outbound", "inbound"):
+        graph[lookup] = WhisperTransportError("HTTP 503")
+    with pytest.raises(WhisperTransportError):
+        _enrich(connector)
+    helper.send_stix2_bundle.assert_not_called()
+
+
+# --- TLP ceiling ------------------------------------------------------------
 
 
 def test_tlp_check_refuses_when_marking_exceeds_max_tlp(helper, client, make_config):
@@ -1409,9 +550,6 @@ def test_tlp_check_allows_marking_at_or_below_max_tlp(connector, client):
         "observable_value": "8.8.8.8",
         "objectMarking": [{"definition_type": "TLP", "definition": "TLP:AMBER"}],
     }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
     result = connector._process_message(_v7_payload(observable))
     assert "No Whisper data" in result  # ran the query, got nothing
     client.execute_cypher.assert_called()
@@ -1428,9 +566,6 @@ def test_tlp_check_ignores_non_tlp_markings(connector, client):
             {"definition_type": "statement", "definition": "Some statement"},
         ],
     }
-    client.execute_cypher.return_value = CypherResult(
-        columns=["n", "r", "m"], rows=[], statistics={}
-    )
     result = connector._process_message(_v7_payload(observable))
     # Got through the TLP gate to the enrichment path.
     assert "No Whisper data" in result
@@ -1508,189 +643,157 @@ def test_playbook_chain_with_no_stix_objects_returns_status_no_send(
     helper.send_stix2_bundle.assert_not_called()
 
 
-# --- Targeted Domain-Name enrichment: acceptance-criteria coverage (#61) ----
+REPORT = {
+    "type": "report",
+    "id": "report--1",
+    "name": "Incident",
+    "object_refs": ["domain-name--1"],
+}
 
 
-def _domain_obs(value="example.test"):
-    return {"id": "domain-name--x", "entity_type": "Domain-Name", "value": value}
+PLAYBOOK_SEED = {
+    "type": "domain-name",
+    "id": stix2.DomainName(value=DOMAIN).id,
+    "value": DOMAIN,
+    "x_opencti_score": 80,
+    "object_marking_refs": ["marking-definition--1"],
+}
 
 
-def test_domain_direct_facts_emit_stable_descriptions(connector, helper, client):
-    # AC #4: relationship descriptions are stable, human-readable category
-    # names (a-record, mx-server, name-server, registrar, whois-email) — not
-    # raw Whisper edge types. A/AAAA stay native resolves-to.
-    client.execute_cypher.side_effect = _domain_side_effect(
-        direct={
-            "a-record": [_hm_row("example.test", "seed", "ip-a", "IPV4", "1.2.3.4")],
-            "mx-server": [
-                _hm_row("example.test", "seed", "mx1", "HOSTNAME", "mx.example.test")
-            ],
-            "name-server": [
-                _hm_row("example.test", "seed", "ns1", "HOSTNAME", "ns.example.test")
-            ],
-            "registrar": [
-                _hm_row("example.test", "seed", "reg1", "REGISTRAR", "MarkMonitor Inc.")
-            ],
-            "whois-email": [
-                _hm_row("example.test", "seed", "em1", "EMAIL", "abuse@example.test")
-            ],
-        },
-    )
-    connector._process_message(_v7_payload(_domain_obs()))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    by_desc = {r.get("description"): r for r in rels}
-    assert {"a-record", "mx-server", "name-server", "registrar", "whois-email"} <= set(
-        by_desc
-    )
-    assert by_desc["a-record"]["relationship_type"] == "resolves-to"
-    assert by_desc["mx-server"]["relationship_type"] == "related-to"
-    assert by_desc["registrar"]["relationship_type"] == "related-to"
-
-
-def test_domain_spf_and_phone_summarized_as_notes(connector, helper, client):
-    # AC #5: data without a clean SCO (SPF policy, WHOIS phone) is summarized
-    # in Notes rather than silently dropped.
-    client.execute_cypher.side_effect = _domain_side_effect(
-        spf_rows=[
-            {"spfType": "SPF_INCLUDE", "target": "_spf.google.com"},
-            {"spfType": "SPF_IP", "target": "192.0.2.0/24"},
-        ],
-        phone_rows=[{"phone": "+1.5555550100"}],
-    )
-    connector._process_message(_v7_payload(_domain_obs()))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    abstracts = {o.get("abstract") for o in bundle["objects"] if o["type"] == "note"}
-    assert "Whisper SPF policy" in abstracts
-    assert "Whisper WHOIS phone contacts" in abstracts
-    spf = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o["abstract"] == "Whisper SPF policy"
-    )
-    assert "_spf.google.com" in spf["content"]
-    phone = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o["abstract"] == "Whisper WHOIS phone contacts"
-    )
-    assert "+1.5555550100" in phone["content"]
-
-
-def test_domain_pivot_overflow_note_reports_total_and_displayed(
-    connector, helper, client
-):
-    # AC #6: a capped pivot whose true count exceeds the cap produces a Note
-    # carrying the total and the displayed count.
-    client.execute_cypher.side_effect = _domain_side_effect(
-        counts={"subdomain": 20_957_725},
-    )
-    connector._process_message(_v7_payload(_domain_obs()))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper subdomain overflow"
-    )
-    assert "20,957,725" in note["content"]
-    assert "showing first 25" in note["content"]
-    assert "subdomains of example.test" in note["content"]
-
-
-def test_domain_lookalikes_note_lists_existing_variants(connector, helper, client):
-    # AC #15: registered lookalikes surface in a "Whisper domain variants"
-    # Note with method + confidence, flagged as existence-not-malice.
-    client.execute_cypher.side_effect = _domain_side_effect(
-        variant_names=["example.com"],  # a TLD-swap variant that "exists"
-    )
-    connector._process_message(_v7_payload(_domain_obs()))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    note = next(
-        o
-        for o in bundle["objects"]
-        if o["type"] == "note" and o.get("abstract") == "Whisper domain variants"
-    )
-    assert "example.com" in note["content"]
-    assert "tld-swap" in note["content"]
-    assert "not a malice verdict" in note["content"]
-
-
-def test_domain_enrichment_is_idempotent(connector, helper, client):
-    # AC #7: re-running the same enrichment produces the same STIX object IDs
-    # and no duplicates.
-    def fresh_side_effect():
-        return _domain_side_effect(
-            direct={
-                "a-record": [
-                    _hm_row("example.test", "seed", "ip-a", "IPV4", "1.2.3.4")
-                ],
-                "mx-server": [
-                    _hm_row(
-                        "example.test", "seed", "mx1", "HOSTNAME", "mx.example.test"
-                    )
-                ],
-            },
-            counts={"subdomain": 100},
-            threat_rows=[{"threatScore": 2.0, "threatLevel": "LOW", "feedName": None}],
-            variant_names=["example.com"],
-        )
-
-    client.execute_cypher.side_effect = fresh_side_effect()
-    connector._process_message(_v7_payload(_domain_obs()))
-    first = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    first_ids = sorted(o["id"] for o in first["objects"])
-
-    helper.send_stix2_bundle.reset_mock()
-    client.execute_cypher.side_effect = fresh_side_effect()
-    connector._process_message(_v7_payload(_domain_obs()))
-    second = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    second_ids = sorted(o["id"] for o in second["objects"])
-
-    assert first_ids == second_ids
-    # No duplicate IDs within a single bundle.
-    assert len(first_ids) == len(set(first_ids))
-
-
-def test_current_registrar_wins_when_node_is_also_previous_registrar(
-    connector, helper, client
-):
-    # Regression: a registrar that is BOTH the current registrar and a
-    # historical one is the SAME Whisper REGISTRAR node under HAS_REGISTRAR
-    # and PREV_REGISTRAR. Both emit a related-to edge to that node; the
-    # converter keys relationships off (source, target, type) — description
-    # excluded — so without dedup they collide and `previous-registrar`
-    # (emitted later) silently overwrites `registrar`. The connector must
-    # keep the current-state `registrar` description and still emit the
-    # genuinely-previous-only registrar separately.
-    shared = _hm_row(
-        "example.test", "seed", "reg-shared", "REGISTRAR", "registrar:MarkMonitor Inc."
-    )
-    prev_only = _hm_row(
-        "example.test", "seed", "reg-old", "REGISTRAR", "registrar:Gandi SAS"
-    )
-    client.execute_cypher.side_effect = _domain_side_effect(
-        direct={
-            "registrar": [shared],
-            "previous-registrar": [shared, prev_only],
-        },
-    )
-    connector._process_message(_v7_payload(_domain_obs()))
-
-    bundle = json.loads(helper.send_stix2_bundle.call_args[0][0])
-    rels = [o for o in bundle["objects"] if o["type"] == "relationship"]
-    by_target = {}
-    id_by_whisper = {  # identity SCO id is UUIDv5; map via name to assert target
-        o["name"]: o["id"] for o in bundle["objects"] if o["type"] == "identity"
+def _playbook(connector, entity_type="Domain-Name", value=DOMAIN, **extra):
+    """Run one playbook step whose bundle holds the seed and a report."""
+    seed = dict(PLAYBOOK_SEED)
+    observable = {
+        "id": "x",
+        "entity_type": entity_type,
+        "observable_value": value,
+        **extra,
     }
-    for r in rels:
-        by_target.setdefault(r["target_ref"], []).append(r.get("description"))
-    shared_descs = by_target.get(id_by_whisper["MarkMonitor Inc."], [])
-    prev_descs = by_target.get(id_by_whisper["Gandi SAS"], [])
-    # Exactly one edge to the shared node, described as current registrar.
-    assert shared_descs == ["registrar"]
-    # The previous-only registrar still surfaces as previous-registrar.
-    assert prev_descs == ["previous-registrar"]
+    payload = _v7_payload(observable, event_type=None, stix_objects=[REPORT, seed])
+    return seed, connector._process_message(payload)
+
+
+def test_playbook_keeps_the_objects_it_received(connector, helper, graph):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    seed, _ = _playbook(connector)
+    objects = _objects(helper)
+    assert REPORT in objects
+    [sent_seed] = [o for o in objects if o["id"] == seed["id"]]
+    assert sent_seed.items() >= seed.items()
+    assert "192.0.2.1" in {o.get("value") for o in objects}
+
+
+@pytest.mark.parametrize(
+    ("observable", "status"),
+    [
+        ({}, "No Whisper data"),
+        ({"value": None}, "no value to enrich"),
+        (
+            {"objectMarking": [{"definition_type": "TLP", "definition": "TLP:RED"}]},
+            "exceeds connector.max_tlp",
+        ),
+    ],
+)
+def test_playbook_goes_on_when_whisper_adds_nothing(
+    helper, client, make_config, observable, status
+):
+    connector = WhisperConnector(
+        helper=helper,
+        config=make_config(connector_overrides={"max_tlp": "TLP:AMBER"}),
+        client=client,
+    )
+    seed, returned = _playbook(connector, **observable)
+    assert status in returned
+    assert _objects(helper) == [REPORT, seed]
+
+
+def _spend_quota(graph):
+    graph.quota = Quota(hourly_remaining=0, hourly_reset_at="2026-12-22T23:00:00Z")
+
+
+def _reject_key(graph):
+    graph.quota = WhisperAuthError("rejected the API key")
+
+
+def _break_graph(graph):
+    for lookup in ("seed", "outbound", "inbound"):
+        graph[lookup] = WhisperTransportError("HTTP 503")
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (_spend_quota, WhisperQuotaError),
+        (_reject_key, WhisperAuthError),
+        (_break_graph, WhisperTransportError),
+    ],
+)
+def test_playbook_goes_on_when_whisper_fails(connector, helper, graph, failure, error):
+    # The work still ends in error, but the next step gets its bundle once.
+    failure(graph)
+    with pytest.raises(error):
+        _playbook(connector)
+    assert _objects(helper) == [REPORT, PLAYBOOK_SEED]
+
+
+def test_playbook_goes_on_when_the_answer_cannot_be_mapped(
+    connector, helper, graph, monkeypatch
+):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+
+    def unmappable(*_args, **_kwargs):
+        raise StixMappingError("no STIX type")
+
+    monkeypatch.setattr("connector.connector.build_bundle", unmappable)
+    with pytest.raises(StixMappingError):
+        _playbook(connector)
+    assert _objects(helper) == [REPORT, PLAYBOOK_SEED]
+
+
+def test_playbook_bundle_that_failed_to_send_is_not_sent_again(
+    connector, helper, graph
+):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    helper.send_stix2_bundle.side_effect = RuntimeError("queue closed")
+    with pytest.raises(RuntimeError):
+        _playbook(connector)
+    helper.send_stix2_bundle.assert_called_once()
+
+
+def test_full_lookups_are_reported_for_addresses(connector, helper, graph):
+    graph["location"] = [
+        neighbour("RESOLVES_TO", "HOSTNAME", f"h{i}.example") for i in range(50)
+    ]
+    _enrich(connector, "IPv4-Addr", IP)
+    content = _note(_objects(helper), "Whisper results not shown")
+    assert "at least 50 hostnames that resolve to it; showing 50" in content
+
+
+def test_full_dns_history_is_reported_even_when_all_is_current(
+    connector, helper, graph
+):
+    graph["history"] = [
+        {"rrtype": "A", "value": f"192.0.2.{i}", "current": True} for i in range(200)
+    ]
+    _enrich(connector)
+    content = _note(_objects(helper), "Whisper results not shown")
+    assert "more DNS history than the 200 records read" in content
+
+
+def test_odd_rows_do_not_lose_the_enrichment(connector, helper, graph):
+    graph["seed"] = [
+        _seed_row(
+            verdictLevel="HIGH",
+            verdictCoverage=EVIDENCED,
+            threatFirstSeen=10**20,
+            threatLastSeen=10**20,
+            actors=[{"name": 7}, {"name": None}],
+        )
+    ]
+    graph["contacts"] = [{"rel": "HAS_PHONE", "label": "PHONE"}]
+    graph["history"] = [
+        {"rrtype": "A", "value": "192.0.2.1", "current": False, "lastObserved": "2026"},
+        {"rrtype": "A", "value": "192.0.2.2", "current": False, "lastObserved": 5},
+    ]
+    assert _enrich(connector).startswith("Enriched")
+    assert any(o["type"] == "indicator" for o in _objects(helper))
