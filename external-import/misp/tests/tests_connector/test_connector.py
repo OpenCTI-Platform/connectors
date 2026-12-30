@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from copy import deepcopy
@@ -20,7 +21,7 @@ from connectors_sdk import (
 from datasize import DataSize
 from exceptions import MispWorkProcessingError
 from freezegun import freeze_time
-from pycti import OpenCTIConnectorHelper
+from pycti import OpenCTIConnectorHelper, OpenCTIStix2Splitter
 from pycti.connector.opencti_connector_helper import ConnectorInfo
 from pycti.utils.opencti_logger import logger
 
@@ -2416,6 +2417,235 @@ def test_process_bundle_in_batch_checkpoint_skips_no_object_when_send_fails(
     assert {obj.id for obj in bundle_objects} <= set(sent_ids)
     assert sent_ids[3:6] == [author.id, bundle_objects[2].id, bundle_objects[3].id]
     assert state["remaining_objects_count"] == 0
+
+
+# --------------------------------------------------------------------------- #
+#  Report of an event split into several batches
+# --------------------------------------------------------------------------- #
+
+
+def _make_report(objects: list, **kwargs) -> stix2.Report:
+    published = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    return stix2.Report(
+        id=pycti.Report.generate_id(name="event", published=published),
+        name="event",
+        published=published,
+        object_refs=objects,
+        custom_properties={
+            "x_opencti_files": [{"name": "sample.txt", "data": "c2FtcGxl"}]
+        },
+        **kwargs,
+    )
+
+
+def _make_note(report: stix2.Report) -> stix2.Note:
+    created = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    return stix2.Note(
+        id=pycti.Note.generate_id(created=created, content="event report"),
+        created=created,
+        content="event report",
+        object_refs=[report],
+    )
+
+
+def _get_imported_objects(bundle: list) -> dict[str, dict]:
+    """Return the objects that the workers import, by ID: pycti removes the
+    references to the objects that are not in the bundle when it sends it."""
+    bundle_json = stix2.Bundle(objects=bundle, allow_custom=True).serialize()
+    _, _, split_bundles = OpenCTIStix2Splitter().split_bundle_with_expectations(
+        bundle_json, cleanup_inconsistent_bundle=True
+    )
+    imported = [
+        obj
+        for split_bundle in split_bundles
+        for obj in json.loads(split_bundle)["objects"]
+    ]
+    assert len({obj["id"] for obj in imported}) == len(imported)
+    return {obj["id"]: obj for obj in imported}
+
+
+@pytest.fixture
+def two_objects_batches_connector(mock_opencti_connector_helper, mock_py_misp) -> Misp:
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["datetime_attribute"] = "timestamp"
+    config_dict["misp"]["batch_count"] = 2
+    return fake_misp_connector(config_dict)
+
+
+def test_process_bundle_in_batch_links_the_objects_of_every_batch_to_the_report(
+    two_objects_batches_connector,
+):
+    entities = [_make_identity(name=f"entity-{i}") for i in range(1, 6)]
+    report = _make_report(entities)
+    bundles: list[list] = []
+
+    _run_bundle_with_real_batch_processor(
+        two_objects_batches_connector,
+        _make_timestamp_event("31"),
+        [*entities, report],
+        _make_identity(name="author"),
+        {},
+        lambda work_id, bundle: bundles.append(bundle),
+    )
+
+    report_refs = [
+        _get_imported_objects(bundle)[report.id]["object_refs"] for bundle in bundles
+    ]
+    assert report_refs == [
+        [entities[0].id, entities[1].id],
+        [entities[2].id, entities[3].id],
+        [entities[4].id],
+    ]
+
+
+def test_process_bundle_in_batch_links_the_sent_objects_when_the_event_is_interrupted(
+    two_objects_batches_connector,
+):
+    entities = [_make_identity(name=f"entity-{i}") for i in range(1, 6)]
+    report = _make_report(entities)
+    bundles: list[list] = []
+
+    def send_once_then_fail(work_id, bundle):
+        if bundles:
+            raise ConnectionError("rabbitmq unreachable")
+        bundles.append(bundle)
+
+    with pytest.raises(MispWorkProcessingError):
+        _run_bundle_with_real_batch_processor(
+            two_objects_batches_connector,
+            _make_timestamp_event("32"),
+            [*entities, report],
+            _make_identity(name="author"),
+            {},
+            send_once_then_fail,
+        )
+
+    imported = _get_imported_objects(bundles[0])
+    assert imported[report.id]["object_refs"] == [entities[0].id, entities[1].id]
+
+
+def test_process_bundle_in_batch_keeps_the_report_of_a_note_sent_after_it(
+    two_objects_batches_connector,
+):
+    entities = [_make_identity(name="entity-1")]
+    report = _make_report(entities)
+    note = _make_note(report)
+    bundles: list[list] = []
+
+    _run_bundle_with_real_batch_processor(
+        two_objects_batches_connector,
+        _make_timestamp_event("33"),
+        [*entities, report, note],
+        _make_identity(name="author"),
+        {},
+        lambda work_id, bundle: bundles.append(bundle),
+    )
+
+    assert len(bundles) == 2
+    assert _get_imported_objects(bundles[1])[note.id]["object_refs"] == [report.id]
+
+
+def test_process_bundle_in_batch_sends_the_files_of_the_report_once(
+    two_objects_batches_connector,
+):
+    entities = [_make_identity(name=f"entity-{i}") for i in range(1, 6)]
+    report = _make_report(entities)
+    bundles: list[list] = []
+
+    _run_bundle_with_real_batch_processor(
+        two_objects_batches_connector,
+        _make_timestamp_event("34"),
+        [*entities, report],
+        _make_identity(name="author"),
+        {},
+        lambda work_id, bundle: bundles.append(bundle),
+    )
+
+    reports = [obj for bundle in bundles for obj in bundle if obj["id"] == report.id]
+    assert len(reports) == len(bundles) == 3
+    assert ["x_opencti_files" in obj for obj in reports] == [False, False, True]
+
+
+def test_process_bundle_in_batch_does_not_copy_the_report_of_a_single_batch(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    entities = [_make_identity(name=f"entity-{i}") for i in range(1, 6)]
+    report = _make_report(entities)
+    author = _make_identity(name="author")
+    bundles: list[list] = []
+
+    _run_bundle_with_real_batch_processor(
+        fake_misp_connector(minimal_config_dict),
+        _make_timestamp_event("35"),
+        [*entities, report],
+        author,
+        {},
+        lambda work_id, bundle: bundles.append(bundle),
+    )
+
+    assert bundles == [[author, *entities, report]]
+
+
+def test_process_bundle_in_batch_counts_the_report_in_the_batch_size(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["batch_size_limit"] = "5KB"
+    entities = [_make_identity(name=f"entity-{i}") for i in range(1, 41)]
+    report = _make_report(entities)
+    bundles: list[list] = []
+
+    _run_bundle_with_real_batch_processor(
+        fake_misp_connector(config_dict),
+        _make_timestamp_event("36"),
+        [*entities, report],
+        _make_identity(name="author"),
+        {},
+        lambda work_id, bundle: bundles.append(bundle),
+    )
+
+    # The split does not count the first entity of the chunks after the first one
+    max_size = DataSize("5KB") + max(len(entity.serialize()) for entity in entities)
+    linked_ids = set()
+    for bundle in bundles:
+        assert sum(len(obj.serialize()) for obj in bundle) <= max_size
+        linked_ids.update(_get_imported_objects(bundle)[report.id]["object_refs"])
+    assert linked_ids == {entity.id for entity in entities}
+
+
+def test_process_bundle_in_batch_reads_the_report_references_once_per_event(
+    two_objects_batches_connector,
+):
+    """Reading them for every batch is quadratic on an event with many objects."""
+
+    class CountingList(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    def count_reads(entities_count: int) -> tuple[int, int]:
+        entities = [_make_identity(name=f"entity-{i}") for i in range(entities_count)]
+        report = _make_report(entities)
+        report_refs = CountingList(report.object_refs)
+        report._inner["object_refs"] = report_refs
+        bundles: list[list] = []
+        _run_bundle_with_real_batch_processor(
+            two_objects_batches_connector,
+            _make_timestamp_event("37"),
+            [*entities, report],
+            _make_identity(name="author"),
+            {},
+            lambda work_id, bundle: bundles.append(bundle),
+        )
+        return len(bundles), report_refs.reads
+
+    few_batches, few_batches_reads = count_reads(5)
+    many_batches, many_batches_reads = count_reads(41)
+
+    assert (few_batches, many_batches) == (3, 21)
+    assert many_batches_reads == few_batches_reads
 
 
 def test_process_bundle_in_batch_checkpoint_saved_only_after_successful_flush(
