@@ -126,6 +126,9 @@ class ExportFileCsv:
                 return value["value"] or ""
             if "observable_value" in value:
                 return value["observable_value"] or ""
+            # Workflow status: {"id": ..., "template": {"name": ...}}
+            if isinstance(value.get("template"), dict):
+                return value["template"].get("name") or ""
             return ""
         return ""
 

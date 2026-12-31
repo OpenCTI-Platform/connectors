@@ -245,6 +245,32 @@ class TestExportDictListToCsv:
             == "https://example.com/a,T1059,internal"
         )
 
+    def test_workflow_status_exports_its_name(self):
+        # GIVEN a case whose workflow status nests its name under `template`
+        connector = _make_connector()
+        data = [
+            {
+                "id": "case-1",
+                "name": "Case 1",
+                "status": {
+                    "id": "status-1",
+                    "template": {"name": "IN_PROGRESS", "color": "#000"},
+                },
+            }
+        ]
+
+        # WHEN exporting it to CSV
+        rows = list(
+            csv.reader(
+                io.StringIO(connector.export_dict_list_to_csv(data)),
+                delimiter=";",
+            )
+        )
+
+        # THEN the status column holds the status name (#6128)
+        headers = rows[0]
+        assert rows[1][headers.index("status")] == "IN_PROGRESS"
+
 
 class TestRenderValue:
     @pytest.mark.parametrize(
@@ -264,6 +290,10 @@ class TestRenderValue:
             ({"name": "n"}, "n"),
             ({"value": "v"}, "v"),
             ({"observable_value": "o"}, "o"),
+            # Workflow status: the name is nested under its template (#6128)
+            ({"id": "s1", "template": {"name": "NEW", "color": "#fff"}}, "NEW"),
+            ({"id": "s1", "template": {"name": None}}, ""),
+            ({"id": "s1", "template": None}, ""),
             ({"other": "x"}, ""),
             (None, ""),
         ],
