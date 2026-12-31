@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: trukno
+  path: external-import/trukno
+  data_source: TruKno breach intelligence API (api.trukno.com/v2)
+datasource_hint: data-providers/external-import/trukno/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: breach
+    main_artefact: report
+    stream_signal: "single feed: breaches listed then fetched by id, src/trukno_connector/runtime.py:90,116"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{TRUKNO_API_BASE_URL}/breaches/list"
+        role: listing
+        ref: "src/trukno_connector/client.py:60-98"
+      - method: GET
+        url: "{TRUKNO_API_BASE_URL}/breaches/{breach_id}"
+        role: lookup_by_id
+        ref: "src/trukno_connector/client.py:115"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "No update timestamp in the v2 payload (README.md:122-128); the list is however sorted by updatedate (client.py:71), which suggests breaches can be updated. Nothing states it."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/trukno_connector/client.py:115"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/trukno_connector/client.py:60-98"
+      filter_complete: false
+      rationale: |
+        The listing filters with start_date / end_date on the breach publication
+        date (client.py:60-98) and returns summaries (_id, date); the connector
+        keeps only ids and dates, then fetches each breach by id (client.py:115,
+        runtime.py:116). The filter is on the publication date and mutability is
+        unknown (graded as mutable), so the filter is not complete and the
+        listing does not count: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/trukno_connector/client.py:115"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/trukno_connector/client.py:60-98"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found (api.trukno.com/v2 is behind a key,
+        trukno.com redirects to a vendor home page without API docs). Available
+        equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=100 per page, paged with page number (client.py:66)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://trukno.com
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://api.trukno.com/v2
+    found_in: "src/trukno_connector/settings.py:45"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Is there an update timestamp or change feed (the list is sorted by updatedate, client.py:71) that would allow a complete filter on updates?
+  - Are breaches modified after publication (mutability unknown)?
+  - Is there public API documentation for api.trukno.com/v2, including a maximum lookback and whether end_date is inclusive?

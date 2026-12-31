@@ -1,0 +1,274 @@
+schema_version: 4
+connector:
+  name: citalid
+  path: external-import/citalid
+  data_source: Citalid (Risk Intelligence Center API, customer sub-domain)
+  provider_class: CitalidStixDataProvider
+  summary: >-
+    Logs in to the customer's Citalid instance (OAuth2 password grant), lists the
+    published STIX bundle versions of the Citalid CTI dataset and downloads each
+    version not yet imported, forwarding the STIX bundle as is to OpenCTI.
+
+manifest:
+  title: Citalid
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors
+    - type: campaign
+      as_stated: campaigns
+    - type: unknown
+      as_stated: "adversary intelligence (latest Citalid CTI dataset in stix bundle format)"
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files, flat_file]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/citalid_api.py:50"
+  refresh: |
+    The version index (endpoint 2) is re-downloaded in full on every run,
+    every CONNECTOR_DURATION_PERIOD (default 1 hour, settings.py:32-35; README and
+    config sample suggest P1D). New versions are detected on the client side by
+    comparing the YYYYMMDD prefix of the version id with the last loaded one
+    (src/connector/connector.py:33-39). Each version bundle (endpoint 3) is then
+    downloaded once. No ETag / Last-Modified handling. The version metadata may
+    carry other fields (only "id" is read). Bundle size is unknown.
+  rationale: |
+    The dataset is published as successive versions (releases), each one a full
+    STIX bundle downloadable by its version id
+    (src/citalid_api.py:50-51, src/connector/connector.py:71-73). The list of
+    versions has no server-side "since" filter (src/citalid_api.py:47-48): it is
+    an index re-read in full and diffed on the client side
+    (src/connector/connector.py:57-67). This is the partitioned_files pattern
+    (one file per release, fetched once), with the file name taken from an
+    index instead of computed, and the per-version download is a lookup by id.
+
+client:
+  library: requests
+  library_version: unknown
+  wrapper: "src/citalid_api.py:7"
+  retries: none
+  timeouts: "none (no timeout passed to requests.post / requests.request, src/citalid_api.py:34, src/citalid_api.py:43)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/citalid_api.py:34"
+    - "src/citalid_api.py:41-45"
+    - "src/citalid_api.py:53-58"
+
+authentication:
+  mechanism: other
+  details: |
+    OAuth2 resource owner password grant: POST {CITALID_CUSTOMER_SUB_DOMAIN_URL}/auth/o/token/
+    with form body grant_type=password, username, password, and an HTTP Basic
+    Authorization header built from a client_id hard-coded in the code with an
+    empty secret (src/citalid_api.py:17, src/citalid_api.py:28-36). The returned
+    access_token is then sent as "Authorization: Bearer <token>" on the API calls
+    (src/citalid_api.py:39, src/citalid_api.py:42). A new login is done at each run
+    (src/connector/connector.py:54-55); no token refresh. An "Accept-Language"
+    header (default "en", not configurable) is also sent (src/citalid_api.py:16, src/citalid_api.py:25-26).
+  secret_settings: [CITALID_USER, CITALID_PASSWORD]
+  references:
+    - "src/citalid_api.py:17"
+    - "src/citalid_api.py:28-39"
+    - "src/connector/settings.py:46-51"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "Citalid subscription (cyber risk quantification SaaS / CTI dataset), sold after a demo"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; short_description "Requires a Citalid API subscription"; subscription_link to book-a-demo'
+      reference: "__metadata__/connector_manifest.json:5"
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Subscription Required: Active Citalid subscription is required for API access"
+      reference: "README.md:175"
+    - source: settings
+      statement: "Customer sub-domain URL, user and password of a Citalid instance are mandatory (no default)"
+      reference: "src/connector/settings.py:43-51"
+    - source: vendor_page
+      statement: "Demo booking page; no pricing, no free tier, no trial mentioned; footer links to General Conditions"
+      reference: "https://citalid.com/book-a-demo/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial, "Requires a Citalid API subscription"), the README
+    and the settings (a per-customer instance with user credentials) all agree:
+    the data is only available to Citalid customers. The vendor page offers a demo
+    only, no free tier.
+
+settings:
+  - name: CITALID_CUSTOMER_SUB_DOMAIN_URL
+    default: null
+    purpose: "Base URL of the customer's Citalid instance; /auth and /facade/risk-intelligence-center/api/v1 are appended"
+    reference: "src/connector/settings.py:43"
+  - name: CITALID_USER
+    default: null
+    purpose: Username for the OAuth2 password grant
+    reference: "src/connector/settings.py:46"
+  - name: CITALID_PASSWORD
+    default: null
+    purpose: Password for the OAuth2 password grant (secret)
+    reference: "src/connector/settings.py:49"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Time between two runs (schedule_iso)
+    reference: "src/connector/settings.py:32"
+  - name: CITALID_INTERVAL
+    default: null
+    purpose: "Deprecated polling interval in hours, migrated to CONNECTOR_DURATION_PERIOD"
+    reference: "src/connector/settings.py:52"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{CITALID_CUSTOMER_SUB_DOMAIN_URL}/auth/o/token/"
+      parameters: [grant_type=password, username, password]
+      pagination: none
+      purpose: Obtain an OAuth2 access token
+      access_pattern: auxiliary
+      called_from: ["src/citalid_api.py:34", "src/connector/connector.py:55"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response; only access_token is read (src/citalid_api.py:38-39).
+        schema: |
+          {"access_token": "string", "...": "..."}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CITALID_CUSTOMER_SUB_DOMAIN_URL}/facade/risk-intelligence-center/api/v1/stix-bundles/versions/"
+      parameters: []
+      pagination: none
+      purpose: List all published STIX bundle versions
+      access_pattern: flat_file
+      called_from: ["src/citalid_api.py:47-48", "src/connector/connector.py:57"]
+      response:
+        format: json
+        description: |
+          JSON array of version records. Only the "id" field is read; its first 8
+          characters are a YYYYMMDD date used to sort and to compare versions
+          (src/connector/connector.py:58-61, src/connector/connector.py:33-39).
+        schema: |
+          [{"id": "YYYYMMDD...", "...": "..."}]
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{CITALID_CUSTOMER_SUB_DOMAIN_URL}/facade/risk-intelligence-center/api/v1/stix-bundles/versions/{version_id}/download/"
+      parameters: [version_id (path)]
+      pagination: none
+      purpose: Download the STIX bundle of one dataset version
+      access_pattern: partitioned_files
+      called_from: ["src/citalid_api.py:50-51", "src/connector/connector.py:73"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle as JSON, re-serialized with json.dumps and sent as is to
+          OpenCTI (src/connector/connector.py:73-75). The code does not inspect its
+          content. Whether each version is a full snapshot or a delta is not stated.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: null
+          built_at: ["src/connector/connector.py:74"]
+
+data_types:
+  - type: threat-actor
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: unknown
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  The bundle is forwarded as is (src/connector/connector.py:73-75): the code never
+  looks at the object types, so the produced types cannot be determined from the
+  code. The manifest short_description mentions threat actors, campaigns and
+  "adversary intelligence". The Citalid "Organization" identity is created through
+  the OpenCTI API (src/connector/connector.py:26-30), not in the bundle; it is the
+  author identity and belongs to the generic connector.
+
+state:
+  stored: |
+    {"last_loaded_bundle_id": "<version id, YYYYMMDD...>", "last_run": "<str(datetime.now())>"}
+    written after each version (src/connector/connector.py:87-91).
+  references:
+    - "src/connector/connector.py:43-47"
+    - "src/connector/connector.py:87-91"
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The natural cursor is the last imported version id (string starting with
+      YYYYMMDD), as stored today. Comparing full version ids (or keeping the set of
+      ids already imported) instead of only the date prefix would avoid missing
+      several versions published the same day.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: id
+    next_cursor: |
+      Sort the version ids (by date prefix, then full id) and return those greater
+      than the cursor; the next cursor is the greatest id returned (or the input
+      cursor when nothing is new).
+  extract:
+    endpoints: [3]
+    description: |
+      GET .../stix-bundles/versions/{id}/download/ returns the full STIX bundle of
+      that version.
+  native_data_model: |
+    CitalidBundleVersion: {version_id: str, bundle: dict (STIX 2.1 bundle as JSON)}.
+    The transform step is a pass-through of the bundle objects.
+  contract_gaps:
+    - "Each id is a whole STIX bundle (possibly a full dataset snapshot), not a single element: extract returns many objects."
+    - "Login (endpoint 1) is needed before both poll_new_ids and extract; the token must be shared or refreshed by the provider."
+    - "The first run (cursor None) imports every historical version (src/connector/connector.py:62-63); a start-at-latest option may be wanted."
+
+documentation:
+  urls:
+    - url: https://citalid.com/book-a-demo/
+      found_in: "README.md:31"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No public API documentation is referenced; the API routes are only known from
+    src/citalid_api.py. The README (README.md:177) says the connector uses a
+    "citalid_api Python package", but it is the local module src/citalid_api.py.
+
+open_questions:
+  - "Is each bundle version a full snapshot of the dataset or a delta since the previous version? It decides whether only the latest version needs importing."
+  - "Can several versions share the same YYYYMMDD prefix? The connector compares only the date prefix (src/connector/connector.py:37-38), so a second version on the same day as the last loaded one is skipped."
+  - "Which STIX types does the Citalid bundle contain (threat-actor, intrusion-set, campaign, attack-pattern, relationship...)?"
+  - "Does the versions listing return other useful metadata (publication date, size, checksum) usable as cursor or change detector?"
+  - "Bug: when sending a version fails, the loop continues and a later successful version moves last_loaded_bundle_id past the failed one, which is then never retried (src/connector/connector.py:71-91)."
+  - "Bug: on any exception the work is left open (no to_processed) (src/connector/connector.py:98-99); no timeouts on HTTP calls."
+  - "The OAuth client_id is hard-coded in src/citalid_api.py:17; is it the same for every customer instance?"
+  - "requests is not pinned in src/requirements.txt (comes transitively from pycti); version unknown."

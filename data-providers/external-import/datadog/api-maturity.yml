@@ -1,0 +1,100 @@
+schema_version: 1
+connector:
+  name: datadog
+  path: external-import/datadog
+  data_source: Datadog Security Monitoring v2 API (security signals)
+datasource_hint: data-providers/external-import/datadog/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: signals
+    main_artefact: incident
+    stream_signal: "single feed: GET security signals, each signal becomes an incident (DATADOG_IMPORT_ALERTS enables it), src/lib/client.py:190"
+    enabled_by: DATADOG_IMPORT_ALERTS
+    extract_endpoints:
+      - method: GET
+        url: "{DATADOG_API_BASE_URL}/api/v2/security_monitoring/signals"
+        role: listing
+        ref: "src/lib/client.py:190-230"
+      - method: GET
+        url: "{DATADOG_API_BASE_URL}/api/v2/security_monitoring/signals/{signal_id}"
+        role: lookup_by_id
+        ref: "https://docs.datadoghq.com/api/latest/security-monitoring/"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Docs list PATCH /signals/{signal_id}/state (triage state) and PATCH /signals/{signal_id}/assignee: https://docs.datadoghq.com/api/latest/security-monitoring/"
+      - "Payload carries attributes.status and workflow.triage.assignee, read by the connector (datasource.yml, src/lib/client.py:346-646)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/lib/client.py:197-198"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered with filter[from]/filter[to] (src/lib/client.py:197-198)
+        and sorted by -timestamp (src/lib/client.py:200). The filter is on the signal
+        timestamp (creation time of the signal), not on a last-update date; signals are
+        mutable (triage state, assignee), so the filter is not complete and does not
+        count. No lookup by id is called. Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.datadoghq.com/api/latest/security-monitoring/"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://docs.datadoghq.com/api/latest/security-monitoring/"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The docs page lists "Get a signal's details" (GET /signals/{signal_id}), so a
+        lookup by id exists. The page read did not detail the parameters of the list
+        and search endpoints; the filter is assumed to be on the signal timestamp and
+        no update-date filter or ids-only listing was found. Level 1.
+    gap: |
+      Fetch each signal by id with the documented GET /signals/{signal_id} (level 1);
+      reaching level 2 would need a filter on update date, not found in the docs read.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "10,000 signals per cycle, enforced by the connector (src/lib/client.py:282); page[limit] up to 1000 (from code comments, not confirmed in docs)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.datadoghq.com/api/latest/security-monitoring/
+    found_in: "README.md:308"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [signals]
+
+open_questions:
+  - "Which date does filter[from]/filter[to] apply to (signal timestamp or last update), and does POST /signals/search offer an update-date filter or ids-only output?"
+  - "Are signals indexed late or updated (triage state) re-returned by a later window?"
+  - "Are the max lookback and rate limits of the signals endpoint documented?"

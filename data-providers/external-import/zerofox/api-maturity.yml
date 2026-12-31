@@ -1,0 +1,251 @@
+schema_version: 1
+connector:
+  name: zerofox
+  path: external-import/zerofox
+  data_source: ZeroFox Threat Intelligence CTI feeds (api.zerofox.com/cti)
+datasource_hint: data-providers/external-import/zerofox/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: c2-domains
+    main_artefact: infrastructure
+    stream_signal: "ZEROFOX_COLLECTORS contains c2-domains, src/settings.py:75; own last_run in state, src/main.py:157-162"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/c2-domains/?created_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field updated_at, src/zerofox/domain/c2Domains.py:8"
+    used: &used0
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listed with created_after (src/zerofox/app/endpoints.py:16) on records that carry updated_at: the filter is not complete and does not count. No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found or read (none linked from the connector); available equals used.
+    gap: null
+    qualifiers: &qual
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: exploits
+    main_artefact: vulnerability
+    stream_signal: "ZEROFOX_COLLECTORS contains exploits, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/exploits/?created_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used: *used0
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; mutability unknown so created filter treated as not complete.
+    gap: null
+    qualifiers: *qual
+
+  - name: malware
+    main_artefact: malware
+    stream_signal: "ZEROFOX_COLLECTORS contains malware, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/malware/?created_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used: *used0
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; mutability unknown.
+    gap: null
+    qualifiers: *qual
+
+  - name: phishing
+    main_artefact: infrastructure
+    stream_signal: "ZEROFOX_COLLECTORS contains phishing, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/phishing/?scanned_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/zerofox/app/endpoints.py:41"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listed with scanned_after (src/zerofox/app/endpoints.py:41), a scan date whose behaviour on rescans is not documented: unknown, treated as created. No lookup by id. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/zerofox/app/endpoints.py:41"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers: *qual
+
+  - name: ransomware
+    main_artefact: malware
+    stream_signal: "ZEROFOX_COLLECTORS contains ransomware, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/ransomware/?created_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used: *used0
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; mutability unknown.
+    gap: null
+    qualifiers: *qual
+
+  - name: vulnerabilities
+    main_artefact: vulnerability
+    stream_signal: "ZEROFOX_COLLECTORS contains vulnerabilities, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/vulnerabilities/?created_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field updated_at, src/zerofox/domain/vulnerabilities.py:8"
+    used: *used0
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:16"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; an updated_after filter may exist but is unverified.
+    gap: null
+    qualifiers: *qual
+
+  - name: botnet
+    main_artefact: infrastructure
+    stream_signal: "ZEROFOX_COLLECTORS contains botnet, src/settings.py:75"
+    enabled_by: ZEROFOX_COLLECTORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zerofox.com/cti/botnet/?listed_after={date}"
+        role: listing
+        ref: "src/zerofox/app/zerofox.py:51"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:55"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listed with listed_after (src/zerofox/app/endpoints.py:55), a listing date treated as created; mutability unknown. No lookup by id. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: "src/zerofox/app/endpoints.py:55"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers: *qual
+
+documentation:
+  - url: https://www.zerofox.com/threat-intelligence/
+    found_in: "src/main.py:15"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Where is the API documentation of api.zerofox.com/cti (filters, record ids, lookup by id, ids-only listing)?
+  - Do the feeds accept an updated_after filter, and is there a GET /cti/{feed}/{id}/ endpoint?
+  - Are records of the feeds other than c2-domains and vulnerabilities modified after publication?

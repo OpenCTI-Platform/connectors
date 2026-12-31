@@ -1,0 +1,139 @@
+schema_version: 1
+connector:
+  name: cyber-campaign-collection
+  path: external-import/cyber-campaign-collection
+  data_source: CyberMonitor APT_CyberCriminal_Campagin_Collections (GitHub repository, GitHub REST API)
+datasource_hint: data-providers/external-import/cyber-campaign-collection/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: campaign-reports
+    main_artefact: report
+    stream_signal: "single feed: one pipeline _import_year (src/cyber_campaign_collection.py:215-292) building one Report per campaign folder; no scope setting, one state key last_run (src/cyber_campaign_collection.py:347)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/"
+        role: listing
+        ref: "src/cyber_campaign_collection.py:218-220"
+      - method: GET
+        url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/{year}"
+        role: listing
+        ref: "src/cyber_campaign_collection.py:222-223"
+      - method: GET
+        url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/{campaign_folder_path}"
+        role: lookup_by_id
+        ref: "src/cyber_campaign_collection.py:252"
+      - method: GET
+        url: "{file.download_url} (https://raw.githubusercontent.com/CyberMonitor/APT_CyberCriminal_Campagin_Collections/master/{file_path})"
+        role: file_download
+        ref: "src/cyber_campaign_collection.py:255,202"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections"
+        purpose: Repository handle (PyGithub get_repo), no data used
+        ref: "src/cyber_campaign_collection.py:217"
+    record_mutability: mutable
+    mutability_evidence:
+      - "A campaign folder is a git directory: its content can change through later commits (files added, replaced, removed); the contents API returns a sha per entry that changes with the content (https://docs.github.com/en/rest/repos/contents). The connector does not read it."
+      - "The connector rebuilds each Report with all files of the folder on every run of the current year (src/cyber_campaign_collection.py:252-292), i.e. it re-reads folders as if they could change."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/cyber_campaign_collection.py:252"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The repository is partitioned by year: the connector computes the year
+        folder name (src/cyber_campaign_collection.py:220, 294-302) and lists that
+        folder in full (src/cyber_campaign_collection.py:222). A partitioned
+        listing never counts as a date filter; after the first run only the
+        current year is listed (src/cyber_campaign_collection.py:335-340), so a
+        folder added to or modified in a previous year is missed. Each campaign
+        folder is then fetched by its path (src/cyber_campaign_collection.py:252)
+        and its files downloaded (src/cyber_campaign_collection.py:255): a lookup
+        by id, hence level 1.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.github.com/en/rest/repos/contents"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.github.com/en/rest/commits/commits"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The GitHub REST API can list what changed after a date or a position:
+        "List commits" with since (commits after a time) and "Get a commit" /
+        "Compare two commits" (base = last seen commit SHA, head = default
+        branch) return the changed file paths, from which the changed campaign
+        folder paths (ids) are derived (https://docs.github.com/en/rest/commits/commits).
+        Any change to a folder is a new commit, so the filter is on the update
+        and is complete; a stored commit SHA is an opaque marker that moves on
+        every update. Each folder is then fetched by its path through the
+        contents API, already called (src/cyber_campaign_collection.py:252).
+        Medium confidence: ids are derived from file paths of commits rather
+        than given directly, and the since filter relies on commit dates
+        (the compare-from-SHA form avoids that).
+    gap: |
+      Store the last processed commit SHA (or date) in the state, call
+      "Compare two commits" (or "List commits" with since, then "Get a commit")
+      to get the changed paths, reduce them to campaign folder paths, then fetch
+      each folder by its path as today (level 3). This also removes the
+      current-year-only limitation and the full re-download of every folder.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: "contents API lists at most 1,000 entries per directory (https://docs.github.com/en/rest/repos/contents); compare returns at most 300 files and 250 commits without paging, get a commit up to 3,000 files (https://docs.github.com/en/rest/commits/commits)"
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/CyberMonitor/APT_CyberCriminal_Campagin_Collections
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.github.com/en/rest/commits/commits
+    found_in: "not referenced by the connector; GitHub REST API public docs"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.github.com/en/rest/repos/contents
+    found_in: "not referenced by the connector; GitHub REST API public docs"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: [campaign-reports]
+
+open_questions:
+  - "Is the repository still maintained? Its latest year folder is 2024 (per datasource.yml), so the current-year-only behaviour imports nothing new."
+  - "Are campaign folders modified after they are first committed (files added or replaced), or effectively append-only?"
+  - "Can changed file paths always be mapped to a campaign folder path (root index.csv, Report/, historical/ folders also change)?"

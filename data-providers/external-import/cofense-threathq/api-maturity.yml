@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: cofense-threathq
+  path: external-import/cofense-threathq
+  data_source: Cofense ThreatHQ (Cofense Intelligence API)
+datasource_hint: data-providers/external-import/cofense-threathq/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: threat-report
+    main_artefact: report
+    stream_signal: "single feed: threat/updates changelog then threat/malware/{id}, src/connector/connector.py:186-224"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{COFENSE_THREATHQ_API_BASE_URL}threat/updates"
+        role: listing
+        ref: "src/connector/services/client_api.py:74-97"
+      - method: GET
+        url: "{COFENSE_THREATHQ_API_BASE_URL}threat/malware/{threatId}"
+        role: lookup_by_id
+        ref: "src/connector/services/client_api.py:99-102"
+    enrich_endpoints:
+      - method: GET
+        url: "{COFENSE_THREATHQ_API_BASE_URL}t3/malware/{threatId}/pdf"
+        purpose: PDF of the threat, attached to the report
+        ref: "src/connector/services/client_api.py:104-122"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries firstPublished and lastPublished (datasource.yml endpoint 2); the endpoint is a changelog of updates with occurredOn, src/connector/connector.py:205-214"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/services/client_api.py:99"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/connector/services/client_api.py:74-97"
+      filter_complete: true
+      rationale: |
+        threat/updates is a changelog resumed with an opaque position token
+        (nextPosition), seeded by a timestamp on the first run
+        (src/connector/services/client_api.py:83-90). It is an update changelog
+        (entries with occurredOn), so the position moves when a threat is
+        updated: treated as filter on updated, from code only. The connector
+        keeps only threatId and fetches each threat by id
+        (src/connector/connector.py:210-221): level 3. The position is sent by
+        the connector and stored in its state, not held by the source.
+        Only one page is read per run (src/connector/connector.py:186-198), a
+        catch-up qualifier, not a loss.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/services/client_api.py:99"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/connector/services/client_api.py:74-97"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation (https://www.threathq.com/docs/) is reserved to
+        customers (not readable), so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.threathq.com/docs/
+    found_in: "README.md:239"
+    reachable: false
+    access: login
+    is_api_documentation: true
+  - url: https://cofense.com/
+    found_in: "README.md:244"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - Does the nextPosition token move when an existing threat is updated (changelog semantics), and are removals listed? Docs are behind a login.
+  - How long does a nextPosition token stay valid, and what is the page size and maximum lookback of the timestamp parameter?
+  - Is there a batch lookup of threats by ids?

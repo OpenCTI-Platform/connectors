@@ -1,0 +1,196 @@
+schema_version: 1
+connector:
+  name: kaspersky
+  path: external-import/kaspersky
+  data_source: Kaspersky Threat Intelligence Portal API
+datasource_hint: data-providers/external-import/kaspersky/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: publication
+    main_artefact: report
+    stream_signal: "KASPERSKY_SCOPES contains publication, src/kaspersky/settings.py:68; own cursor latest_publication_timestamp, src/kaspersky/publication/importer.py:116-123"
+    enabled_by: KASPERSKY_SCOPES
+    extract_endpoints:
+      - method: POST
+        url: "{KASPERSKY_BASE_URL}/api/publications/get_list"
+        role: listing
+        ref: "src/kaspersky/client.py:243"
+      - method: POST
+        url: "{KASPERSKY_BASE_URL}/api/publications/get_one"
+        role: lookup_by_id
+        ref: "src/kaspersky/client.py:293"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "publication payload carries an updated field, used as the cursor (src/kaspersky/publication/importer.py:102-104, 142-157; src/kaspersky/models.py:39)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/kaspersky/client.py:293"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: unknown
+          ref: "src/kaspersky/client.py:243"
+      filter_complete: false
+      rationale: |
+        get_list is called with date_start (src/kaspersky/client.py:243,
+        src/kaspersky/publication/importer.py:123), but the client docstring
+        says it filters on the published date (src/kaspersky/client.py:202-204)
+        while the records are mutable (updated field). The filter is therefore
+        unknown, treated as created, and not complete: it does not count.
+        Each publication is fetched by id with get_one
+        (src/kaspersky/client.py:293): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/kaspersky/client.py:293"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: unknown
+          ref: "src/kaspersky/client.py:243"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found or linked (only the portal itself,
+        README.md:247). Available equals used. If date_start filters on the
+        updated date, the listing (id + updated, then get_one by id) would be
+        level 3.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, no pagination parameter sent; a count/len mismatch is only logged (src/kaspersky/client.py:220-228)"
+      max_lookback: unknown
+
+  - name: master_ioc
+    main_artefact: indicator
+    stream_signal: "KASPERSKY_SCOPES contains master_ioc, src/kaspersky/settings.py:68; own cursor latest_master_ioc_timestamp, src/kaspersky/master_ioc/importer.py:119-128"
+    enabled_by: KASPERSKY_SCOPES
+    extract_endpoints:
+      - method: POST
+        url: "{KASPERSKY_BASE_URL}/api/publications/get_master_ioc"
+        role: file_download
+        ref: "src/kaspersky/client.py:318"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole Master IOC CSV for report_group apt is downloaded on each
+        run or weekday (src/kaspersky/master_ioc/importer.py:130-133,
+        src/kaspersky/client.py:318); new rows are found client side by CSV
+        detection_date (src/kaspersky/master_ioc/importer.py:146-168).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+  - name: master_yara
+    main_artefact: indicator
+    stream_signal: "KASPERSKY_SCOPES contains master_yara, src/kaspersky/settings.py:68; own cursor latest_master_yara_timestamp, src/kaspersky/master_yara/importer.py:117-126"
+    enabled_by: KASPERSKY_SCOPES
+    extract_endpoints:
+      - method: POST
+        url: "{KASPERSKY_BASE_URL}/api/publications/get_master_yara"
+        role: file_download
+        ref: "src/kaspersky/client.py:351"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "each YARA rule carries a last_modified meta compared with the stored indicator (src/kaspersky/utils/yara.py:58-163)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole Master YARA file for report_group apt is downloaded each
+        run or weekday (src/kaspersky/master_yara/importer.py:128-131,
+        src/kaspersky/client.py:351); changes are detected client side by
+        comparing last_modified with OpenCTI (src/kaspersky/utils/yara.py:58-163).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://tip.kaspersky.com/
+    found_in: "README.md:247"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the public documentation of the TIP publications API? No link in the code."
+  - "Does get_list date_start filter on the published or updated date (docstring src/kaspersky/client.py:202-204 says published, the cursor uses updated)? If updated, the publication stream would be level 3."
+  - "Do the master IOC and YARA files expose a version, ETag or Last-Modified, and does get_list paginate or cap results?"

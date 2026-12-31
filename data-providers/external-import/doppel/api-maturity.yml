@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: doppel
+  path: external-import/doppel
+  data_source: Doppel Digital Risk Protection API
+datasource_hint: data-providers/external-import/doppel/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: observable
+    stream_signal: "single alerts listing walked by one connector loop, src/doppel/connector.py:247-306"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{DOPPEL_API_BASE_URL}/{DOPPEL_API_VERSION}/alerts"
+        role: listing
+        ref: "src/doppel/client_api.py:205-232"
+    enrich_endpoints:
+      - method: POST
+        url: "{DOPPEL_TOKEN_URL}"
+        purpose: V2 OAuth token (auxiliary)
+        ref: "src/doppel/oauth.py:66-76"
+    record_mutability: mutable
+    mutability_evidence:
+      - "alerts carry last_activity_timestamp, queue_state, entity_state and audit_logs; the same alert id is returned again on new activity (src/doppel/connector.py:247-306)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/doppel/client_api.py:218-225"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The listing is filtered server side by last_activity_timestamp (lower bound) and
+        last_activity_before, sorted by last activity, and returns full alert records
+        (src/doppel/client_api.py:218-225). Filter on the update date of mutable records is
+        complete. No lookup by id and no ids-only listing: level 2. The first run goes back
+        DOPPEL_HISTORICAL_POLLING_DAYS (configurable).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/doppel/client_api.py:218-225"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API documentation found (docs.doppel.com redirects to the marketing site).
+        Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "422 result_window_exceeded above about 50,000 results per window (README.md:175, src/doppel/client_api.py:137-153); connector bisects the window"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.doppel.com
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is there a Doppel endpoint returning one alert by id, or an ids-only listing?
+  - Where is the public Doppel API documentation (filters, result cap, lookback)?
+  - Are V1 and V2 alert payloads and filters identical?

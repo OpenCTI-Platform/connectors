@@ -1,0 +1,207 @@
+schema_version: 4
+connector:
+  name: socradar
+  path: external-import/socradar
+  data_source: SOCRadar threat intelligence feed lists (platform.socradar.com)
+  provider_class: SocradarStixDataProvider
+  summary: >-
+    Downloads each configured SOCRadar feed list in full on every run and imports every item
+    (IP, domain, URL or hash) as a STIX-pattern indicator attributed to the feed maintainer.
+
+manifest:
+  title: SOCRadar
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "processes various types of indicators including: IP addresses (IPv4 and IPv6), Domain names, URLs, File hashes (MD5, SHA1, SHA256)"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every feed list configured in RADAR_FEED_LISTS is re-downloaded in full on every run, every
+    CONNECTOR_DURATION_PERIOD (default PT10M, settings.py:32-35). The request has no "since"
+    parameter (api_client.py:103) and the code keeps no state, so every item is converted and sent
+    again each run. No ETag / Last-Modified handling in the code; items carry first_seen_date and
+    latest_seen_date (api_client.py:26-27) that could be used to detect changes on the client side.
+    Payload size unknown.
+  rationale: |
+    One GET per feed list returns the whole list as a JSON array (api_client.py:97-106), with no
+    server-side filter or pagination, re-fetched every run (connector.py:141-143): flat_file.
+
+client:
+  library: requests
+  library_version: "requests==2.33.0 (requirements.txt:3)"
+  wrapper: "src/connector/api_client.py:50"
+  retries: "urllib3 Retry(total=3, backoff_factor=1 s, status_forcelist=[429, 500, 502, 503, 504]) mounted on RADAR_BASE_FEED_URL, api_client.py:68-75; the defaults are never overridden (connector.py:27-30)"
+  timeouts: "30 s per request, api_client.py:104"
+  rate_limiting: "none besides the retry on 429"
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/connector/api_client.py:77-106"
+
+authentication:
+  mechanism: api_key_query
+  details: "API key appended as the query parameter key=<RADAR_SOCRADAR_KEY> (api_client.py:103)."
+  secret_settings: [RADAR_SOCRADAR_KEY]
+  references:
+    - "src/connector/api_client.py:103"
+    - "src/connector/settings.py:63-65"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "SOCRadar platform threat intelligence feeds (plan not named in the connector)"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Imports threat intelligence feeds from the SOCRadar platform; no plan, price or free tier mentioned."
+      reference: "README.md:28-35"
+    - source: settings
+      statement: "RADAR_SOCRADAR_KEY and RADAR_FEED_LISTS (feed list ids of the customer's account) are mandatory."
+      reference: "src/connector/settings.py:62-69"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the connector needs an API key and feed list ids from a
+    SOCRadar platform account. No vendor pricing or terms page is linked from the connector, so it
+    cannot be confirmed whether a free edition gives access to these feed lists; subscription with
+    medium confidence.
+
+settings:
+  - name: RADAR_BASE_FEED_URL
+    default: null
+    purpose: "Feed list API base URL (samples use https://platform.socradar.com/api/threat/intelligence/feed_list/)"
+    reference: "src/connector/settings.py:62"
+  - name: RADAR_SOCRADAR_KEY
+    default: null
+    purpose: API key sent as the key query parameter
+    reference: "src/connector/settings.py:63"
+  - name: RADAR_FEED_LISTS
+    default: null
+    purpose: 'JSON object mapping feed list names to feed list ids, e.g. {"feed_list_1": "ID_1"}'
+    reference: "src/connector/settings.py:66"
+  - name: RADAR_COLLECTIONS_UUID
+    default: null
+    purpose: Deprecated, migrated to RADAR_FEED_LISTS
+    reference: "src/connector/settings.py:77"
+  - name: RADAR_RUN_INTERVAL
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD (seconds)
+    reference: "src/connector/settings.py:70"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT10M
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:32"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{RADAR_BASE_FEED_URL}{feed_list_id}.json"
+      parameters:
+        - "v=2"
+        - "key={RADAR_SOCRADAR_KEY}"
+      pagination: none
+      purpose: Download the whole content of one feed list (called once per entry of RADAR_FEED_LISTS)
+      access_pattern: flat_file
+      called_from:
+        - "src/connector/api_client.py:97-106"
+        - "src/connector/connector.py:95"
+        - "src/connector/connector.py:141-143"
+      response:
+        format: json
+        description: |
+          JSON array of feed items. Each item is passed as keyword arguments to RadarFeedItem
+          (api_client.py:106), so it must contain exactly feed, feed_type, first_seen_date,
+          latest_seen_date, maintainer_name and extra_info {score, seen_count}. The converter reads
+          feed (value), feed_type (ip, url, domain, md5, sha1, sha256...), maintainer_name,
+          first_seen_date and latest_seen_date; extra_info is parsed but never used.
+        schema: |
+          [{"feed": "1.2.3.4", "feed_type": "ip", "first_seen_date": "2025-01-01T00:00:00",
+            "latest_seen_date": "2025-01-02T00:00:00", "maintainer_name": "str",
+            "extra_info": {"score": 0, "seen_count": 0}}]
+        existing_model: "src/connector/api_client.py:19"
+      data_types:
+        - type: indicator
+          condition: "pattern on ipv4-addr, ipv6-addr, domain-name, url or file hashes by feed_type, else regex fallback, else [x-custom:value = ...]"
+          built_at: ["src/connector/converter_to_stix.py:131"]
+        - type: identity
+          condition: "one organization per maintainer_name (Unknown when missing), used as created_by_ref"
+          built_at: ["src/connector/converter_to_stix.py:44"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest lists IPv4/IPv6, domains, URLs and MD5/SHA1/SHA256 hashes as kinds of indicators;
+  they appear only as indicator patterns (converter_to_stix.py:72-99). No observable (SCO) and no
+  relationship is built. Not declared: one identity (organization) per feed maintainer_name,
+  built from the payload and used as created_by_ref of the indicator, instead of a single SOCRadar
+  author. Items matching no known type produce an indicator with the non-standard pattern
+  "[x-custom:value = '...']" (converter_to_stix.py:99). The TLP marking is fixed to TLP:WHITE
+  (converter_to_stix.py:34).
+
+state:
+  stored: none
+  references: []
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime]"
+    rationale: |
+      No server-side filter exists; a per-feed-list cursor holding the max latest_seen_date already
+      imported lets poll_new_ids keep only items first seen or seen again since the last run. If
+      latest_seen_date proves unreliable, a set of item hashes per feed list would be needed.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "feed (prefixed with the feed list id, e.g. <feed_list_id>:<feed>)"
+    next_cursor: |
+      For each feed list, the max latest_seen_date (or first_seen_date) of the downloaded items.
+  extract:
+    endpoints: []
+    description: |
+      No per-item endpoint: extract returns the item kept from the feed list downloaded in
+      poll_new_ids (cached for the run).
+  native_data_model: |
+    RadarFeedItem (api_client.py:19) with feed, feed_type, first_seen_date, latest_seen_date,
+    maintainer_name and extra_info {score, seen_count}, plus the feed list name/id.
+  contract_gaps:
+    - "Bulk feed lists re-downloaded in full every run; extract can only read from the cached download."
+    - "No state today: every item is re-sent every 10 minutes by default."
+    - "Items have no stable id other than their value; the same value may appear in several feed lists."
+
+documentation:
+  urls: []
+  notes: |
+    No API documentation URL in the README, the manifest, the docstrings or the comments. The feed
+    URL in the samples (.env.sample:13, docker-compose.yml:18, src/config.yml.sample:13) is an
+    endpoint and was not fetched.
+
+open_questions:
+  - "The API key is in the query string and the full URL is copied into RadarAPIError (api_client.py:92-95), which is logged (connector.py:145-148): the key can leak into logs. Can the API accept it in a header instead?"
+  - "When the response body is empty, _send_request returns None and get_feed iterates over None (api_client.py:89-106): the TypeError is not a RadarAPIError, so it aborts all remaining feed lists (connector.py:188). Can the API return an empty body?"
+  - "RadarFeedItem(**item) fails on any extra or missing field (api_client.py:106) and aborts the run; is the v=2 item schema fixed?"
+  - "Is there a SOCRadar free/community edition giving access to these feed lists, and what terms apply to the data?"
+  - "Are first_seen_date / latest_seen_date reliable enough to be used as a client-side cursor? Dates are forced to UTC with replace(tzinfo=...) (api_client.py:34-43)."
+  - "Should the [x-custom:value = ...] fallback pattern be kept? OpenCTI may reject it."

@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: arcsight-incidents
+  path: external-import/arcsight-incidents
+  data_source: OpenText ArcSight ESM (Service Layer REST API of the user's ESM Manager)
+datasource_hint: data-providers/external-import/arcsight-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: case
+    main_artefact: case-incident
+    stream_signal: "single pipeline: list case ids, fetch each case and its events, src/arcsight_client/api_client.py:160-182"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/CaseService/findAllIds"
+        role: listing
+        ref: "src/arcsight_client/api_client.py:160-169"
+      - method: GET
+        url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/CaseService/getResourceById"
+        role: lookup_by_id
+        ref: "src/arcsight_client/api_client.py:171-182"
+    enrich_endpoints:
+      - method: GET
+        url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/core-service/rest/LoginService/login"
+        purpose: session token
+        ref: "src/arcsight_client/api_client.py:124"
+      - method: POST
+        url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/SecurityEventService/getSecurityEvents"
+        purpose: security events (STIX incidents) referenced by the case, fetched by ids
+        ref: "src/arcsight_client/api_client.py:68-90"
+    record_mutability: mutable
+    mutability_evidence:
+      - "case payload carries modifiedTimestamp / modifiedTime, read at src/connector/converter_to_stix.py:216-249"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/arcsight_client/api_client.py:171-182"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        findAllIds takes no date, offset or page parameter (src/arcsight_client/api_client.py:160-169):
+        it returns every case id each run, capped client side to the first
+        ARCSIGHT_INCIDENTS_MAX_CASES. The state last_run is written but never read
+        (src/connector/connector.py:56, 70-71). Each case is fetched by id
+        (src/arcsight_client/api_client.py:171-182): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/arcsight_client/api_client.py:171-182"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No ESM Service Layer API documentation is linked by the connector and none
+        was read; available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "client side ARCSIGHT_INCIDENTS_MAX_CASES (default 200) on the id list, src/connector/settings.py:49-53"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.opentext.com/products/arcsight-enterprise-security-manager
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the ESM Service Layer offer a case query filtered by modification date (or ids-only query by date)? No API documentation was read.
+  - In which order does findAllIds return ids, given only the first MAX_CASES are imported?
+  - Can several case ids be fetched in one call (batch lookup)?

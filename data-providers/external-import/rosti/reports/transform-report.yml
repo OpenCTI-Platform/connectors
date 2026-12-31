@@ -1,0 +1,148 @@
+schema_version: 4
+connector: rosti
+stream: reports
+eligible: true
+eligibility_reason: "build report checks passed (install, import, type_check, unit_tests passed; eligible true)"
+status: done
+connector_code:
+  - "src/connector/data_processors/reports_processor.py"
+  - "src/connector/converter.py"
+  - "src/connector/yara_rules.py"
+  - "src/rosti_client/models.py"
+mapping:
+  - {connector: "converter.py:805-815 name / publication_date / report_types / labels", stix: "report.name (title), report.published (date at midnight UTC, else last_updated), report.report_types=[threat-report], report.labels (tags, once each, sorted)"}
+  - {connector: "converter.py:787-792 description", stix: "report.description (Published by / Authors / Original report lines, each only when present)"}
+  - {connector: "converter.py:794-804 external_references", stix: "report.external_references (source name or 'Original report' + url, only with a url; 'Rösti' + external_id + https://rosti.dev/reports/{id})"}
+  - {connector: "reports_processor.py:372 object_refs of the report", stix: "report.object_refs: every other object and relationship of the bundle (the report itself when it has none: object_refs cannot be empty)"}
+  - {connector: "converter.py:482-497 _indicator name/pattern/valid_from/labels/indicator_types/description", stix: "indicator.name, pattern, pattern_type=stix, valid_from (earliest IOC date midnight UTC; else report date; else record creation), labels (sorted tags), indicator_types (tag mapping, unknown without tags), description (comment, false-positive risk lines, notes)"}
+  - {connector: "converter.py:703-721 convert_yara", stix: "indicator pattern_type yara, pattern (rule text), name, valid_from (report date), indicator_types=[malicious-activity], labels (tags)"}
+  - {connector: "converter.py:520-697 convert_ioc_group", stix: "IOCs next to each other sharing entity_ref combined as the connector does (files: one File + one indicator; network: one indicator over URLs, domains, IPs)"}
+  - {connector: "converter.py:285-300 _map_ip / cidr / ip:port", stix: "ipv4-addr.value / ipv6-addr.value (by IP version)"}
+  - {connector: "converter.py:303-310 _map_domain / domain:port", stix: "domain-name.value"}
+  - {connector: "converter.py:323-335 _map_domain_ip", stix: "domain-name + ipv4/ipv6-addr, relationship resolves-to"}
+  - {connector: "converter.py:349-377 _map_hash / _map_file", stix: "file.hashes (MD5, SHA-1, SHA-256, SHA-512, SSDEEP), file.name (base name of a path)"}
+  - {connector: "converter.py:379 _map_email / 409 url / 411 mutex", stix: "email-addr.value, url.value, mutex.name"}
+  - {connector: "converter.py:740-741 techniques", stix: "attack-pattern.name, external_references[mitre-attack].external_id"}
+  - {connector: "converter.py:743-745 mitigations", stix: "course-of-action.name, external_references[mitre-attack].external_id"}
+  - {connector: "converter.py:746-747 groups / campaigns", stix: "intrusion-set.name / campaign.name"}
+  - {connector: "converter.py:752-765 convert_cve", stix: "vulnerability.name, description, external_references[cve] (external_id, url)"}
+  - {connector: "converter.py:271-274,494 x_opencti_score", stix: "indicator.external_references[x_opencti_score] (see discrepancies)"}
+  - {connector: "converter.py:495,720 x_opencti_detection", stix: "indicator.external_references[x_opencti_detection] (see discrepancies)"}
+  - {connector: "converter.py:511-513,561-565 based-on indicator -> observable", stix: "relationship related-to indicator -> observable"}
+left_to_connector:
+  - {what: "author (Rösti organization), TLP marking, created_by_ref, object_marking_refs", connector_code: "converter.py:227-237,247-269"}
+  - {what: "pycti ids (Indicator.generate_id, StixCoreRelationship.generate_id) and the report uuid5 id from the Rösti id", connector_code: "converter.py:61-69,263,483,709,826"}
+  - {what: "MITRE software resolved to an existing Malware/Tool through an OpenCTI API lookup (an object fetched by another call)", connector_code: "reports_processor.py:126-162, converter.py:733-736"}
+  - {what: "opencti_upsert_operations on the report (setting replace_report_objects)", connector_code: "converter.py:816-824"}
+  - {what: "skipped when settings import_iocs / import_yara / import_mitre / import_cve are off", connector_code: "reports_processor.py:189-199,335,344"}
+  - {what: "IOC filters of settings ioc_types, ids_only, max_risk_level", connector_code: "reports_processor.py:242-250"}
+  - {what: "default_score setting (score of an IOC without a mapped risk level)", connector_code: "converter.py:271-274"}
+  - {what: "chunking of IOC objects into bundles of at most 5000 objects", connector_code: "reports_processor.py:351-373"}
+discrepancies:
+  - kind: opencti_property
+    connector: "x_opencti_score"
+    data: "score of an indicator from the lowest false-positive risk level of its IOCs (0:80, -1:70, 1:60, 2:50, 3:40, 4:25, 5:10)"
+    connector_code: "converter.py:72-76,271-274,494"
+    outcome: external_references
+  - kind: opencti_property
+    connector: "x_opencti_detection"
+    data: "true when every IOC of the indicator is suitable for IDS; always true for a YARA rule"
+    connector_code: "converter.py:495,720"
+    outcome: external_references
+  - kind: opencti_property
+    connector: "x_opencti_score (observables)"
+    data: "score of an observable from the risk level of its IOC"
+    connector_code: "converter.py:247-257"
+    outcome: not_carried
+  - kind: opencti_property
+    connector: "x_opencti_labels (observables)"
+    data: "tags of the IOC as labels of its observable"
+    connector_code: "converter.py:247-257"
+    outcome: not_carried
+  - kind: opencti_property
+    connector: "x_opencti_description (observables)"
+    data: "always None in the connector"
+    connector_code: "converter.py:247-257"
+    outcome: not_carried
+  - kind: opencti_property
+    connector: "x_opencti_additional_names"
+    data: "file names of a combined file group beyond the first"
+    connector_code: "converter.py:597-600"
+    outcome: not_carried
+  - kind: opencti_object_type
+    connector: "CustomObservableUserAgent"
+    data: "IOC type user-agent (ioc.value); the indicator is still built, with a user-agent pattern"
+    connector_code: "converter.py:412-414"
+    outcome: not_carried
+  - kind: opencti_object_type
+    connector: "CustomObservableCryptocurrencyWallet"
+    data: "IOC type blockchain (ioc.value); the indicator is still built, with a cryptocurrency-wallet pattern"
+    connector_code: "converter.py:415-420"
+    outcome: not_carried
+  - kind: relationship_type
+    connector: "based-on (indicator -> observable)"
+    data: "link of each indicator to its observables"
+    connector_code: "converter.py:511-513,561-565"
+    outcome: related-to
+dropped:
+  - {connector: "x_opencti_main_observable_type of indicators (converter.py:496,719)", reason: "derivable: the type of the observable in the pattern"}
+  - {connector: "YARA compile check and helper rules prepended to patterns (yara_rules.py, prepare_yara_patterns)", reason: "preprocessing for OpenCTI's yara checker (needs yara-python, skips rules that do not compile); the provider keeps the rule text as the source gives it"}
+  - {connector: "SHA-224 File observable (converter.py:352-355)", reason: "the connector builds none either: only the indicator holds the SHA-224"}
+object_creators:
+  - {name: ReportCreator, stix_type: report, native_fields: [id, title, date, last_updated, url, authors, tags, source], connector_code: "converter.py:771-831", criticality: compulsory}
+  - {name: IndicatorCreator, stix_type: indicator, native_fields: [iocs, yara_rules, date, tags, comment, risk, ids, entity_ref], connector_code: "converter.py:467-497,703-721", criticality: nice_to_have}
+  - {name: IPv4AddressesCreator, stix_type: ipv4-addr, native_fields: [iocs], connector_code: "converter.py:285-300", criticality: nice_to_have}
+  - {name: IPv6AddressesCreator, stix_type: ipv6-addr, native_fields: [iocs], connector_code: "converter.py:285-300", criticality: nice_to_have}
+  - {name: DomainNamesCreator, stix_type: domain-name, native_fields: [iocs], connector_code: "converter.py:303-335", criticality: nice_to_have}
+  - {name: UrlsCreator, stix_type: url, native_fields: [iocs], connector_code: "converter.py:409", criticality: nice_to_have}
+  - {name: EmailAddressesCreator, stix_type: email-addr, native_fields: [iocs], connector_code: "converter.py:379-384", criticality: nice_to_have}
+  - {name: MutexesCreator, stix_type: mutex, native_fields: [iocs], connector_code: "converter.py:411", criticality: nice_to_have}
+  - {name: FilesCreator, stix_type: file, native_fields: [iocs], connector_code: "converter.py:349-377,591-608", criticality: nice_to_have}
+  - {name: AttackPatternsCreator, stix_type: attack-pattern, native_fields: [mitre_ids], connector_code: "converter.py:740", criticality: compulsory}
+  - {name: CoursesOfActionCreator, stix_type: course-of-action, native_fields: [mitre_ids], connector_code: "converter.py:743", criticality: compulsory}
+  - {name: IntrusionSetsCreator, stix_type: intrusion-set, native_fields: [mitre_ids], connector_code: "converter.py:746", criticality: compulsory}
+  - {name: CampaignsCreator, stix_type: campaign, native_fields: [mitre_ids], connector_code: "converter.py:747", criticality: compulsory}
+  - {name: VulnerabilitiesCreator, stix_type: vulnerability, native_fields: [cve], connector_code: "converter.py:752-765", criticality: compulsory}
+links:
+  - name: link_indicator_to_ipv4_addr
+    relationships:
+      - {type: related-to, source: indicator, target: ipv4-addr, decided_by: [iocs, entity_ref], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=ipv4-addr", "value"], connector_code: "converter.py:511-513,561-565"}
+  - name: link_indicator_to_ipv6_addr
+    relationships:
+      - {type: related-to, source: indicator, target: ipv6-addr, decided_by: [iocs, entity_ref], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=ipv6-addr", "value"], connector_code: "converter.py:511-513,561-565"}
+  - name: link_indicator_to_domain_name
+    relationships:
+      - {type: related-to, source: indicator, target: domain-name, decided_by: [iocs, entity_ref], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=domain-name", "value"], connector_code: "converter.py:511-513,561-565"}
+  - name: link_indicator_to_url
+    relationships:
+      - {type: related-to, source: indicator, target: url, decided_by: [iocs, entity_ref], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=url", "value"], connector_code: "converter.py:511-513,561-565"}
+  - name: link_indicator_to_email_addr
+    relationships:
+      - {type: related-to, source: indicator, target: email-addr, decided_by: [iocs], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=email-addr", "value"], connector_code: "converter.py:511-513"}
+  - name: link_indicator_to_mutex
+    relationships:
+      - {type: related-to, source: indicator, target: mutex, decided_by: [iocs], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=mutex", "name"], connector_code: "converter.py:511-513"}
+  - name: link_indicator_to_file
+    relationships:
+      - {type: related-to, source: indicator, target: file, decided_by: [iocs, entity_ref], source_found_by: ["type=indicator", "pattern_type", "pattern"], target_found_by: ["type=file", "hashes", "name"], connector_code: "converter.py:511-513,561-565"}
+  - name: link_domain_name_to_ipv4_addr
+    relationships:
+      - {type: resolves-to, source: domain-name, target: ipv4-addr, decided_by: [iocs, entity_ref], source_found_by: ["type=domain-name", "value"], target_found_by: ["type=ipv4-addr", "value"], connector_code: "converter.py:331,680"}
+  - name: link_domain_name_to_ipv6_addr
+    relationships:
+      - {type: resolves-to, source: domain-name, target: ipv6-addr, decided_by: [iocs, entity_ref], source_found_by: ["type=domain-name", "value"], target_found_by: ["type=ipv6-addr", "value"], connector_code: "converter.py:331,680"}
+  - name: link_objects_to_report
+    relationships:
+      - {type: "object_refs (not a relationship object: returns the report with object_refs filled)", source: report, target: "every other object and relationship of the bundle", decided_by: [], source_found_by: ["type=report"], target_found_by: ["every object"], connector_code: "reports_processor.py:351-373"}
+native_model_gaps: []
+checks:
+  install: {result: passed}
+  type_check: {result: passed}
+  unit_tests: {result: passed, detail: "135 passed"}
+attempts: 1
+open_questions:
+  - "Report object_refs: stix2 requires a non-empty list but creators are independent, so ReportCreator sets the report's own id and link_objects_to_report (called by add_relationships) replaces the report by a copy listing the other objects and the relationships. A report alone keeps the self reference. Is this acceptable under the contract (a link function that returns a Report, not a Relationship)?"
+  - "Dates: the report has no creation date. modified = last_updated; created = min(date at midnight UTC, last_updated), or last_updated without date. IOC and YARA indicators and all other objects take the same dates; valid_from comes from the IOC date (the connector requires it, the native model keeps it optional: fallback report date, then created)."
+  - "Score of an IOC without a mapped risk level: the connector uses its default_score setting (50); no x_opencti_score reference is built then."
+  - "Indicators for user-agent and blockchain IOCs keep a pattern on an object type STIX does not define (user-agent:value, cryptocurrency-wallet:value); the validator accepts it, but is an indicator without observable wanted?"
+  - "Indicators with the same pattern (e.g. an ip IOC and an ip:port IOC) are built once, as the connector's pycti id does; the first one's name, labels and description win."

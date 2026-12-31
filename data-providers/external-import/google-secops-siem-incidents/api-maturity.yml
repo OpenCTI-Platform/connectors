@@ -1,0 +1,100 @@
+schema_version: 1
+connector:
+  name: google-secops-siem-incidents
+  path: external-import/google-secops-siem-incidents
+  data_source: Google SecOps (Chronicle) SIEM API v1alpha
+datasource_hint: data-providers/external-import/google-secops-siem-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "Single feed: rule alerts listed over a time window and turned into incidents, src/google_secops_siem_incidents/client_api.py:196"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://{REGION}-chronicle.googleapis.com/v1alpha/projects/{PROJECT_ID}/locations/{REGION}/instances/{INSTANCE}/legacy:legacySearchRulesAlerts"
+        role: listing
+        ref: "src/google_secops_siem_incidents/client_api.py:216"
+    enrich_endpoints:
+      - method: GET
+        url: "https://{REGION}-chronicle.googleapis.com/v1alpha/projects/{PROJECT_ID}/locations/{REGION}/instances/{INSTANCE}"
+        purpose: Instance info, SecOps UI base URL for external references
+        ref: "src/google_secops_siem_incidents/client_api.py:190"
+    record_mutability: immutable
+    mutability_evidence:
+      - "Alerts are detections at a point in time, returned with detectionTimestamp and commitTimestamp and no update/version field (datasource.yml response description, src/google_secops_siem_incidents/models/rule_alert_response.py:45)"
+      - "Connector never re-reads or updates existing alerts; state keeps max detectionTimestamp (datasource.yml state section)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/google_secops_siem_incidents/client_api.py:219"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full alerts are listed with timeRange.startTime/endTime
+        (client_api.py:219-223), applied to the alert detection time. Alerts
+        are immutable detections, so a creation-type filter is complete. No
+        lookup by id and no ids-only listing: level 2. Truncation
+        (tooManyAlerts) is handled by a backward-sliding window
+        (client_api.py:228-241), a qualifier only.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://docs.cloud.google.com/chronicle/docs/reference/rest/v1alpha/projects.locations.instances.legacy/legacySearchRulesAlerts"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: "https://docs.cloud.google.com/chronicle/docs/reference/rest/v1alpha/projects.locations.instances.legacy/legacySearchRulesAlerts"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The docs say all alerts whose detection time falls in timeRange
+        [start, end) are returned, max 10,000 per call, no ids-only option.
+        This page documents no get-alert-by-id route (not exhaustively
+        searched). Whether late-committed alerts with an older detection time
+        exist is not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "maxNumAlertsToReturn default and max 10,000 (docs); connector hard-codes 1000 (src/google_secops_siem_incidents/client_api.py:200); tooManyAlerts flags truncation"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.cloud.google.com/chronicle/docs/reference/rest/v1alpha/projects.locations.instances.legacy/legacySearchRulesAlerts
+    found_in: "src/google_secops_siem_incidents/client_api.py:216 (endpoint called; page found by search, not linked in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is timeRange applied to detectionTimestamp or commitTimestamp? Late-committed alerts with an older detection time would be missed.
+  - Does the API expose a get-alert-by-id route, or an ids-only listing, usable for level 3?
+  - The status parameter defaults to ACTIVE rules only (docs); alerts of archived rules are not listed. Is that intended?

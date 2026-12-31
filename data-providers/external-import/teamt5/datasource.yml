@@ -1,0 +1,361 @@
+schema_version: 4
+connector:
+  name: teamt5
+  path: external-import/teamt5
+  data_source: TeamT5 ThreatVision API (api.threatvision.org)
+  provider_class: Teamt5StixDataProvider
+  summary: >-
+    Lists TeamT5 ThreatVision reports and IOC bundles published since the last run, downloads
+    the STIX 2.1 bundle of each one and forwards its objects (adding author and TLP), plus a
+    Report object wrapping the objects of each report bundle.
+
+manifest:
+  title: TeamT5
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "ingests Reports ... threat reports"
+    - type: intrusion-set
+      as_stated: "intrusion sets"
+    - type: campaign
+      as_stated: "campaigns"
+    - type: malware
+      as_stated: "malware"
+    - type: indicator
+      as_stated: "IOCs / Indicator Bundles"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/teamt5_connector/report_handler.py:36-38"
+  refresh: null
+  rationale: |
+    Both data families start with a listing filtered on the server by date[from]=<last run
+    unix timestamp> and paged by offset until an empty page (base_handler.py:117-175):
+    /api/v2/reports (report_handler.py:18) and /api/v2/ioc_bundles
+    (indicator_bundle_handler.py:7). The listings return references (metadata + stix_url),
+    then each reference's STIX bundle is downloaded one by one (base_handler.py:215-235):
+    for reports GET /api/v2/reports/{alias}.stix, built from the alias when the listing has
+    no stix_url (report_handler.py:36-38); for IOC bundles the stix_url given by the listing
+    (indicator_bundle_handler.py:14). The listing + per-element download pair is a natural
+    poll_new_ids + extract fit.
+
+client:
+  library: requests
+  library_version: "==2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/teamt5_services/client.py:108"
+  retries: "RetryingAdapter mounted on the session: GET/HEAD retried up to 5 attempts on connection errors, timeouts, cut bodies and 5xx except 501/505/511, backoff 1,2,4,8s (adapters.py:46-104, client.py:116-139); STIX bundle downloads are sent once (max_attempts=1, base_handler.py:235); the token POST is never retried; one token refresh + resend on 401 (auth.py:129-149)"
+  timeouts: "15s per API GET (client.py:199,205); 10s for the token request (auth.py:45,101)"
+  rate_limiting: "1s sleep after each successful listing page (throttle=True, base_handler.py:137, client.py:218-219); 429 is mapped to ProviderApiRateLimitError without retry (client.py:22-27)"
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default requests verification, not configurable; SSLError never retried (adapters.py:93-95)"
+  references:
+    - "src/teamt5_services/client.py:130-172"
+    - "src/teamt5_services/client.py:174-265"
+    - "src/teamt5_services/adapters.py:46-104"
+    - "src/teamt5_services/auth.py:22-149"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    When TEAMT5_CLIENT_ID and TEAMT5_CLIENT_SECRET are both set (precedence), a
+    JWTClientCredentialAuth requests a token with POST {TEAMT5_API_BASE_URL}/oauth/token
+    (form: grant_type=client_credentials, client_id, client_secret), sends
+    "Authorization: Bearer <access_token>", refreshes 60s before expires_in (default 3600s)
+    and once on a 401 (client.py:159-168, auth.py:90-149). Otherwise the deprecated static
+    TEAMT5_API_KEY is sent as "Authorization: Bearer <api_key>" (client.py:169-170). A
+    validator requires one of the two (settings.py:104-117). The Authorization header is sent
+    to every URL of the session, including the stix_url hosts returned by the listing.
+  secret_settings: [TEAMT5_CLIENT_ID, TEAMT5_CLIENT_SECRET, TEAMT5_API_KEY]
+  references:
+    - "src/teamt5_services/client.py:159-172"
+    - "src/teamt5_services/auth.py:90-127"
+    - "src/teamt5_connector/settings.py:50-63"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "TeamT5 ThreatVision platform access (OAuth client credentials or API key issued by TeamT5); plan names not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Requires access to TeamT5 API (OAuth 2.0 client credentials, or a legacy API key)."
+      reference: "README.md:40"
+    - source: settings
+      statement: "Either TEAMT5_API_KEY or TEAMT5_CLIENT_ID + TEAMT5_CLIENT_SECRET is mandatory."
+      reference: "src/teamt5_connector/settings.py:104-117"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the source Commercial and the API needs credentials issued by
+    TeamT5 (README.md:40, settings.py:104-117). TeamT5 is a commercial threat intelligence
+    vendor and no free tier is mentioned anywhere, so subscription. Medium confidence because
+    no vendor pricing or terms page is linked from the connector.
+
+settings:
+  - name: TEAMT5_API_BASE_URL
+    default: https://api.threatvision.org/
+    purpose: "Base URL of the listings, the report STIX URLs and the OAuth token endpoint"
+    reference: "src/teamt5_connector/settings.py:42-45"
+  - name: TEAMT5_CLIENT_ID
+    default: null
+    purpose: "OAuth 2.0 client id (with TEAMT5_CLIENT_SECRET, takes precedence)"
+    reference: "src/teamt5_connector/settings.py:50-53"
+  - name: TEAMT5_CLIENT_SECRET
+    default: null
+    purpose: "OAuth 2.0 client secret"
+    reference: "src/teamt5_connector/settings.py:54-57"
+  - name: TEAMT5_API_KEY
+    default: null
+    purpose: "Deprecated static Bearer token"
+    reference: "src/teamt5_connector/settings.py:60-63"
+  - name: TEAMT5_TLP_LEVEL
+    default: clear
+    purpose: "TLP marking added to every imported object (no effect on calls)"
+    reference: "src/teamt5_connector/settings.py:64-74"
+  - name: TEAMT5_FIRST_RUN_RETRIEVAL_TIMESTAMP
+    default: 0
+    purpose: "Unix timestamp used as date[from] on the first run (0 = full catalogue)"
+    reference: "src/teamt5_connector/settings.py:75-78"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Period between two runs
+    reference: "src/teamt5_connector/settings.py:31-34"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: POST
+      url: "{TEAMT5_API_BASE_URL}/oauth/token"
+      parameters:
+        - "form grant_type=client_credentials"
+        - "form client_id = TEAMT5_CLIENT_ID"
+        - "form client_secret = TEAMT5_CLIENT_SECRET"
+      pagination: none
+      purpose: "OAuth 2.0 client-credentials token (only when client id and secret are set)"
+      access_pattern: auxiliary
+      called_from:
+        - "src/teamt5_services/auth.py:94-102"
+        - "src/teamt5_services/client.py:163-168"
+      response:
+        format: json
+        description: |
+          JSON object with access_token (non-empty string, required) and expires_in
+          (seconds, default 3600) (auth.py:103-118).
+        schema: |
+          {"access_token": "...", "expires_in": 3600}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TEAMT5_API_BASE_URL}/api/v2/reports"
+      parameters:
+        - "offset = number of references already retrieved in this run"
+        - "date[from] = last run unix timestamp (or TEAMT5_FIRST_RUN_RETRIEVAL_TIMESTAMP)"
+      pagination: offset_limit
+      purpose: List the report references published since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/teamt5_connector/base_handler.py:137"
+        - "src/teamt5_connector/connector.py:151-153"
+      response:
+        format: json
+        description: |
+          JSON object with success (falsy aborts the listing, base_handler.py:138-160) and
+          reports: a list of references. Fields read (report_handler.py:33-52): alias (stable
+          slug, used as id), title, digest, stix_url (optional), pdf_url (optional),
+          type_name, date (unix timestamp). Paging stops on an empty page
+          (base_handler.py:172-173); no limit parameter is sent.
+        schema: |
+          {"success": true, "reports": [{"alias": "...", "title": "...", "digest": "...",
+            "type_name": "...", "date": 1735689600, "stix_url": "...", "pdf_url": "..."}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: "the report STIX bundle (endpoint 3) is downloaded and not empty"
+          built_at: ["src/teamt5_connector/report_handler.py:95-105"]
+    - id: 3
+      method: GET
+      url: "{TEAMT5_API_BASE_URL}/api/v2/reports/{alias}.stix (or the stix_url of the listing when present)"
+      parameters: []
+      pagination: none
+      purpose: Download the STIX 2.1 bundle of one report
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/teamt5_connector/report_handler.py:36-38"
+        - "src/teamt5_connector/base_handler.py:235"
+      response:
+        format: stix_bundle
+        description: |
+          JSON STIX bundle; only "objects" is read (base_handler.py:245-253). Each object is
+          forwarded as is, with created_by_ref (SDO/SRO) or x_opencti_created_by_ref (SCO)
+          and the TLP marking added; marking-definitions are left untouched
+          (base_handler.py:288-337). Then a Report referencing every object id is appended
+          (report_handler.py:54-106).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "objects of the bundle forwarded as is; the code only distinguishes SCO types and marking-definition (base_handler.py:14-35,318-329)"
+          built_at: ["src/teamt5_connector/base_handler.py:256"]
+        - type: report
+          condition: null
+          built_at: ["src/teamt5_connector/report_handler.py:95-105"]
+    - id: 4
+      method: GET
+      url: "{TEAMT5_API_BASE_URL}/api/v2/ioc_bundles"
+      parameters:
+        - "offset = number of references already retrieved in this run"
+        - "date[from] = last run unix timestamp (or TEAMT5_FIRST_RUN_RETRIEVAL_TIMESTAMP)"
+      pagination: offset_limit
+      purpose: List the IOC bundle references published since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/teamt5_connector/base_handler.py:137"
+        - "src/teamt5_connector/connector.py:151-153"
+      response:
+        format: json
+        description: |
+          JSON object with success and ioc_bundles: a list of references. Fields read
+          (indicator_bundle_handler.py:10-15): id, created_at (unix timestamp), stix_url.
+          References without stix_url are skipped (base_handler.py:215-220).
+        schema: |
+          {"success": true, "ioc_bundles": [{"id": "...", "created_at": 1735689600, "stix_url": "https://..."}]}
+        existing_model: null
+      data_types: []
+    - id: 5
+      method: GET
+      url: "{stix_url} of an IOC bundle reference (host and path given by endpoint 4, possibly signed)"
+      parameters: []
+      pagination: none
+      purpose: Download the STIX 2.1 bundle of one IOC bundle
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/teamt5_connector/indicator_bundle_handler.py:14"
+        - "src/teamt5_connector/base_handler.py:235"
+      response:
+        format: stix_bundle
+        description: |
+          JSON STIX bundle; only "objects" is read and forwarded as is with author and TLP
+          added (base_handler.py:245-261,288-337). No additional object
+          (indicator_bundle_handler.py:17-19).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "objects of the bundle forwarded as is (expected indicators and observables per README.md:139-151)"
+          built_at: ["src/teamt5_connector/base_handler.py:256"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: intrusion-set
+    declared: true
+    produced: false
+    endpoints: []
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: true
+    produced: false
+    endpoints: []
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+data_types_notes: |
+  The only object the connector builds itself is the Report wrapping each report bundle
+  (report_handler.py:95-105). Everything else is forwarded as is from the TeamT5 STIX bundles
+  (base_handler.py:245-261) and the code does not check which types they contain, so
+  intrusion-set, campaign, malware and indicator are declared by the manifest but cannot be
+  confirmed from the code ("produced: false" means not visible in the code, not absent). The
+  README (README.md:139-151) lists more types expected in the bundles: report, indicator,
+  attack-pattern, domain-name, threat-actor, malware, tool, identity, observed-data, location,
+  ipv4-addr, relationship; it does not mention intrusion-set or campaign, which the manifest
+  declares. Upstream marking-definitions in the bundles are forwarded untouched
+  (base_handler.py:319-324).
+
+state:
+  stored: 'last_run: ISO-8601 datetime (seconds) of the run start, e.g. {"last_run": "2026-12-03T10:00:00+00:00"}; shared by both listings; held at its previous value on any partial failure'
+  references:
+    - "src/teamt5_connector/connector.py:117-133"
+    - "src/teamt5_connector/connector.py:203-221"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, int] (unix timestamp per listing: reports, ioc_bundles)"
+    rationale: |
+      Both listings filter on date[from] with a unix timestamp (base_handler.py:127-130). One
+      shared last_run means a failure on one listing holds back the other
+      (connector.py:144-221); a per-listing cursor (max date / created_at seen) avoids it.
+      A datetime per listing serialised as a unix timestamp fits.
+  poll_new_ids:
+    endpoints: [1, 2, 4]
+    id_field: "alias (reports) / id (ioc bundles), to be namespaced, e.g. report:<alias>, ioc_bundle:<id>"
+    next_cursor: |
+      Per listing, the greatest date (reports) / created_at (ioc bundles) of the references
+      returned once the listing completed without error; unchanged otherwise. The current
+      code uses the run start time instead (connector.py:117,204).
+  extract:
+    endpoints: [1, 3, 5]
+    description: |
+      For a report: GET {base}/api/v2/reports/{alias}.stix (computable from the id), plus the
+      listing metadata (title, digest, date, type_name, pdf_url) needed to build the Report.
+      For an IOC bundle: GET its stix_url, which only the listing gives (it may be signed and
+      expire), so poll_new_ids must keep it alongside the id.
+  native_data_model: |
+    TeamT5ReportRef(alias: str, title: str, digest: str, type_name: str, date: datetime,
+    stix_url: str, pdf_url: str | None) + bundle_objects: list[dict];
+    TeamT5IocBundleRef(id: str, created_at: datetime, stix_url: str) + bundle_objects:
+    list[dict]. Returned as a union TeamT5Report | TeamT5IocBundle.
+  contract_gaps:
+    - "extract of an IOC bundle needs the stix_url returned by the listing (not derivable from the id, possibly signed/expiring): the listing data must travel with the id."
+    - "extract of a report needs the listing metadata (title, digest, date, type_name) to build the Report object: no report-detail endpoint in the code."
+    - "Payload is a STIX bundle forwarded as is: the transform only adds author/TLP and the wrapping Report."
+    - "Two listings of different kinds feed one provider: ids must be namespaced and the cursor kept per listing."
+
+documentation:
+  urls:
+    - url: https://api.threatvision.org/
+      found_in: "src/teamt5_connector/settings.py:44"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://threatvision.org/reports/detail
+      found_in: "src/teamt5_connector/report_handler.py:12"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation URL in the README, manifest or code. api.threatvision.org is the API
+    base URL (an endpoint, not fetched); threatvision.org/reports/detail is the report page used
+    as external reference fallback (portal page, likely behind login, not fetched).
+
+open_questions:
+  - "Bug risk: a bundle that fails permanently (e.g. 404 on its stix_url or an empty bundle) sets partial_push, which holds last_run forever (base_handler.py:227-253,283-284, connector.py:179-214): every later run re-lists and re-imports the whole window."
+  - "Security: the Bearer token is attached to every request of the session, including IOC bundle stix_url hosts returned by the listing (client.py:163-170, base_handler.py:235); if stix_url points to a third-party host (e.g. signed storage URL), the token leaks there."
+  - "Which field does date[from] filter on (report date vs publication/update time)? Reports updated after publication may be missed."
+  - "Offset pagination without a limit and without a stable sort: is the page size fixed and is the order stable while items are published during a run?"
+  - "Which STIX types do the report and IOC bundles actually contain? The manifest (intrusion sets, campaigns) and the README lists differ and the code does not check."
+  - "Is there a report or IOC bundle detail endpoint by id, and do IOC bundle stix_url values expire?"
+  - "Vendor pricing and data terms of use (redistribution) are not linked from the connector."

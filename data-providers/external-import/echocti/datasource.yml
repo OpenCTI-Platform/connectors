@@ -1,0 +1,265 @@
+schema_version: 4
+connector:
+  name: echocti
+  path: external-import/echocti
+  data_source: Echo CTI (api.echocti.com IOC feed)
+  provider_class: EchoctiStixDataProvider
+  summary: >-
+    Downloads the Echo CTI IOC feed (IPs, URLs, hashes, IP ranges), filtered on
+    the server by type, state, vendor, tag and a relative time window, and turns
+    each IOC into a STIX indicator.
+
+manifest:
+  title: Echo CTI
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "fetches indicators such as IP addresses, URLs, file hashes, and IP ranges ... converts them to STIX 2.1 format"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The same request is sent on every loop iteration, i.e. about every 60
+    seconds (src/echocti/core.py:252-286): CONNECTOR_DURATION_PERIOD is not read
+    by the code. With the defaults (no time filter, max_count 0, state active,
+    src/echocti/client.py:76-133) the whole active IOC set is downloaded each
+    time. When ECHOCTI_TIME_SINCE_CREATED / ECHOCTI_TIME_SINCE_UPDATED are set,
+    the payload is a rolling window relative to "now" (1h, 1d, 7d, 30d, 1y).
+    No ETag, Last-Modified or version field is used. Payload size is unknown
+    (the client uses a 300 s timeout "for all IOCs", src/echocti/client.py:144).
+    Indicator ids are meant to be deterministic on the pattern
+    (src/echocti/converter.py:264), so re-sending would be idempotent.
+  rationale: |
+    A single GET returning a full text (or JSON) list of IOCs with no
+    pagination and no absolute "since" cursor (src/echocti/client.py:139-176).
+    The only time filters are relative windows (src/echocti/client.py:25,
+    110-128), so what is new must be found on the client side: this is a
+    flat file / rolling window rather than an incremental listing. No call
+    fetches one IOC by id.
+
+client:
+  library: requests
+  library_version: ">=2.31.0,<=2.33.0 (requirements.txt:3)"
+  wrapper: "src/echocti/client.py:13"
+  retries: none
+  timeouts: "300 s (src/echocti/client.py:144)"
+  rate_limiting: "none; the main loop re-queries every 60 s (src/echocti/core.py:284-286)"
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable, ECHOCTI_VERIFY_SSL (src/echocti/core.py:50-55, src/echocti/client.py:143)"
+  references:
+    - "src/echocti/client.py:139-146"
+
+authentication:
+  mechanism: basic
+  details: "HTTP Basic auth with (client_id, client_secret) passed as requests auth tuple (src/echocti/client.py:142)."
+  secret_settings: [ECHOCTI_CLIENT_ID, ECHOCTI_CLIENT_SECRET]
+  references:
+    - "src/echocti/core.py:38-49"
+    - "src/echocti/client.py:142"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: unknown
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Your Echo CTI client ID" / "Your Echo CTI client secret", both mandatory; no pricing or plan mentioned'
+      reference: "README.md:47-48"
+    - source: settings
+      statement: ECHOCTI_CLIENT_ID and ECHOCTI_CLIENT_SECRET are required=True
+      reference: "src/echocti/core.py:38-49"
+    - source: code
+      statement: "Credentials sent as HTTP Basic auth on every call; no free/community mode in the code"
+      reference: "src/echocti/client.py:142"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the code requires client
+    credentials issued by Echo CTI. No vendor page is linked from the connector,
+    so whether a free tier exists could not be checked: subscription with
+    medium confidence.
+
+settings:
+  - name: ECHOCTI_API_URL
+    default: https://api.echocti.com/ioc2/feeds
+    purpose: Feed endpoint URL
+    reference: "src/echocti/core.py:32-37"
+  - name: ECHOCTI_CLIENT_ID
+    default: none (required)
+    purpose: Basic auth user name
+    reference: "src/echocti/core.py:38-43"
+  - name: ECHOCTI_CLIENT_SECRET
+    default: none (required)
+    purpose: Basic auth password
+    reference: "src/echocti/core.py:44-49"
+  - name: ECHOCTI_VERIFY_SSL
+    default: true
+    purpose: TLS certificate verification
+    reference: "src/echocti/core.py:50-55"
+  - name: ECHOCTI_TYPE
+    default: all
+    purpose: "IOC type filter (ip, url, hash, ip-range; comma-separated => one request per type; all => one request without type)"
+    reference: "src/echocti/core.py:58-63"
+  - name: ECHOCTI_STATE
+    default: active
+    purpose: "state query parameter (active, removed, false-positive, white-listed, all)"
+    reference: "src/echocti/core.py:64-69"
+  - name: ECHOCTI_TIME_SINCE_CREATED
+    default: null
+    purpose: "time_since_created query parameter (1h, 1d, 7d, 30d, 1y)"
+    reference: "src/echocti/core.py:70-74"
+  - name: ECHOCTI_TIME_SINCE_UPDATED
+    default: null
+    purpose: "time_since_updated query parameter (1h, 1d, 7d, 30d, 1y)"
+    reference: "src/echocti/core.py:75-79"
+  - name: ECHOCTI_MAX_COUNT
+    default: 0
+    purpose: "max_count query parameter, not sent when 0 (all)"
+    reference: "src/echocti/core.py:80-86"
+  - name: ECHOCTI_VENDOR
+    default: null
+    purpose: vendor query parameter
+    reference: "src/echocti/core.py:87-91"
+  - name: ECHOCTI_TAG
+    default: null
+    purpose: tag query parameter
+    reference: "src/echocti/core.py:92-96"
+  - name: ECHOCTI_DEFAULT_CONFIDENCE
+    default: 50
+    purpose: Confidence of the indicators when the IOC has none (not a call parameter)
+    reference: "src/echocti/core.py:100-106"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "PT1H in samples (src/config.yml.sample:11, docker-compose.yml:12)"
+    purpose: "Documented as the run interval (README.md:38) but never read by the code: the loop sleeps 60 s"
+    reference: "src/echocti/core.py:284-286"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ECHOCTI_API_URL}"
+      parameters:
+        - "type (from ECHOCTI_TYPE, omitted when all)"
+        - "state (ECHOCTI_STATE)"
+        - "time_since_created (ECHOCTI_TIME_SINCE_CREATED)"
+        - "time_since_updated (ECHOCTI_TIME_SINCE_UPDATED)"
+        - "max_count (ECHOCTI_MAX_COUNT, omitted when 0)"
+        - "vendor (ECHOCTI_VENDOR)"
+        - "tag (ECHOCTI_TAG)"
+        - "random (supported by the client, never set by the connector)"
+      pagination: none
+      purpose: Download the IOC list matching the filters (once per configured type, or once for all types)
+      access_pattern: flat_file
+      called_from:
+        - "src/echocti/core.py:182"
+        - "src/echocti/core.py:202"
+        - "src/echocti/client.py:139"
+      response:
+        format: text
+        description: |
+          Per the code comment, text/plain with one IOC value per line
+          (src/echocti/client.py:150-164); each line becomes
+          {"value": line, "type": <type param or None>}. If the content type is
+          application/json, the client accepts a list, or a dict with "data" or
+          "feeds" (src/echocti/client.py:165-173). The converter then reads
+          value|indicator|ioc|data, type|ioc_type, created_at|first_seen,
+          updated_at|last_seen, confidence, vendor, tag|tags, state,
+          source_url|reference (src/echocti/converter.py:172-252); these JSON
+          fields are guesses of the code, the real JSON schema is unknown.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "intended always, but see the bug in data_types_notes: in practice the constructor call fails"
+          built_at: ["src/echocti/converter.py:255-276"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest declares IOCs (IP, URL, hash, IP range) converted to STIX; the
+  code only builds indicators, with patterns on ipv4-addr, ipv6-addr, url,
+  domain-name, file hashes or email-addr chosen by type hint or regex
+  detection (src/echocti/converter.py:22-35, 75-153). No observable or
+  relationship is built. ip-range uses an ipv4-addr CIDR pattern
+  (src/echocti/converter.py:26). The fixed author identity
+  (src/echocti/converter.py:67-73) is left out.
+  BUG: the indicator is never actually produced. src/echocti/converter.py:12
+  imports stix2.Indicator, which has no generate_id, so
+  src/echocti/converter.py:264 raises AttributeError; and even with pycti's
+  Indicator.generate_id, src/echocti/converter.py:276 passes id twice
+  (id=... and **indicator_kwargs containing "id"), a TypeError. Both are caught
+  at src/echocti/converter.py:279-281, so every IOC is dropped and the bundle
+  only holds the identity.
+
+state:
+  stored: none
+  references: []
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector keeps no state. A datetime of the last poll lets the
+      provider choose the smallest relative window (1h, 1d, 7d, 30d, 1y) that
+      covers "now - cursor" for time_since_updated (or time_since_created),
+      and None means a full download. Overlap is harmless once indicator ids
+      are deterministic.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "IOC value (one line of the text response), possibly with its type"
+    next_cursor: |
+      Time at which the poll request was sent.
+  extract:
+    endpoints: []
+    description: |
+      No per-IOC endpoint. poll_new_ids downloads the list (one request per
+      configured type) and caches the records; extract(id) returns the cached
+      record for the value.
+  native_data_model: |
+    EchoCtiIoc(value: str, type: Literal["ip", "url", "hash", "ip-range"] | None,
+    plus optional state, vendor, tags, confidence, created_at, updated_at,
+    source_url if the JSON form is confirmed).
+  contract_gaps:
+    - Bulk download of the whole (or windowed) list each poll; extract reads from a cache.
+    - "Server-side time filter only accepts fixed relative windows (1h..1y), not an absolute date: the cursor must be rounded up to a window."
+    - In text mode with type=all the IOC type is not returned and must be guessed from the value.
+    - IOCs leaving the "active" state are not tracked unless state=all or removed is polled too.
+
+documentation:
+  urls:
+    - url: https://api.echocti.com/ioc2/feeds
+      found_in: "README.md:46"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation, vendor or pricing URL is given in the connector. The
+    only URL is the API endpoint itself, which was not fetched.
+
+open_questions:
+  - Where is the Echo CTI API documented, and what is the exact response format (text/plain only, or JSON with which fields)?
+  - Is there a free tier or trial of Echo CTI, or is it paid only? The manifest says Commercial but no pricing page is linked.
+  - What are the terms of use of the Echo CTI data (redistribution within OpenCTI)?
+  - "Bug: no indicator is ever built (stix2.Indicator.generate_id does not exist, src/echocti/converter.py:264; duplicate id keyword, src/echocti/converter.py:276)."
+  - "Bug: CONNECTOR_DURATION_PERIOD is ignored; the loop sleeps 60 s (src/echocti/core.py:284-286), so the full feed is re-downloaded every minute."
+  - "convert_feeds receives the raw ECHOCTI_TYPE value (e.g. 'all' or 'ip,url') as the type hint (src/echocti/core.py:235); harmless only because invalid hints fall back to regex detection."
+  - "valid_from defaults to naive datetime.now() (src/echocti/converter.py:260) and the author identity uses a hard-coded UUID instead of a pycti-generated id (src/echocti/converter.py:19)."
+  - What is the size of the full active IOC set, and does the API rate-limit requests?

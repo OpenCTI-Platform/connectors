@@ -1,0 +1,81 @@
+schema_version: 1
+connector:
+  name: wiz
+  path: external-import/wiz
+  data_source: Wiz Research - Cloud Threat Landscape (public STIX feed)
+datasource_hint: data-providers/external-import/wiz/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: cloud-threat-landscape
+    main_artefact: bundle
+    stream_signal: "single fixed feed URL WIZ_STIX_URL, src/external_import_connector/client_api.py:3, downloaded once per run at src/external_import_connector/connector.py:28"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://www.wiz.io/api/feed/cloud-threat-landscape/stix.json"
+        role: file_download
+        ref: "src/external_import_connector/client_api.py:53"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "STIX objects of the bundle carry a 'modified' property, read at src/external_import_connector/connector.py:32-33"
+      - "the connector skips objects whose 'modified' is older than the last run (src/external_import_connector/connector.py:42-43), i.e. it expects objects to be updated in place in the file"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole STIX bundle is downloaded from one fixed URL on every run,
+        without parameters (src/external_import_connector/client_api.py:25,
+        client_api.py:53). The comparison of each object's "modified" with the
+        last run time is done on the client side
+        (src/external_import_connector/connector.py:32-43), not by the source.
+        No lookup by id, no server-side date filter: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation of the feed was found: the public site
+        https://threats.wiz.io/ only links a STIX file. Nothing indicates a
+        query parameter, a per-object endpoint or a TAXII server for this data.
+        Without documentation, available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://threats.wiz.io/
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does the feed server send an ETag or Last-Modified header so that the connector could make a conditional request instead of re-downloading the whole bundle each run (src/external_import_connector/client_api.py:25 sends none)?"
+  - "Does Wiz offer any documented API (TAXII collection, query parameters, per-object lookup) for the Cloud Threat Landscape data, beyond the static STIX file?"
+  - "The public site reportedly links https://www.wiz.io/feed/cloud-threats-landscape/stix.json while the code uses https://www.wiz.io/api/feed/cloud-threat-landscape/stix.json (datasource.yml hint); which URL is canonical?"

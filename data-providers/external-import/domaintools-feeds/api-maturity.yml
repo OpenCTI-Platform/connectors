@@ -1,0 +1,88 @@
+schema_version: 1
+connector:
+  name: domaintools-feeds
+  path: external-import/domaintools-feeds
+  data_source: DomainTools Real-time Threat Feeds (api.domaintools.com)
+datasource_hint: data-providers/external-import/domaintools-feeds/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feed
+    main_artefact: indicator
+    stream_signal: "single feed selected by DOMAINTOOLS_FEED_TYPE (risk feeds give indicators, observation feeds give domain-name observables), src/connector/connector.py:92-127"
+    enabled_by: DOMAINTOOLS_FEED_TYPE
+    extract_endpoints:
+      - method: GET
+        url: "{DOMAINTOOLS_API_BASE_URL}/v1/feed/{DOMAINTOOLS_FEED_TYPE}/?sessionID={DOMAINTOOLS_SESSION_ID}"
+        role: listing
+        ref: "src/client/api_client.py:71"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Entries carry a first-observed timestamp only (https://docs.domaintools.com/api/threat-feeds/); risk scores may be re-issued, nothing states it"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        One GET per run with a fixed sessionID (src/client/api_client.py:71,
+        src/connector/settings.py:64). No date is sent; the server keeps the
+        read position of the session, so this is a source-held position that
+        earns no credit. No lookup by id exists. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The public pages (https://docs.domaintools.com/api/threat-feeds/ and
+        /reference/) document only sessionID (server-side position), a domain
+        filter, and a per-feed GET/DELETE; no after/before parameter, no lookup
+        by id and no ids-only listing are documented on the pages read.
+        Hourly archives (/v1/download/{feed}/) are partitioned files and do not
+        count as a date filter. A time filter may exist on other pages.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "Feed API lookback not stated; hourly download archives available for 90 days, https://docs.domaintools.com/api/threat-feeds/"
+
+documentation:
+  - url: https://docs.domaintools.com/api/threat-feeds/
+    found_in: "web search of the vendor developer pages (not referenced in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.domaintools.com/api/threat-feeds/reference/
+    found_in: "linked from https://docs.domaintools.com/api/threat-feeds/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://domaintools.com
+    found_in: "src/connector/converter_to_stix.py:57"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does the feed API accept a time filter (after/before) on the first-observed timestamp? Not seen on the pages read (the 'Data retrieval patterns' page was not read)."
+  - "Can a feed entry be fetched by id, and are risk-feed scores updated for a domain over time (mutability)?"
+  - "How long does the server keep a session position, and is the response capped per call?"

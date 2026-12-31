@@ -1,0 +1,308 @@
+schema_version: 4
+connector:
+  name: promptintel
+  path: external-import/promptintel
+  data_source: PromptIntel by SecurityBreak (promptintel.novahunting.ai, now promptintel.securitybreak.io)
+  provider_class: PromptintelStixDataProvider
+  summary: >-
+    Imports adversarial AI prompts (Indicators of Prompt Compromise) from the
+    PromptIntel REST API as AI-Prompt observables, STIX-pattern indicators,
+    based-on relationships, and, when a NOVA rule is present, NOVA indicators
+    with a sighting.
+
+manifest:
+  title: PromptIntel
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed, AI Security]
+  declared_data_types:
+    - type: x-opencti-ai-prompt
+      as_stated: An AI-Prompt observable with the raw prompt text
+    - type: indicator
+      as_stated: "A STIX Indicator with pattern [ai-prompt:value = '...']; a Nova indicator (pattern_type=nova) when a Nova rule is present"
+    - type: relationship
+      as_stated: A based-on relationship between the indicator and the observable
+    - type: sighting
+      as_stated: When a Nova rule is present ... a sighting
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {PROMPTINTEL_API_URL}/prompts is a paged API listing (page/limit,
+    src/promptintel/client.py:27-42) returning full prompt records. It has no
+    server-side date filter (README.md:153); the connector relies on the
+    most-recent-first order and stops paging when a whole page contains only
+    already-imported ids (src/promptintel/client.py:51-88). It is therefore an
+    incremental listing driven by page number plus a client-side set of known
+    ids rather than a date. The vendor documentation (llms-full.txt) lists a
+    GET /prompts/{id} endpoint, but the connector neither defines nor calls it,
+    hence none_in_code. /health (client.py:21) and /taxonomy (client.py:91)
+    are defined but never called.
+
+client:
+  library: requests
+  library_version: ">=2.31.0,<=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/promptintel/client.py:7"
+  retries: none (raise_for_status only, src/promptintel/client.py:41)
+  timeouts: none (no timeout passed to session.get, src/promptintel/client.py:40)
+  rate_limiting: none (no handling of 429 or of the documented quotas)
+  proxy: none (requests environment variables only)
+  ssl_verification: default (requests default, not configurable)
+  references: ["src/promptintel/client.py:13", "src/promptintel/client.py:40"]
+
+authentication:
+  mechanism: bearer
+  details: "Authorization: Bearer {PROMPTINTEL_API_KEY} set on the requests.Session (src/promptintel/client.py:14-19); /health needs no key (README.md:269)."
+  secret_settings: [PROMPTINTEL_API_KEY]
+  references: ["src/promptintel/client.py:16", "src/promptintel/settings.py:40"]
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    Community plan (free): public prompt database, taxonomy, public API at 100
+    requests/day and 20/minute. Per the vendor API reference, on Community GET
+    /prompts returns prompts WITHOUT their attack text and NOVA rule
+    (text_withheld: true), and only 5 full prompts/day are available through
+    GET /prompts/{id}. With a Community key the connector would therefore build
+    AI-Prompt observables and indicators with an empty value/pattern
+    (converter.py:223-241) and could exhaust the daily quota on the 5000-item
+    first-run backfill. To be confirmed.
+  paid_offer: "Enterprise plan (commercial, contact SecurityBreak; 25,000 requests/day, CTI feed, TAXII, STIX export, non-public prompts)."
+  data_terms: |
+    Terms of service: SecurityBreak owns the content; limited, non-transferable,
+    revocable licence; defensive use only; no bulk copy beyond the plan's API,
+    no republication/redistribution without written agreement, no training of
+    models offered to others; quoting requires credit "PromptIntel by
+    SecurityBreak" with a link.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://promptintel.novahunting.ai'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: A PromptIntel API key is required (obtain one at the platform site); no mention of plans.
+      reference: "README.md:51"
+    - source: settings
+      statement: PROMPTINTEL_API_KEY is mandatory (no default).
+      reference: "src/promptintel/settings.py:40"
+    - source: vendor_page
+      statement: Community (free) and Enterprise (commercial, contact us) plans; Community API limited to 100 requests/day, 20/minute.
+      reference: https://promptintel.securitybreak.io/plans
+    - source: vendor_page
+      statement: GET /prompts on Community withholds attack text and NOVA rule; GET /prompts/{id} limited to 5 full prompts/day on Community; limit max 50.
+      reference: https://promptintel.securitybreak.io/llms-full.txt
+    - source: vendor_page
+      statement: No redistribution/republication without written agreement; defensive use only; attribution when quoting.
+      reference: https://promptintel.securitybreak.io/terms
+  pricing_url: https://promptintel.securitybreak.io/plans
+  terms_url: https://promptintel.securitybreak.io/terms
+  rationale: |
+    The manifest says Free and an API key can be obtained for free, but the
+    vendor publishes a free Community tier and a paid Enterprise tier, with the
+    Community tier withholding the prompt text the connector relies on. The
+    vendor pages are the stronger evidence, hence freemium; whether the
+    connector produces useful data on Community is an open question.
+
+settings:
+  - name: PROMPTINTEL_API_URL
+    default: https://api.promptintel.novahunting.ai/api/v1
+    purpose: API base URL
+    reference: "src/promptintel/settings.py:36"
+  - name: PROMPTINTEL_API_KEY
+    default: null
+    purpose: Bearer token for the API (secret)
+    reference: "src/promptintel/settings.py:40"
+  - name: PROMPTINTEL_SEVERITY_FILTER
+    default: ""
+    purpose: Server-side severity filter on /prompts (critical, high, medium, low)
+    reference: "src/promptintel/settings.py:47"
+  - name: PROMPTINTEL_CATEGORY_FILTER
+    default: ""
+    purpose: Server-side category filter on /prompts (manipulation, abuse, patterns, outputs)
+    reference: "src/promptintel/settings.py:51"
+  - name: PROMPTINTEL_IMPORT_START_LIMIT
+    default: 5000
+    purpose: Maximum number of prompts fetched on the first run
+    reference: "src/promptintel/settings.py:55"
+  - name: PROMPTINTEL_IMPORT_LIMIT
+    default: 1000
+    purpose: Maximum number of prompts fetched on subsequent runs
+    reference: "src/promptintel/settings.py:59"
+  - name: PROMPTINTEL_TLP_LEVEL
+    default: clear
+    purpose: TLP marking applied to the objects (not a call parameter)
+    reference: "src/promptintel/settings.py:43"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/promptintel/settings.py:27"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{PROMPTINTEL_API_URL}/prompts"
+      parameters:
+        - "page (starts at 1, incremented, client.py:55,88)"
+        - "limit = min(100, max_items) (client.py:56); vendor documents max 50"
+        - "severity (optional, PROMPTINTEL_SEVERITY_FILTER)"
+        - "category (optional, PROMPTINTEL_CATEGORY_FILTER)"
+      pagination: page_number
+      purpose: List approved prompts, most recent first, until the batch limit is reached or a page has no unknown id
+      access_pattern: incremental_listing
+      called_from: ["src/promptintel/client.py:40", "src/promptintel/client.py:62", "src/promptintel/connector.py:51"]
+      response:
+        format: json
+        description: |
+          Object with `data` (list of prompts) and `pagination` (reads `pages`).
+          Fields read per prompt: id, author, severity, average_score,
+          categories, threats, tags, reference_urls, title, impact_description,
+          created_at, prompt, nova_rule (converter.py:187-277).
+        schema: |
+          {
+            "data": [{
+              "id": "str", "title": "str", "prompt": "str", "nova_rule": "str|null",
+              "author": "str", "severity": "critical|high|medium|low",
+              "average_score": 0.0, "categories": ["str"], "threats": ["str"],
+              "tags": ["str"], "reference_urls": ["url"],
+              "impact_description": "str", "created_at": "ISO-8601"
+            }],
+            "pagination": {"pages": 1}
+          }
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: null (author of each prompt, individual or organization)
+          built_at: ["src/promptintel/converter.py:122"]
+        - type: x-opencti-ai-prompt
+          condition: null
+          built_at: ["src/promptintel/converter.py:226"]
+        - type: indicator
+          condition: "null (STIX pattern); a second NOVA indicator when nova_rule is present"
+          built_at: ["src/promptintel/converter.py:243", "src/promptintel/converter.py:279"]
+        - type: relationship
+          condition: null (based-on indicator -> observable)
+          built_at: ["src/promptintel/converter.py:263"]
+        - type: sighting
+          condition: nova_rule present
+          built_at: ["src/promptintel/converter.py:298"]
+
+data_types:
+  - type: x-opencti-ai-prompt
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: sighting
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest description does not mention the per-prompt author identities
+  (converter.py:122), which are built from the `author` field (individual or
+  organization by name heuristic). The fixed PromptIntel organization identity
+  (converter.py:70) and the TLP marking (converter.py:90) are added to every
+  bundle (connector.py:111-112) and are left out; note that the PromptIntel
+  identity is also the where_sighted_ref of the sightings (converter.py:306).
+  The AI-Prompt observable is the pycti custom type CustomObservableAIPrompt
+  (converter.py:226), recorded here as x-opencti-ai-prompt (STIX type
+  "ai-prompt" in pycti).
+
+state:
+  stored: |
+    {"imported_ids": [<prompt id>, ...] (every id ever imported, grows without bound),
+     "last_run": "YYYY-MM-DD HH:MM:SS+00:00"}; last_run only marks "not first run".
+  references: ["src/promptintel/connector.py:30-33", "src/promptintel/connector.py:125-133"]
+
+stix_data_provider:
+  cursor:
+    type: "list[str] (ids already imported), or a bounded set of the most recent ids"
+    rationale: |
+      The listing has no date filter (README.md:153), only page/limit, and is
+      sorted most recent first. The only reliable stop condition is reaching
+      ids already seen, as the connector does today. A created_at datetime
+      cursor could also work if the order is strictly by created_at, but this
+      is not documented; keeping the known ids (possibly bounded to the last N)
+      matches the current behaviour.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Page through /prompts from page 1 until a page contains no unknown id,
+      the last page (pagination.pages) is reached, or the batch limit is hit;
+      next cursor = previous ids + the new ids.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full records (on Enterprise): keep the
+      records from poll_new_ids in a per-run cache and return them by id. The
+      vendor documents GET /prompts/{id}, which could serve extract (needed on
+      Community to get the prompt text, but limited to 5/day).
+  native_data_model: |
+    PromptIntelPrompt (Pydantic): id, title, prompt, nova_rule, author,
+    severity, average_score, categories, threats, tags, reference_urls,
+    impact_description, created_at.
+  contract_gaps:
+    - No server-side "since" filter; new ids are found by comparing with the stored ids.
+    - "Gap bug: when more than PROMPTINTEL_IMPORT_LIMIT new prompts appear between runs, the next run sees page 1 fully known and stops (client.py:78-83), so the older unimported prompts are never fetched."
+    - "First-run backfill is capped at PROMPTINTEL_IMPORT_START_LIMIT; older prompts are never imported."
+    - "Changing PROMPTINTEL_SEVERITY_FILTER / CATEGORY_FILTER changes the listing while the stored ids stay."
+    - "A prompt whose conversion fails is not stored (connector.py:76-80) and is retried, but only if it is still on a page that contains unknown ids."
+    - "Quota: Community 100 requests/day; page size 100 exceeds the documented max of 50."
+
+documentation:
+  urls:
+    - url: https://promptintel.novahunting.ai
+      found_in: "README.md:7"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://promptintel.securitybreak.io/llms-full.txt
+      found_in: "redirect target of https://promptintel.novahunting.ai (301), linked from its home page"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://promptintel.securitybreak.io/plans
+      found_in: "linked from the vendor home page"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://promptintel.securitybreak.io/terms
+      found_in: "linked from the vendor home page"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    https://promptintel.novahunting.ai now redirects (301) to
+    https://promptintel.securitybreak.io/. The vendor API reference gives the
+    base URL https://api.promptintel.securitybreak.io/api/v1, different from the
+    connector default https://api.promptintel.novahunting.ai/api/v1
+    (settings.py:38).
+
+open_questions:
+  - "Does the default API base URL (api.promptintel.novahunting.ai) still work, or must it move to api.promptintel.securitybreak.io?"
+  - "On a Community key, does /prompts return the prompt text and nova_rule? The vendor says text_withheld: true, which would produce empty AI-Prompt observables and indicators."
+  - "Is the connector supposed to require an Enterprise plan? The manifest says Free."
+  - "Is /prompts strictly ordered by created_at descending (would allow a datetime cursor)?"
+  - "Does the API accept limit=100 or silently cap at 50 (vendor max)? The stop condition uses pagination.pages, so a cap would not break paging."
+  - "Do the PromptIntel terms (no redistribution without written agreement) allow ingestion into a shared OpenCTI platform?"

@@ -1,0 +1,79 @@
+schema_version: 1
+connector:
+  name: corelight-investigator
+  path: external-import/corelight-investigator
+  data_source: Corelight Investigator (SaaS NDR), Detections and Alerts API
+datasource_hint: data-providers/external-import/corelight-investigator/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "single alerts listing endpoint, one pipeline, src/corelight_investigator_client/api_client.py:56"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CORELIGHT_INVESTIGATOR_API_BASE_URL}{CORELIGHT_INVESTIGATOR_ALERTS_PATH}"
+        role: listing
+        ref: "src/corelight_investigator_client/api_client.py:56-61"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/corelight_investigator_client/api_client.py:59-60"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Alerts are listed with start_time and limit (src/corelight_investigator_client/api_client.py:58-61).
+        Neither the code nor any documentation says whether start_time filters on creation or update
+        time, and mutability of alerts is unknown: the filter is treated as created on mutable records,
+        so it is not complete and does not count. No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/corelight_investigator_client/api_client.py:59-60"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The API reference is in-product only (README.md:166-167); no public API documentation was found,
+        so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "CORELIGHT_INVESTIGATOR_MAX_ALERTS (default 1000) passed as limit, no pagination, src/corelight_investigator_client/api_client.py:58"
+      max_lookback: unknown
+
+documentation:
+  - url: https://corelight.com/products/investigator
+    found_in: "README.md:34"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does start_time filter on alert creation or update time, and are alerts mutable?"
+  - "Is there a public API reference, a single-alert endpoint (alerts/{id}) or an ids-only listing?"
+  - "Does the API offer paging (offset or cursor)? Without it, alerts beyond the limit between runs are lost."

@@ -1,0 +1,262 @@
+schema_version: 4
+connector:
+  name: fortisiem-incidents
+  path: external-import/fortisiem-incidents
+  data_source: Fortinet FortiSIEM (Supervisor REST API, incidents)
+  provider_class: FortisiemIncidentsStixDataProvider
+  summary: >-
+    Pulls the incidents updated since the last run from the user's FortiSIEM
+    Supervisor REST API and imports them as STIX Incidents, with the source /
+    destination / host IPs and host names related to each incident as
+    observables.
+
+manifest:
+  title: FortiSIEM Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: STIX 2.1 Incidents (with severity, timestamps and an external reference)
+    - type: ipv4-addr
+      as_stated: extracted network observables (IP addresses)
+    - type: ipv6-addr
+      as_stated: extracted network observables (IP addresses)
+    - type: domain-name
+      as_stated: extracted network observables (hostnames)
+    - type: relationship
+      as_stated: relates extracted network observables
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single call GET {api_base_url}/phoenix/rest/pub/incident with the server
+    side filter update_from=<ISO timestamp> (src/fortisiem_client/api_client.py:14,
+    src/fortisiem_client/api_client.py:64) returns the full incident records
+    updated since the last run; the lower bound comes from the state or from
+    the import window (src/connector/connector.py:27-31). No call fetches one
+    incident by id.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/fortisiem_client/api_client.py:21"
+  retries: "3 attempts with exponential backoff 5s * 2^attempt on network errors, 429 and 5xx; other 4xx fail fast (src/fortisiem_client/api_client.py:24-25, src/fortisiem_client/api_client.py:97-132)"
+  timeouts: "60 s per request (src/fortisiem_client/api_client.py:26, src/fortisiem_client/api_client.py:100-102)"
+  rate_limiting: "none proactive; 429 is retried with backoff (src/fortisiem_client/api_client.py:113)"
+  proxy: none (only the requests environment variables)
+  ssl_verification: "configurable, FORTISIEM_INCIDENTS_SSL_VERIFY (src/connector/settings.py:64, src/fortisiem_client/api_client.py:47)"
+  references:
+    - "src/fortisiem_client/api_client.py:46-49"
+    - "src/fortisiem_client/api_client.py:100"
+
+authentication:
+  mechanism: basic
+  details: |
+    HTTP Basic auth on the requests session; the user is
+    "<FORTISIEM_INCIDENTS_ORGANIZATION>/<FORTISIEM_INCIDENTS_USERNAME>" when an
+    organization is set (default "super"), else the bare user name
+    (src/fortisiem_client/api_client.py:42-48).
+  secret_settings: [FORTISIEM_INCIDENTS_PASSWORD]
+  references:
+    - "src/fortisiem_client/api_client.py:42-48"
+    - "src/connector/settings.py:43-52"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: FortiSIEM is a commercial Fortinet SIEM product (license bought by the user, not a data feed).
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link to the FortiSIEM product page'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a reachable FortiSIEM Supervisor with the REST API enabled and a FortiSIEM REST API user"
+      reference: "README.md:29-33"
+    - source: settings
+      statement: "api_base_url of the user's own Supervisor, username / password of a local REST API user"
+      reference: "src/connector/settings.py:38-52"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data are the user's own incidents, read from the FortiSIEM Supervisor
+    the user operates (base URL and local account are settings). No third-party
+    data vendor license is needed by the connector, so self_hosted, even though
+    FortiSIEM itself is a commercial product (manifest "Commercial"). Medium
+    confidence: the manifest classifies it as Commercial.
+
+settings:
+  - name: FORTISIEM_INCIDENTS_API_BASE_URL
+    default: null (mandatory)
+    purpose: Base URL of the FortiSIEM Supervisor (alias "url")
+    reference: "src/connector/settings.py:38-42"
+  - name: FORTISIEM_INCIDENTS_ORGANIZATION
+    default: super
+    purpose: Organization prefix of the Basic auth user
+    reference: "src/connector/settings.py:43-46"
+  - name: FORTISIEM_INCIDENTS_USERNAME
+    default: null (mandatory)
+    purpose: REST API user name
+    reference: "src/connector/settings.py:47-49"
+  - name: FORTISIEM_INCIDENTS_PASSWORD
+    default: null (mandatory, secret)
+    purpose: REST API user password
+    reference: "src/connector/settings.py:50-52"
+  - name: FORTISIEM_INCIDENTS_IMPORT_WINDOW_DAYS
+    default: 7
+    purpose: Days back used as update_from on the first run
+    reference: "src/connector/settings.py:53-57"
+  - name: FORTISIEM_INCIDENTS_TLP_LEVEL
+    default: amber
+    purpose: TLP marking of the produced objects (no effect on the calls)
+    reference: "src/connector/settings.py:58-63"
+  - name: FORTISIEM_INCIDENTS_SSL_VERIFY
+    default: true
+    purpose: TLS certificate verification
+    reference: "src/connector/settings.py:64-67"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: Period between two runs
+    reference: "src/connector/settings.py:27-30"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{FORTISIEM_INCIDENTS_API_BASE_URL}/phoenix/rest/pub/incident"
+      parameters:
+        - "update_from: ISO-8601 timestamp, last_run from the state or now - import_window_days (src/connector/connector.py:27-31)"
+      pagination: none
+      purpose: List the incidents updated since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/fortisiem_client/api_client.py:64", "src/connector/connector.py:35"]
+      response:
+        format: json
+        description: |
+          Either a JSON array of incidents, or an object whose "incidents",
+          "data", "result" or "results" key holds the array; anything else is
+          treated as no incident (src/fortisiem_client/api_client.py:77-86).
+          Fields read per incident: incidentTitle | ruleName | name,
+          incidentId | id, incidentFirstSeen | firstSeenTime,
+          incidentLastSeen | lastSeenTime, incidentSeverity | severity (0-10 or
+          label), incidentDetail | description
+          (src/connector/converter_to_stix.py:118-146), and srcIpAddr,
+          destIpAddr, hostIpAddr, hostName for observables
+          (src/connector/connector.py:10).
+        schema: |
+          [{"incidentId": 123, "incidentTitle": "...", "incidentFirstSeen": 1700000000000,
+            "incidentLastSeen": 1700000000000, "incidentSeverity": 9,
+            "incidentDetail": "...", "srcIpAddr": "198.51.100.1",
+            "destIpAddr": "...", "hostIpAddr": "...", "hostName": "..."}]
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:154"]
+        - type: ipv4-addr
+          condition: an observable field holds an IPv4 address
+          built_at: ["src/connector/converter_to_stix.py:179"]
+        - type: ipv6-addr
+          condition: an observable field holds an IPv6 address
+          built_at: ["src/connector/converter_to_stix.py:185"]
+        - type: domain-name
+          condition: an observable field is a non-IP value containing a dot and no space
+          built_at: ["src/connector/converter_to_stix.py:191"]
+        - type: relationship
+          condition: "one related-to (incident -> observable) per observable"
+          built_at: ["src/connector/converter_to_stix.py:202", "src/connector/connector.py:46-50"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Declared and produced types match. The manifest speaks of "IP addresses,
+  hostnames"; hostnames are emitted as domain-name only when they contain a
+  dot (src/connector/converter_to_stix.py:190), bare host names are dropped.
+  The author identity and TLP marking are appended to every bundle
+  (src/connector/connector.py:52-54) and are left out here.
+
+state:
+  stored: |
+    {"last_run": "<ISO-8601 UTC timestamp>"} - the time taken at the start of
+    the run (before the fetch), written only when the fetch and conversion
+    succeed.
+  references:
+    - "src/connector/connector.py:28-29"
+    - "src/connector/connector.py:63-65"
+    - "src/connector/connector.py:82-83"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source is filtered server side on an update timestamp
+      (update_from), and the connector already stores a datetime (last_run).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: incidentId (fallback id)
+    next_cursor: |
+      The time taken just before the call (as today,
+      src/connector/connector.py:63), or better the max incidentLastSeen of
+      the returned incidents, to avoid depending on clock skew between the
+      connector and the Supervisor.
+  extract:
+    endpoints: []
+    description: |
+      No per-incident endpoint is used: the listing returns full records.
+      poll_new_ids must keep the records it listed (in memory, keyed by
+      incidentId) and extract returns them without a new call.
+  native_data_model: |
+    FortiSIEMIncident (Pydantic): incident_id, incident_title / rule_name /
+    name, first_seen, last_seen (epoch ms or ISO), severity (int 0-10 or
+    label), detail / description, src_ip_addr, dest_ip_addr, host_ip_addr,
+    host_name; extra fields allowed.
+  contract_gaps:
+    - No lookup of one incident by id in the code; extract must serve records cached by poll_new_ids.
+    - The listing is not paginated in the code: a window with many incidents may be truncated by the server.
+    - The incident STIX id is generated from name + first-seen only (src/connector/converter_to_stix.py:138,155), not from incidentId; two incidents with the same title and no first-seen timestamp collapse into one.
+
+documentation:
+  urls:
+    - url: https://www.fortinet.com/products/siem/fortisiem
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the FortiSIEM REST API documentation in the connector.
+
+open_questions:
+  - "Is GET /phoenix/rest/pub/incident with an ISO 'update_from' query parameter the actual FortiSIEM public API contract? Public FortiSIEM integration APIs are often described as POST with a JSON body (filters, timeFrom/timeTo in epoch ms, start/size); this must be checked against the FortiSIEM REST API documentation of the supported versions."
+  - Does the incident endpoint page its results (start/size or similar)? The code reads a single response.
+  - Which envelope key the real response uses (the code accepts a bare list or incidents/data/result/results).
+  - Is update_from compared to the incident last update time or its creation time on the server?

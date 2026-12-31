@@ -1,0 +1,125 @@
+schema_version: 1
+connector:
+  name: assetnote-import
+  path: external-import/assetnote-import
+  data_source: Assetnote Attack Surface Management (GraphQL API v2)
+datasource_hint: data-providers/external-import/assetnote-import/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: exposure
+    main_artefact: case-incident
+    stream_signal: "Separate GraphQL query Exposures with its own listing root, src/assetnote_import_client/api_client.py:37; called at src/connector/connector.py:104-109"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{ASSETNOTE_IMPORT_API_BASE_URL}/api/v2/graphql (query Exposures)"
+        role: listing
+        ref: "src/assetnote_import_client/api_client.py:37-100"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "triageState field read and mapped to the case status (datasource.yml, converter_to_stix.py), and the filter is on lastUpdated (src/assetnote_import_client/api_client.py:42)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/assetnote_import_client/api_client.py:42"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Full exposures (with asset, signature, interactions) are listed with
+        lastUpdated GT $since (api_client.py:42). No lookup by id is called.
+        Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/assetnote_import_client/api_client.py:42"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No API documentation found or linked; available equals used. GraphQL
+        may allow an id filter and field selection (ids only), unverified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "Page size 25 (api_client.py:43); nested interactions limited to first 20 without paging (api_client.py:76)"
+      max_lookback: unknown
+
+  - name: asset
+    main_artefact: infrastructure
+    stream_signal: "Separate GraphQL query Assets with its own listing root, src/assetnote_import_client/api_client.py:102; called at src/connector/connector.py:98-103"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{ASSETNOTE_IMPORT_API_BASE_URL}/api/v2/graphql (query Assets)"
+        role: listing
+        ref: "src/assetnote_import_client/api_client.py:102-129"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "field onlineLastUpdated read (api_client.py:121) and the filter is on lastUpdated (api_client.py:109)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/assetnote_import_client/api_client.py:109"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Verified assets are listed with lastUpdated GT $since (api_client.py:109),
+        full records. No id lookup. Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/assetnote_import_client/api_client.py:109"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "Page size 25 (api_client.py:111); offset paging over a moving result set"
+      max_lookback: unknown
+
+documentation: []
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Where is the Assetnote GraphQL API documented (schema, filter operators, page size, id filter, field selection)?
+  - Can assets and exposures be fetched by id, or listed as ids only? That would give level 3.
+  - Does lastUpdated change on every update of an asset or exposure (including triage state)?

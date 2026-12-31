@@ -1,0 +1,77 @@
+schema_version: 1
+connector:
+  name: nti
+  path: external-import/nti
+  data_source: NSFOCUS Threat Intelligence (NTI) feed packages
+datasource_hint: data-providers/external-import/nti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feed-package
+    main_artefact: indicator
+    stream_signal: "single download of the latest package, one cursor-less pipeline; NTI_CREATE_* only select archive members, src/nti/client_api.py:34-59"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{NTI_BASE_URL}download/feed/?type={NTI_PACKAGE_TYPE}"
+        role: file_download
+        ref: "src/nti/client_api.py:34"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "ioc, ip-basic and sample records carry a modified field and ioc a revoked field, src/nti/converter_to_stix.py:381-425"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        A fixed URL returns the latest package (a daily delta with the
+        default type updated) as a ZIP, src/nti/client_api.py:34-35. No date
+        filter, no id lookup. The stored last_run is only logged
+        (src/nti/connector.py:350-356). The package depends on when the run
+        happens: missed days are lost.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No NTI API documentation is linked from the connector and none was
+        read; available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "unknown, only the latest package is requested (src/nti/client_api.py:32)"
+
+documentation:
+  - url: https://nsfocusglobal.com
+    found_in: "README.md:42"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the NTI API allow downloading a past package by date, or an id lookup / ids-only listing? No public API documentation found.
+  - Does the server send ETag / Last-Modified on the package download?
+  - Is the full package type supported, and are records re-published in later updated packages when modified?

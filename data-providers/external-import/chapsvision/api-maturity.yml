@@ -1,0 +1,76 @@
+schema_version: 1
+connector:
+  name: chapsvision
+  path: external-import/chapsvision
+  data_source: ChapsVision CTI platform (mcapi documents search API)
+datasource_hint: data-providers/external-import/chapsvision/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: documents
+    main_artefact: media-content
+    stream_signal: "single search call on /mcapi/documents, one pipeline, src/chapsvision.py:70-84"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://ns3360046.ip-178-33-235.eu/mcapi/documents (q, rows=1000, sort=timestamp asc, fq=timestamp:[NOW-nDAYS TO NOW-(n-1)DAYS])"
+        role: listing
+        ref: "src/chapsvision.py:70"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Social media, website and messaging documents; no update or revision field is read (datasource.yml, src/chapsvision.py:259-265). Nothing says they never change."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/chapsvision.py:74"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Documents are listed with fq=timestamp over a day window
+        (src/chapsvision.py:70-84). Which date the timestamp field is
+        (ingestion or publication) is not told and records are of unknown
+        mutability, so the filter is treated as created and not complete.
+        No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/chapsvision.py:74"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found (private host, no URL in README,
+        manifest or code). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "rows=1000 per day window, no paging, src/chapsvision.py:74"
+      max_lookback: unknown
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Which field does fq=timestamp filter on (ingestion or publication), and are documents ever updated after publication?"
+  - "Is there a document id field and a lookup by id, or a paging mechanism (start / cursorMark)? No API documentation is available."
+  - "Is the API host hard-coded at src/chapsvision.py:72 still the production one, and is there public documentation?"

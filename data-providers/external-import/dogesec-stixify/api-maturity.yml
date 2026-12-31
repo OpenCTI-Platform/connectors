@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: dogesec-stixify
+  path: external-import/dogesec-stixify
+  data_source: Stixify by dogesec (api.stixify.com)
+datasource_hint: data-providers/external-import/dogesec-stixify/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: bundle
+    stream_signal: "One pipeline: for each dossier in STIXIFY_DOSSIER_IDS, list reports then fetch the STIX objects of each report as a bundle, src/connector.py:103-120"
+    enabled_by: STIXIFY_DOSSIER_IDS
+    extract_endpoints:
+      - method: GET
+        url: "{STIXIFY_BASE_URL}/v1/dossiers/{dossier_id}/reports/"
+        role: listing
+        ref: "src/connector.py:60"
+      - method: GET
+        url: "{STIXIFY_BASE_URL}/v1/reports/{report_id}/objects/"
+        role: lookup_by_id
+        ref: "src/connector.py:75"
+    enrich_endpoints:
+      - method: GET
+        url: "{STIXIFY_BASE_URL}/v1/dossiers/"
+        purpose: list dossiers to iterate over and filter the configured ones
+        ref: "src/connector.py:43"
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:75"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector.py:59"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Reports of a dossier are listed with added_after (src/connector.py:59-64), set to
+        the connector clock of the last run (src/connector.py:57). The meaning of the
+        filter (time added to the dossier or creation) is not documented, so filter_on
+        is unknown and treated as created; mutability is unknown and graded as mutable.
+        The listing does not count. The objects of each report are fetched by report id
+        (src/connector.py:75): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:75"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector.py:59"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation could be read (the Swagger page tried returned 404;
+        no API doc link in the connector). available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown; page_size=200 paged by page number, src/connector.py:92"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.stixify.com/
+    found_in: "README.md:31"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://api.stixify.com/api/schema/swagger-ui/
+    found_in: "guessed from the API base URL STIXIFY_BASE_URL"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does added_after filter on the time a report was added to the dossier or on its creation or update, and can reports be re-listed after re-processing?
+  - Is there a modified-after filter or an ids-only listing in the Stixify API (public API docs not found)?
+  - Are reports mutable once published (re-processing)?

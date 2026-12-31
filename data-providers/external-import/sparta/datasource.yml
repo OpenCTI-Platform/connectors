@@ -1,0 +1,237 @@
+schema_version: 4
+connector:
+  name: sparta
+  path: external-import/sparta
+  data_source: The Aerospace Corporation - SPARTA (Space Attack Research and Tactic Analysis) matrix
+  provider_class: SpartaStixDataProvider
+  summary: >-
+    Downloads the latest SPARTA STIX 2.1 bundle (space-system TTPs and countermeasures)
+    in one request, patches relationship types and authorship, and forwards the whole
+    bundle to OpenCTI.
+
+manifest:
+  title: Aerospace SPARTA
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Market Vertical & Mission-Specific Intelligence, Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: attack-pattern
+      as_stated: space-system Tactic, Techniques, and Procedures (TTP)
+    - type: course-of-action
+      as_stated: none explicit in the manifest; "traditional counterspace means" / countermeasures only in README.md:142-176
+  # The manifest description only speaks of TTPs; course-of-action and indicator are
+  # declared in README.md:163-177 and in the default CONNECTOR_SCOPE
+  # (src/models/configs/config_loader.py:33), not in the manifest.
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole bundle (`?f=latest`) is re-downloaded at every run, every
+    CONNECTOR_DURATION_PERIOD (default P7D, src/models/configs/connector_configs.py:44).
+    The code reads no ETag, Last-Modified or version header and sends the whole
+    bundle every time (src/sparta/client_api.py:17-26, src/sparta/connector.py:252-262).
+    Change detection would need a hash of the payload, or the version of the
+    SPARTA release if the bundle carries one (unknown). Payload size unknown
+    (a framework of a few hundred techniques/countermeasures, likely a few MB).
+  rationale: |
+    One GET on SPARTA_BASE_URL returns a full STIX bundle of the framework
+    (src/sparta/client_api.py:17-26). There is no server-side filter, paging or
+    per-object endpoint; the connector does no client-side diffing and resends
+    everything (src/sparta/connector.py:252-262).
+
+client:
+  library: urllib
+  library_version: "stdlib (urllib3==2.8.0 is listed in src/requirements.txt:3 but not used by the client)"
+  wrapper: "src/sparta/client_api.py:7"
+  retries: "none; URLError/HTTPError/ContentTooShortError are logged and None is returned (src/sparta/client_api.py:28-37)"
+  timeouts: "none; urlopen is called without timeout (src/sparta/client_api.py:18-21)"
+  rate_limiting: none
+  proxy: "none explicit; urllib honours the http(s)_proxy environment variables by default"
+  ssl_verification: "always on, ssl.create_default_context() (src/sparta/client_api.py:20)"
+  references: ["src/sparta/client_api.py:14-45", "src/sparta/connector.py:142"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: ["src/sparta/client_api.py:18-21"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://sparta.aerospace.org/contribute"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"SPARTA framework is publicly available"; "publicly available unclassified information", marked TLP:WHITE'
+      reference: "README.md:181"
+    - source: settings
+      statement: No API key or credential setting; only SPARTA_BASE_URL
+      reference: "src/models/configs/sparta_configs.py:9"
+    - source: code
+      statement: Anonymous urlopen of the bundle, all objects marked TLP:WHITE
+      reference: "src/sparta/connector.py:168"
+    - source: vendor_page
+      statement: "https://sparta.aerospace.org/ could not be fetched (TLS error: unable to verify the first certificate); terms not checked"
+      reference: "https://sparta.aerospace.org/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest says Free, the README says the data is public and unclassified, and
+    the client uses no credential. The data terms (copyright of The Aerospace
+    Corporation, redistribution conditions) could not be checked.
+
+settings:
+  - name: SPARTA_BASE_URL
+    default: https://sparta.aerospace.org/download/STIX?f=latest
+    purpose: URL of the SPARTA STIX bundle download
+    reference: "src/models/configs/sparta_configs.py:9"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Interval between two runs (full re-download)
+    reference: "src/models/configs/connector_configs.py:44"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{SPARTA_BASE_URL}"
+      parameters: ["f=latest (embedded in the default URL)"]
+      pagination: none
+      purpose: Download the whole SPARTA framework as a STIX 2.1 bundle
+      access_pattern: flat_file
+      called_from: ["src/sparta/client_api.py:17-26", "src/sparta/connector.py:142"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle `{"type": "bundle", "objects": [...]}`. The connector reads
+          `objects` (src/sparta/connector.py:162), overwrites `created_by_ref` and
+          `object_marking_refs` on each object (connector.py:167-168), reads
+          `type` and `x_sparta_is_subtechnique` on attack-pattern objects
+          (connector.py:169-175), and on relationships rewrites `relationship_type`
+          to `subtechnique-of` (attack-pattern -> attack-pattern from a subtechnique)
+          or `mitigates` (course-of-action -> attack-pattern) (connector.py:178-191).
+          Per client_api.py:40-41, SPARTA returns no 404 for a bad URL, which shows
+          as a non-JSON body.
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [
+            {"type": "attack-pattern", "id": "attack-pattern--...", "x_sparta_is_subtechnique": "true|false", ...},
+            {"type": "course-of-action", "id": "course-of-action--...", ...},
+            {"type": "relationship", "source_ref": "...", "target_ref": "...", "relationship_type": "related-to", ...}
+          ]}
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/sparta/connector.py:169 (forwarded as is from the bundle)"]
+        - type: course-of-action
+          condition: null
+          built_at: ["src/sparta/connector.py:188 (forwarded as is; only inferred from relationship refs)"]
+        - type: relationship
+          condition: null
+          built_at: ["src/sparta/connector.py:179-191 (forwarded, relationship_type patched)"]
+        - type: unknown
+          condition: Any other object type in the bundle is forwarded as is (e.g. indicator per README.md:167, x-mitre-tactic / x-mitre-matrix not checked)
+          built_at: ["src/sparta/connector.py:166-168"]
+
+data_types:
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: course-of-action
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: false
+    produced: unknown
+    endpoints: [1]
+data_types_notes: |
+  The payload is an already-STIX bundle forwarded as is; the code only looks at
+  attack-pattern, relationship and (via ref prefixes) course-of-action objects.
+  The manifest only declares TTPs (attack-pattern). README.md:163-177 and the
+  default scope (src/models/configs/config_loader.py:33) also list course-of-action,
+  indicator and identity; whether the SPARTA bundle contains indicators is not
+  visible in the code. relationship objects (subtechnique-of, mitigates) are
+  produced but not declared. The connector also creates 9 "sparta" kill chain
+  phases in OpenCTI through the platform API (src/sparta/connector.py:11-21,125-134),
+  not from the data source.
+
+state:
+  stored: '{"last_run": "<ISO-8601 UTC start time of the run>"} - written but never used to filter anything'
+  references: ["src/sparta/connector.py:226-230", "src/sparta/connector.py:272-277"]
+
+stix_data_provider:
+  cursor:
+    type: "str | None (hash of the downloaded bundle, or the bundle/release version if present)"
+    rationale: |
+      The source has no date filter; the only meaningful notion of "new" is a
+      new release of the framework. A content hash (or a release version found
+      in the bundle) lets poll_new_ids skip the run when nothing changed.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "the bundle as a whole (single id such as 'latest' or the release hash); alternatively each STIX object id"
+    next_cursor: |
+      Hash of the downloaded payload (or release version); when equal to the
+      previous cursor, return no id.
+  extract:
+    endpoints: []
+    description: |
+      The whole bundle is downloaded by poll_new_ids; extract returns the cached
+      bundle (single id) or the cached object for a STIX id. No per-object API.
+  native_data_model: |
+    SpartaBundle: {objects: list[dict]} (raw STIX 2.1 dicts), with the attack-pattern
+    flag x_sparta_is_subtechnique kept for the relationship-type fixup in transform.
+  contract_gaps:
+    - Bulk bundle re-downloaded in full every run; no per-id endpoint.
+    - The relationship fixup (subtechnique-of, mitigates) needs the whole bundle (set of subtechnique ids), so per-object transform is not independent.
+    - Kill chain phase creation (src/sparta/connector.py:125-134) is a platform-side side effect outside poll/extract.
+
+documentation:
+  urls:
+    - url: https://sparta.aerospace.org/
+      found_in: "README.md:30"
+      reachable: false
+      access: public
+      is_api_documentation: false
+    - url: https://sparta.aerospace.org/contribute
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://aerospace.org/
+      found_in: "README.md:30"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation is linked. WebFetch of https://sparta.aerospace.org/
+    failed on a TLS certificate chain error ("unable to verify the first
+    certificate"), so reachability from strict TLS clients may be an issue.
+    Notable code issues: client_api.py:3 does `import urllib` but uses
+    `urllib.request` / `urllib.error`, which only works because another module
+    imported those submodules first; a failed download returns None silently
+    and the state last_run is still advanced (connector.py:252-277).
+
+open_questions:
+  - Which STIX object types does the SPARTA bundle contain besides attack-pattern, course-of-action and relationship (indicator? x-mitre-tactic? x-mitre-matrix?)
+  - Does the bundle or the download response carry a version or Last-Modified/ETag usable as a change marker?
+  - What are the terms of use / copyright conditions of the SPARTA data (redistribution, attribution)?
+  - Does the SPARTA server present a complete TLS certificate chain (WebFetch failed with "unable to verify the first certificate")?

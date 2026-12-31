@@ -1,0 +1,93 @@
+schema_version: 1
+connector:
+  name: domaintools-irisql
+  path: external-import/domaintools-irisql
+  data_source: DomainTools Iris Investigate API (IrisQL)
+datasource_hint: data-providers/external-import/domaintools-irisql/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: domain-name
+    main_artefact: domain-name
+    stream_signal: "single IrisQL search pipeline, one POST listing, src/client/api_client.py:65"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{DOMAINTOOLS_API_BASE_URL} (IrisQL query as text/plain body, paged with position)"
+        role: listing
+        ref: "src/client/api_client.py:65"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries domain_risk.risk_score and components, which are rescored over time, read at src/connector/connector.py:90-180"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The connector sends the user-written DOMAINTOOLS_IRIS_QL query unchanged on every run
+        (src/connector/connector.py:85). Its time window is a relative clause typed by the
+        user (e.g. first_seen within "the last 3 hour", README.md:66-72), not driven by the
+        state (last_run is stored but never used, src/connector/connector.py:319-328). A
+        first_seen window is a creation-date filter on mutable records, so it is not complete.
+        No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The documentation landing page (https://docs.domaintools.com/api/iris/investigate/)
+        does not describe the IrisQL date fields, a per-domain lookup, ids-only output or
+        paging details. Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.domaintools.com/api/iris/investigate/
+    found_in: "vendor developer pages (not referenced by the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does IrisQL accept an absolute date clause on an update-type field (e.g. last_seen or a modified date) that a cursor could drive?
+  - Does Iris Investigate offer a per-domain lookup by id, and an ids-only output?
+  - What are the result cap, page size and maximum lookback of the Iris Investigate search?

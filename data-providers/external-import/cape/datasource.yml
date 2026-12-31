@@ -1,0 +1,342 @@
+schema_version: 4
+connector:
+  name: cape
+  path: external-import/cape
+  data_source: CAPEv2 Sandbox (self-hosted instance, REST API apiv2)
+  provider_class: CapeStixDataProvider
+  summary: >-
+    Polls the task list of a CAPEv2 (Cuckoo-derived) sandbox instance and, for each
+    reported task with an id above the last one imported, downloads the full JSON
+    analysis report and converts it into a sandbox report, file/network/process
+    observables, indicators, notes and relationships.
+
+manifest:
+  title: CAPE Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Malware Analysis & Sandbox, Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: CAPE Sandbox malware analysis reports
+    - type: indicator
+      as_stated: indicators of compromise (IOCs)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/cape/cape.py:827"
+  refresh: |
+    The task list (tasks/list) is re-downloaded in full on every run, every
+    CAPE_INTERVAL minutes (main.py:84, main.py:195). No server-side filter, limit or
+    offset is sent (cape.py:815-819); new tasks are found on the client side by
+    comparing task["id"] with the stored task id (main.py:152). No ETag /
+    Last-Modified handling. Size grows with the number of tasks on the instance
+    (unknown; CAPE may apply a default limit, see open questions). Each report is
+    then fetched once by id.
+  rationale: |
+    Endpoint 1 (GET tasks/list, cape.py:815) lists the tasks of the instance with no
+    "since" parameter: it behaves as a flat listing filtered client-side
+    (main.py:145-152, status == "reported" and completed_on set). Endpoint 2
+    (GET tasks/get/report/{id}, cape.py:827) returns one full report from a task id
+    (main.py:153-155): a true lookup_by_id. The pair maps naturally onto
+    poll_new_ids (list + client-side filter on id) and extract (report by id).
+    A third id-based endpoint, tasks/get/iocs/{id} (cape.py:821), is defined but
+    never called.
+
+client:
+  library: requests
+  library_version: unknown (not pinned in src/requirements.txt; comes transitively with pycti==7.261127.0)
+  wrapper: "src/cape/cape.py:809"
+  retries: "on a non-OK status, re-sends the same request up to 5 times with no backoff, then returns the failed response anyway (cape.py:851-875)"
+  timeouts: none (no timeout argument, cape.py:841-849)
+  rate_limiting: none
+  proxy: none (only the requests default HTTP(S)_PROXY environment variables)
+  ssl_verification: "configurable with VERIFY_SSL, main.py:54, passed as verify= at cape.py:841-849"
+  references: ["src/cape/cape.py:815", "src/cape/cape.py:827", "src/cape/cape.py:833", "src/main.py:138", "src/main.py:154"]
+
+authentication:
+  mechanism: none
+  details: |
+    No header, token or credentials are sent (cape.py:841-849). CAPEv2 instances can
+    be configured to require an API token; the connector cannot be used against
+    such an instance as is.
+  secret_settings: []
+  references: ["src/cape/cape.py:833"]
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link points to the open-source repository github.com/kevoreilly/CAPEv2'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: manifest
+      statement: '"CAPE Sandbox is an Open Source software for automating analysis of suspicious files."'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: 'Requirement "CAPE Sandbox instance with API access"; API URL example https://cape.example.com/apiv2/'
+      reference: "README.md:39"
+    - source: settings
+      statement: CAPE_API_URL / CAPE_BASE_URL point to the user's own instance; no API key setting
+      reference: "src/main.py:33"
+    - source: vendor_page
+      statement: 'Open-source project page; mentions a free public demonstration instance; no paid tier mentioned; license file not rendered in the fetched summary'
+      reference: https://github.com/kevoreilly/CAPEv2
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data source is the user's own CAPEv2 deployment (open-source software); the
+    connector talks to the URL configured in CAPE_API_URL and needs no license from a
+    data vendor. The data are the user's own analysis results, so no dataset terms
+    apply beyond the user's own policies (TLP is read from each report, telemetry.py:406-414).
+
+settings:
+  - name: CAPE_API_URL
+    default: none (required; example https://<host>/apiv2/)
+    purpose: Base URL of the CAPE REST API; endpoints are appended to it
+    reference: "src/main.py:33"
+  - name: CAPE_BASE_URL
+    default: none (required)
+    purpose: Web UI URL, only used to build the external reference {CAPE_BASE_URL}/analysis/{id}/ (no network call)
+    reference: "src/main.py:37"
+  - name: CAPE_INTERVAL
+    default: 30
+    purpose: Polling interval in minutes (multiplied by 60, main.py:84; docstring wrongly says hours)
+    reference: "src/main.py:58"
+  - name: CAPE_START_TASK_ID
+    default: 0
+    purpose: Minimum task id; overrides the stored task id when greater
+    reference: "src/main.py:62"
+  - name: CAPE_REPORT_SCORE
+    default: 0 (README and docker-compose say 7)
+    purpose: Minimum malscore for creating the report and notes (telemetry.py:655)
+    reference: "src/main.py:66"
+  - name: CAPE_CREATE_INDICATORS
+    default: none (no default in code; README says true)
+    purpose: Create indicators for IPs, domains and dropped payloads (the primary-file indicator is always created)
+    reference: "src/main.py:70"
+  - name: CAPE_ENABLE_NETWORK_TRAFFIC
+    default: false
+    purpose: Create network-traffic observables from TCP/UDP/ICMP data of the report
+    reference: "src/main.py:41"
+  - name: CAPE_ENABLE_REGISTRY_KEYS
+    default: false
+    purpose: Create windows-registry-key observables from behavior.summary.write_keys
+    reference: "src/main.py:47"
+  - name: VERIFY_SSL
+    default: true
+    purpose: TLS certificate verification for the CAPE API
+    reference: "src/main.py:54"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{CAPE_API_URL}/tasks/list"
+      parameters: []
+      pagination: none
+      purpose: List the tasks of the instance, to find reported tasks newer than the stored task id
+      access_pattern: flat_file
+      called_from: ["src/cape/cape.py:815", "src/main.py:138"]
+      response:
+        format: json
+        description: |
+          JSON object whose "data" array holds task summaries (cape.py:819). The
+          connector reads, per task, "id", "status" (must be "reported") and
+          "completed_on" (must be truthy) (main.py:145-152). The list is iterated in
+          reverse (main.py:145), assuming the API returns tasks in descending id order.
+        schema: |
+          {"data": [{"id": 123, "status": "reported", "completed_on": "2024-01-01 00:00:00", "...": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CAPE_API_URL}/tasks/get/report/{task_id}"
+      parameters: []
+      pagination: none
+      purpose: Download the full JSON analysis report of one task
+      access_pattern: lookup_by_id
+      called_from: ["src/cape/cape.py:827", "src/main.py:154"]
+      response:
+        format: json
+        description: |
+          Full CAPE JSON report, parsed by cuckooReport (cape.py:686). Fields read:
+          malscore, detections[].family, info (id, started, ended, duration, category,
+          route, package, machine, version, tlp), target (category, file: name, path,
+          type, size, hashes, ssdeep, tlsh, yara, cape_yara, clamav, trid; or url),
+          network (hosts, domains, dns, http, http_ex, icmp, tcp, udp, dead_hosts),
+          behavior.processtree (recursive, pid, environ.CommandLine, children) and
+          behavior.summary (write_keys and others), ttps[] (ttp, signature),
+          CAPE.payloads[] (hashes, name, type, size, yara...), signatures[]
+          (description...), strings.
+        schema: null
+        existing_model: "src/cape/cape.py:686"
+      data_types:
+        - type: report
+          condition: "malscore >= CAPE_REPORT_SCORE"
+          built_at: ["src/cape/telemetry.py:416"]
+        - type: file
+          condition: "target.category == file (primary binary) and CAPE.payloads (dropped payloads)"
+          built_at: ["src/cape/telemetry.py:317", "src/cape/telemetry.py:358"]
+        - type: indicator
+          condition: "always for the primary binary; CAPE_CREATE_INDICATORS for IPs, domains and payloads"
+          built_at: ["src/cape/telemetry.py:323", "src/cape/telemetry.py:136", "src/cape/telemetry.py:165", "src/cape/telemetry.py:172", "src/cape/telemetry.py:362"]
+        - type: ipv4-addr
+          condition: null
+          built_at: ["src/cape/telemetry.py:133", "src/cape/telemetry.py:151"]
+        - type: domain-name
+          condition: null
+          built_at: ["src/cape/telemetry.py:152"]
+        - type: process
+          condition: behavior.processtree present
+          built_at: ["src/cape/telemetry.py:213", "src/cape/telemetry.py:236", "src/cape/telemetry.py:252"]
+        - type: windows-registry-key
+          condition: CAPE_ENABLE_REGISTRY_KEYS
+          built_at: ["src/cape/telemetry.py:190"]
+        - type: network-traffic
+          condition: CAPE_ENABLE_NETWORK_TRAFFIC
+          built_at: ["src/cape/telemetry.py:269", "src/cape/telemetry.py:281"]
+        - type: malware
+          condition: detections present and the family is not already in OpenCTI (looked up through helper.api, telemetry.py:457)
+          built_at: ["src/cape/telemetry.py:468"]
+        - type: note
+          condition: "report created, and signatures / yara / cape_yara / clamav / trid present"
+          built_at: ["src/cape/telemetry.py:663", "src/cape/telemetry.py:682", "src/cape/telemetry.py:701", "src/cape/telemetry.py:721", "src/cape/telemetry.py:740"]
+        - type: relationship
+          condition: "resolves-to (domains), based-on (primary indicator), related-to (primary file to every other object)"
+          built_at: ["src/cape/telemetry.py:155", "src/cape/telemetry.py:331", "src/cape/telemetry.py:611", "src/cape/telemetry.py:623"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: process
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: windows-registry-key
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: network-traffic
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest only declares "analysis reports and IOCs" (report, indicator). The code
+  also builds file, ipv4-addr, domain-name, process, windows-registry-key,
+  network-traffic, malware, note and relationship objects (all listed in the README
+  entity mapping, README.md:178-195, but not in the manifest).
+  attack-pattern objects are never built: the TTP ids of the report are resolved
+  against OpenCTI (helper.api.attack_pattern.read, telemetry.py:433) and only their
+  standard_id is referenced in related-to relationships (telemetry.py:621-632). This
+  is a platform lookup that a pure transform cannot do; it should become a
+  relationship to a deterministic attack-pattern id (or a mitre id reference).
+  Same for malware: the family is first looked up in OpenCTI (telemetry.py:457) and only
+  built when absent.
+  Report labels are created in OpenCTI through helper.api.label (telemetry.py:70, 83)
+  even though the STIX report carries label strings.
+  The network-traffic src/dst ipv4-addr objects (telemetry.py:267-268, 280-281) are
+  only used for their ids and are not added to the bundle.
+
+state:
+  stored: |
+    {"task": <int>}: id of the last task imported (main.py:176), or CAPE_START_TASK_ID
+    when greater (main.py:112, main.py:134). set_state overwrites the whole state, so
+    the "last_run" key tested by first_run (main.py:90) is never written: every run
+    takes the first-run branch (harmless, both branches compute the same task id).
+  references: ["src/main.py:89", "src/main.py:112", "src/main.py:134", "src/main.py:176"]
+
+stix_data_provider:
+  cursor:
+    type: int
+    rationale: |
+      CAPE task ids are monotonically increasing integers and the connector already
+      stores the last imported task id. A datetime would not help: tasks/list exposes
+      no date filter in the code. The cursor is the highest task id imported
+      (initialised with CAPE_START_TASK_ID).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Keep the tasks with status == "reported", a non-empty completed_on and
+      id > cursor; return their ids in ascending order and the highest one as the next
+      cursor. Caution: a task with a lower id that finishes after a higher one has been
+      imported is skipped forever (same behaviour as today, main.py:152).
+  extract:
+    endpoints: [2]
+    description: |
+      GET {CAPE_API_URL}/tasks/get/report/{id} returns the full JSON report of the task.
+  native_data_model: |
+    CapeReport (Pydantic) mirroring cuckooReport (cape.py:686): info, target (file or
+    url), network (hosts, domains, dns, http, icmp, tcp, udp), behavior (processtree,
+    summary), ttps, CAPE.payloads, signatures, detections, malscore, strings. The
+    existing hand-written classes in cape.py:11-806 can be turned into Pydantic models
+    with optional fields (several keys are accessed unconditionally today).
+  contract_gaps:
+    - The task list is downloaded in full on every poll (no server-side since filter used; limit/offset not used).
+    - The transform currently queries OpenCTI (attack patterns telemetry.py:433, malware telemetry.py:457, labels telemetry.py:70/83); this must move out of the pure transform (deterministic ids or references).
+    - Tasks finishing out of id order can be missed with an id cursor (main.py:152).
+    - The report's published date is the import time (telemetry.py:420), not a source date, so the output is not reproducible.
+
+documentation:
+  urls:
+    - url: https://github.com/kevoreilly/CAPEv2
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the CAPE REST API (apiv2) documentation in the connector; the project
+    page links to a ReadTheDocs site, not checked here.
+
+open_questions:
+  - Does GET tasks/list (without limit/offset, and without trailing slash) return all tasks or a default-limited page, and in which order? The code assumes descending id order (main.py:145).
+  - Should the provider support the optional API token authentication of CAPEv2 instances (not supported today)?
+  - "Bug: tasks whose target.category is url crash at telemetry.py:596 (cuckooReportTarget has no file attribute, cape.py:103-106); the error is logged (main.py:179) and the task is lost once a later task advances the state."
+  - "Bug: cape.py:736 reads report_json[\"CAPE\"] unconditionally (KeyError when absent); a missing process environ makes environ a list (cape.py:590) and .command_line fails (telemetry.py:215)."
+  - "Bug: the primary-file indicator ignores CAPE_CREATE_INDICATORS (telemetry.py:323); the malware relationship at telemetry.py:639 is built and discarded; attack-pattern relationships are emitted twice (telemetry.py:604-632) and only when signatures exist (telemetry.py:571)."
+  - "Defaults differ: CAPE_REPORT_SCORE is 0 in code (main.py:67) but 7 in README/docker-compose; CAPE_CREATE_INDICATORS has no code default."
+  - Failed requests are retried 5 times then returned as is; response.json() on an error page raises and aborts the run (main.py:140-143).

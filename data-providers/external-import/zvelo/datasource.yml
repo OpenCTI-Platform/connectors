@@ -1,0 +1,384 @@
+schema_version: 4
+connector:
+  name: zvelo
+  path: external-import/zvelo
+  data_source: zvelo zveloCTI feeds (api.zvelo.io - PhishBlocklist, Malicious Detailed Detection, Threat)
+  provider_class: ZveloStixDataProvider
+  summary: >-
+    Imports IOCs from the zvelo CTI API collections "phish", "malicious" and
+    "threat" as STIX indicators based on URL / domain-name / IP observables, with
+    associated IPs (ip_info) and malware families.
+
+manifest:
+  title: Zvelo
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "Indicators: Malicious Indicators are ingested as Indicators"
+    - type: ipv4-addr
+      as_stated: "Observables: ... Example: IP addresses associated with the malicious indicator (ip_info)"
+    - type: ipv6-addr
+      as_stated: "Observables: ... Example: IP addresses associated with the malicious indicator (ip_info)"
+    - type: malware
+      as_stated: "Malware: When defined, malware families associated to the Indicator are ingested as Malware"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Each collection endpoint (GET https://api.zvelo.io/v1/{threat|phish|malicious},
+    src/connector/client_api.py:29-33, 86-92) is filtered on the server by
+    created_date_start (the stored last_run, client_api.py:82-84) and paged with a
+    page number up to _response_part.num_pages (client_api.py:90-99). It returns full
+    IOC records that are converted directly (connector.py:78-80). The OAuth token
+    request (client_api.py:35-58) is auxiliary. No endpoint returning a single IOC
+    appears in the code.
+
+client:
+  library: requests
+  library_version: "unknown (transitive, through pycti==7.261127.0 / connectors-sdk; src/requirements.txt:1-3)"
+  wrapper: "src/connector/client_api.py:8 (ConnectorClient)"
+  retries: "none (a RequestException aborts the collection, client_api.py:101-108; the collection is then skipped, connector.py:60-63)"
+  timeouts: "none (no timeout on requests.post client_api.py:48 nor session.get client_api.py:92)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "always on (requests default, not configurable)"
+  references:
+    - "src/connector/client_api.py:27"
+    - "src/connector/client_api.py:48"
+    - "src/connector/client_api.py:92"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST https://oauth.zvelo.io/oauth/token with a JSON body {client_id,
+    client_secret, audience "https://api.zvelo.io/v1/", grant_type
+    "client_credentials"} (client_api.py:35-58); the access_token is then sent as
+    "Authorization: Bearer <token>" on a requests.Session (client_api.py:26-28). A
+    new token is requested at each run (connector.py:34); no refresh within a run.
+  secret_settings: [ZVELO_CLIENT_ID, ZVELO_CLIENT_SECRET]
+  references:
+    - "src/connector/client_api.py:22"
+    - "src/connector/client_api.py:41"
+    - "src/connector/settings.py:32"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: zveloCTI feeds (PhishBlocklist, Malicious Detailed Detection, threat feed)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link to the Malicious Detailed Detection feed page'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Zvelo CTI subscription with API credentials" listed as a requirement'
+      reference: "README.md:42"
+    - source: settings
+      statement: ZVELO_CLIENT_ID and ZVELO_CLIENT_SECRET required (OAuth client credentials)
+      reference: "src/connector/settings.py:32"
+    - source: vendor_page
+      statement: 'Feed presented as "premium cyber threat intelligence data" for commercial applications, with a call to start an evaluation; no pricing, free tier or data terms stated'
+      reference: "https://zvelo.com/zvelocti-cyber-threat-intelligence/malicious-detailed-detection-feed/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial), README (subscription required) and the vendor page
+    (premium data, evaluation on request) agree: the feeds are only available to
+    zvelo customers. No free tier is mentioned.
+
+settings:
+  - name: ZVELO_CLIENT_ID
+    default: null
+    purpose: OAuth client id (required)
+    reference: "src/connector/settings.py:32"
+  - name: ZVELO_CLIENT_SECRET
+    default: null
+    purpose: OAuth client secret (required, secret)
+    reference: "src/connector/settings.py:33"
+  - name: ZVELO_COLLECTIONS
+    default: "phish,malicious,threat"
+    purpose: Collections to query, each mapped to one endpoint
+    reference: "src/connector/settings.py:34"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:25"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: POST
+      url: https://oauth.zvelo.io/oauth/token
+      parameters:
+        - client_id
+        - client_secret
+        - "audience=https://api.zvelo.io/v1/"
+        - grant_type=client_credentials
+      pagination: none
+      purpose: Obtain an OAuth2 bearer token
+      access_pattern: auxiliary
+      called_from: ["src/connector/client_api.py:48"]
+      response:
+        format: json
+        description: |
+          Token response; only access_token is read (client_api.py:57-58).
+        schema: |
+          {"access_token": "...", "token_type": "Bearer", "expires_in": 0}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: https://api.zvelo.io/v1/phish
+      parameters:
+        - "page=<0..num_pages-1>"
+        - "created_date_start=<state last_run, %Y-%m-%dT%H:%M:%S, omitted on first run>"
+      pagination: page_number
+      purpose: List phishing URLs (PhishBlocklist) created since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector/client_api.py:92", "src/connector/connector.py:57"]
+      response:
+        format: json
+        description: |
+          {"_response_part": {"num_pages": N}, "phish_info": {"phish": [...]}}
+          (client_api.py:72-73, 95). Fields read per record: url, confidence_level,
+          discovered_date, brand, ip_info[].ip (converter_to_stix.py:299-362).
+        schema: |
+          {"_response_part": {"num_pages": 3},
+           "phish_info": {"phish": [{"url": "...", "confidence_level": 90,
+             "discovered_date": "...", "brand": "...", "ip_info": [{"ip": "1.2.3.4"}]}]}}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:323"]
+        - type: url
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:308"]
+        - type: ipv4-addr
+          condition: ip_info contains IPv4 addresses
+          built_at: ["src/connector/converter_to_stix.py:104"]
+        - type: ipv6-addr
+          condition: ip_info contains IPv6 addresses
+          built_at: ["src/connector/converter_to_stix.py:113"]
+        - type: relationship
+          condition: "based-on always; related-to per ip_info entry"
+          built_at: ["src/connector/converter_to_stix.py:343", "src/connector/converter_to_stix.py:126"]
+    - id: 3
+      method: GET
+      url: https://api.zvelo.io/v1/malicious
+      parameters:
+        - "page=<0..num_pages-1>"
+        - "created_date_start=<state last_run, %Y-%m-%dT%H:%M:%S, omitted on first run>"
+      pagination: page_number
+      purpose: List malicious URLs (Malicious Detailed Detection) created since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector/client_api.py:92", "src/connector/connector.py:57"]
+      response:
+        format: json
+        description: |
+          {"_response_part": {"num_pages": N}, "malicious_info": {"malicious": [...]}}
+          (client_api.py:70-71, 95). Fields read per record: url, confidence_level,
+          discovered_date, ip_info[].ip (converter_to_stix.py:365-427).
+        schema: |
+          {"_response_part": {"num_pages": 3},
+           "malicious_info": {"malicious": [{"url": "...", "confidence_level": 90,
+             "discovered_date": "...", "ip_info": [{"ip": "1.2.3.4"}]}]}}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:389"]
+        - type: url
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:374"]
+        - type: ipv4-addr
+          condition: ip_info contains IPv4 addresses
+          built_at: ["src/connector/converter_to_stix.py:104"]
+        - type: ipv6-addr
+          condition: ip_info contains IPv6 addresses
+          built_at: ["src/connector/converter_to_stix.py:113"]
+        - type: relationship
+          condition: "based-on always; related-to per ip_info entry"
+          built_at: ["src/connector/converter_to_stix.py:408", "src/connector/converter_to_stix.py:126"]
+    - id: 4
+      method: GET
+      url: https://api.zvelo.io/v1/threat
+      parameters:
+        - "page=<0..num_pages-1>"
+        - "created_date_start=<state last_run, %Y-%m-%dT%H:%M:%S, omitted on first run>"
+      pagination: page_number
+      purpose: List threat IOCs (URL, domain or IP, with threat type and malware family) created since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector/client_api.py:92", "src/connector/connector.py:57"]
+      response:
+        format: json
+        description: |
+          {"_response_part": {"num_pages": N}, "threat_info": {"threat": [...]}}
+          (client_api.py:68-69, 95). Fields read per record: ioc, ioc_type
+          (url | domain | ip; "ip" may carry ":port"), threat_type, malware_family,
+          confidence_level, discovered_date, ip_info[].ip (converter_to_stix.py:157-296).
+        schema: |
+          {"_response_part": {"num_pages": 3},
+           "threat_info": {"threat": [{"ioc": "1.2.3.4:443", "ioc_type": "ip",
+             "threat_type": "...", "malware_family": "...", "confidence_level": 90,
+             "discovered_date": "...", "ip_info": [{"ip": "..."}]}]}}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: ioc_type in url, domain, ip
+          built_at: ["src/connector/converter_to_stix.py:238"]
+        - type: url
+          condition: ioc_type == url
+          built_at: ["src/connector/converter_to_stix.py:166"]
+        - type: domain-name
+          condition: ioc_type == domain
+          built_at: ["src/connector/converter_to_stix.py:184"]
+        - type: ipv4-addr
+          condition: ioc_type == ip and IPv4, or ip_info on url/domain IOCs
+          built_at: ["src/connector/converter_to_stix.py:206", "src/connector/converter_to_stix.py:104"]
+        - type: ipv6-addr
+          condition: ioc_type == ip and not IPv4, or ip_info on url/domain IOCs
+          built_at: ["src/connector/converter_to_stix.py:220", "src/connector/converter_to_stix.py:113"]
+        - type: malware
+          condition: malware_family present
+          built_at: ["src/connector/converter_to_stix.py:270"]
+        - type: relationship
+          condition: "based-on always; indicates when malware_family; related-to per ip_info entry"
+          built_at:
+            - "src/connector/converter_to_stix.py:258"
+            - "src/connector/converter_to_stix.py:278"
+            - "src/connector/converter_to_stix.py:126"
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3, 4]
+data_types_notes: |
+  The manifest only speaks of "Observables" generically, citing IP addresses from
+  ip_info as an example; URL and domain-name observables (the main observables of
+  each indicator) are not named, though the README lists them (README.md:150-159).
+  The manifest describes two collections (PhishBlocklist, Malicious Detailed
+  Detection) while the code also queries a third one, "threat"
+  (client_api.py:29-33), the only one producing domain-name and malware.
+  Relationships (based-on, indicates, related-to) are not declared.
+  Conversion bugs: _create_relation computes the relationship id from
+  (relation, source_id, source_id) instead of (relation, source_id, target_id)
+  (converter_to_stix.py:143-148), so all related-to relationships of one observable
+  share the same id and collapse into one; malicious indicators are labelled
+  "phishing" (converter_to_stix.py:395); threat indicators get a "None" label when
+  malware_family is absent (converter_to_stix.py:245); an IPv6 "ip" IOC is split on
+  ":" as if it carried a port (converter_to_stix.py:198-199).
+
+state:
+  stored: |
+    {"last_run": "<%Y-%m-%dT%H:%M:%S, UTC wall clock taken at the start of the run>"}
+    (connector.py:100, 149-156), passed as created_date_start on the next run
+    (connector.py:104-105, 131; client_api.py:83-84).
+  references:
+    - "src/connector/connector.py:102"
+    - "src/connector/connector.py:156"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The three listings are filtered server-side by created_date_start, so a
+      datetime cursor fits. Since collections are independent and may fail
+      separately (connector.py:60-63), the cursor should be per collection
+      (dict collection -> datetime), or the max discovered_date per collection.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: "unknown (no id field read in the code; url for phish/malicious, ioc for threat could serve, possibly with collection prefix)"
+    next_cursor: |
+      Run start time (as today) or, better, the max created date seen per collection,
+      kept only for the collections whose listing completed.
+  extract:
+    endpoints: []
+    description: |
+      No per-item endpoint is visible: poll_new_ids has to keep the full records
+      (listing responses) keyed by id, and extract returns the cached record.
+  native_data_model: |
+    Three models (none exists in the code): ZveloPhish {url, confidence_level,
+    discovered_date, brand, ip_info: list[{ip}]}, ZveloMalicious {url,
+    confidence_level, discovered_date, ip_info}, ZveloThreat {ioc, ioc_type,
+    threat_type, malware_family, confidence_level, discovered_date, ip_info};
+    or a tagged union keyed by collection.
+  contract_gaps:
+    - No lookup by id; extract can only return records already fetched by the listing.
+    - No stable id field is read; the natural id (url / ioc) is not guaranteed unique per collection.
+    - The whole listing of a collection is accumulated in memory before conversion (client_api.py:89-110).
+    - "The cursor advances even when a collection fetch failed (connector.py:60-63, 149-156): data of that collection is lost."
+
+documentation:
+  urls:
+    - url: https://docs.zvelo.io/
+      found_in: "README.md:35 and __metadata__/connector_manifest.json:4"
+      reachable: true
+      access: unknown
+      is_api_documentation: true
+    - url: https://zvelo.com/zvelocti-cyber-threat-intelligence/malicious-detailed-detection-feed/
+      found_in: "README.md:33 and __metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://zvelo.com/zvelocti-cyber-threat-intelligence/phishblocklist/
+      found_in: "README.md:32"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://zvelo.com/zvelocti-cyber-threat-intelligence/
+      found_in: "README.md:215"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    docs.zvelo.io answered but the fetched page only showed the title "Zvelo API"
+    (probably a JavaScript-rendered portal): the endpoints, parameters and paging
+    could not be checked against it.
+
+open_questions:
+  - Expected format and semantics of created_date_start (the code sends "%Y-%m-%dT%H:%M:%S" without timezone), and is it inclusive?
+  - Does each record carry a unique id field usable as the poll id?
+  - Is there an API endpoint returning one IOC by id or by value?
+  - Token lifetime (expires_in) versus the duration of a full run over large collections.
+  - Rate limits or quotas on api.zvelo.io (no retry, timeout or throttling in the code).
+  - "Bug: collections are removed from the list while iterating over it (connector.py:37-43), so an unsupported value can make the next one skipped from validation."
+  - "Bug: relationship ids use source_id twice (converter_to_stix.py:144-148), collapsing several related-to relationships into one."
+  - Data terms (redistribution, use within OpenCTI) of the zveloCTI subscription.

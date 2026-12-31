@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: pgl-yoyo
+  path: external-import/pgl-yoyo
+  data_source: Peter Lowe's ad server / tracking blocklist (pgl.yoyo.org)
+datasource_hint: data-providers/external-import/pgl-yoyo/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: blocklists
+    main_artefact: indicator
+    stream_signal: "single pipeline looping over the configured pgl.feeds (4 plain-text lists of the same nature, same processing, no per-feed state), src/pgl_yoyo/pgl_connector.py:63-75, src/pgl_yoyo/config_loader.py:158-185"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=plain&showintro=0&onlytrackers=1&mimetype=plaintext"
+        role: file_download
+        ref: "src/pgl_yoyo/pgl_connector.py:140 (url from src/pgl_yoyo/config_loader.py:163)"
+      - method: GET
+        url: "https://pgl.yoyo.org/adservers/iplist.php?ipformat=plain&showintro=0&onlytrackers=1&mimetype=plaintext"
+        role: file_download
+        ref: "src/pgl_yoyo/pgl_connector.py:140 (url from src/pgl_yoyo/config_loader.py:169)"
+      - method: GET
+        url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=plain&showintro=0&notrackers=1&mimetype=plaintext"
+        role: file_download
+        ref: "src/pgl_yoyo/pgl_connector.py:140 (url from src/pgl_yoyo/config_loader.py:175)"
+      - method: GET
+        url: "https://pgl.yoyo.org/adservers/iplist.php?ipformat=plain&showintro=0&notrackers=1&mimetype=plaintext"
+        role: file_download
+        ref: "src/pgl_yoyo/pgl_connector.py:140 (url from src/pgl_yoyo/config_loader.py:181)"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Entries are bare hostnames / IPv4 addresses with no date, version or update field (src/pgl_yoyo/pgl_connector.py:157, :219-226)"
+      - "The list is maintained over time (vendor page shows 'last updated' and 'last validated' timestamps, https://pgl.yoyo.org/adservers/); entries can be removed or re-flagged tracker / non-tracker, but the page does not say so explicitly"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each configured list is downloaded in full at every run with a plain GET
+        and no parameter limiting it in time (src/pgl_yoyo/pgl_connector.py:63-75,
+        :137-140). There is no per-entry lookup and the stored last_run state is
+        never read back (src/pgl_yoyo/pgl_connector.py:123-131): level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://pgl.yoyo.org/adservers/"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The vendor page offers an "only show entries added since" date option on
+        the list generator (https://pgl.yoyo.org/adservers/): a filter on the
+        date an entry was added (created). Mutability is unknown (removals and
+        tracker re-flagging are plausible and invisible to an "added since"
+        filter), so it is graded as mutable and the filter is not complete. A
+        "lookup" page (/as/details.php) exists but is an HTML page whose content
+        is not documented; it is not counted as a lookup by id. Level 0.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://pgl.yoyo.org/adservers/
+    found_in: "README.md:103 (feed host; page derived from the feed URLs)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: "https://pgl.yoyo.org/as/serverlist.php?hostformat=plain;showtrackers=on;nomunge=on"
+    found_in: "README.md:103"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Are entries ever removed from the lists or re-flagged tracker / non-tracker? If entries were immutable and never removed, the 'only show entries added since' option (query parameter name not documented on https://pgl.yoyo.org/adservers/, possibly startdate[day|month|year]) would be a complete created filter and give level 2."
+  - "Does pgl.yoyo.org send ETag / Last-Modified on serverlist.php / iplist.php? The connector sends no conditional header (src/pgl_yoyo/pgl_connector.py:137) and its 304 branch (:145-149) is dead code."
+  - "What does the lookup page /as/details.php return, and can it be used as a per-entry lookup?"

@@ -1,0 +1,432 @@
+schema_version: 4
+connector:
+  name: google-secops-siem-incidents
+  path: external-import/google-secops-siem-incidents
+  data_source: Google SecOps SIEM (Chronicle API, v1alpha legacySearchRulesAlerts)
+  provider_class: GoogleSecopsSiemIncidentsStixDataProvider
+  summary: >-
+    Lists the detection-rule alerts of a Google SecOps (Chronicle) instance over a
+    time window and turns each alert into an Incident linked by related-to
+    relationships to observables (IP, hostname, user account, file, URL, email,
+    domain, MAC) and attack patterns extracted from the alert outcomes and fields.
+
+manifest:
+  title: Google SecOps SIEM Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: SIEM rule alerts as incidents
+    - type: ipv4-addr
+      as_stated: related observables (IPs ...)
+    - type: ipv6-addr
+      as_stated: related observables (IPs ...)
+    - type: hostname
+      as_stated: related observables (... hostnames ...)
+    - type: user-account
+      as_stated: related observables (... user accounts ...)
+    - type: file
+      as_stated: related observables (... files ...)
+    - type: url
+      as_stated: related observables (... URLs)
+    - type: relationship
+      as_stated: STIX relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Alerts come from GET .../legacy:legacySearchRulesAlerts filtered on the server
+    by timeRange.startTime / timeRange.endTime (src/google_secops_siem_incidents/client_api.py:216-225).
+    Each response holds full alert records grouped by rule (ruleAlerts[].alerts[]).
+    When tooManyAlerts is true the window end slides backward to the earliest
+    detectionTimestamp of the page (client_api.py:228-241). No per-alert call
+    exists; the instance-info call (client_api.py:184) only provides the SecOps UI
+    base URL for external references (auxiliary).
+
+client:
+  library: aiohttp
+  library_version: "~=3.14.1 (src/requirements.txt:4); google-auth ~=2.0 (src/requirements.txt:5) for the OAuth2 token"
+  wrapper: "src/google_secops_siem_incidents/client_api.py:65 (GoogleSecOpsApiClient) over utils/api_engine (ApiClient + RetryRequestStrategy + AioHttpClient + CircuitBreaker)"
+  retries: "3 attempts, linear backoff 2s * attempt, on timeouts, 429, 5xx and network errors; other 4xx and validation errors fail fast (src/google_secops_siem_incidents/utils/api_engine/retry_request_strategy.py:34-35, 206-253)"
+  timeouts: "30 s total per request (src/google_secops_siem_incidents/utils/api_engine/aio_http_client.py:45, 99)"
+  rate_limiting: "none configured (RetryRequestStrategy built without rate_limiter, client_api.py:85-89); a circuit breaker blocks requests after repeated failures (client_api.py:87)"
+  proxy: none
+  ssl_verification: "default (aiohttp verifies), not configurable"
+  references:
+    - "src/google_secops_siem_incidents/client_api.py:84"
+    - "src/google_secops_siem_incidents/utils/api_engine/aio_http_client.py:104"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    Google service-account JWT flow: google.oauth2.service_account.Credentials is
+    built from the individual service-account settings with scope
+    https://www.googleapis.com/auth/cloud-platform (client_api.py:68, 79-81, 102-113);
+    the token is refreshed against GOOGLE_SECOPS_SIEM_INCIDENTS_TOKEN_URI when invalid
+    and sent as "Authorization: Bearer <token>" by a request hook (client_api.py:40-53).
+  secret_settings:
+    - GOOGLE_SECOPS_SIEM_INCIDENTS_PRIVATE_KEY
+    - GOOGLE_SECOPS_SIEM_INCIDENTS_PRIVATE_KEY_ID
+    - GOOGLE_SECOPS_SIEM_INCIDENTS_CLIENT_EMAIL
+    - GOOGLE_SECOPS_SIEM_INCIDENTS_CLIENT_ID
+  references:
+    - "src/google_secops_siem_incidents/client_api.py:29"
+    - "src/google_secops_siem_incidents/client_api.py:93"
+    - "src/google_secops_siem_incidents/settings.py:43-60"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Google SecOps (Chronicle) SIEM instance
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires "Google SecOps access with a GCP service account" and a Google SecOps project ID, region and instance UUID.
+      reference: "README.md:33"
+    - source: settings
+      statement: Mandatory GCP project, region, instance and service-account credential settings, no default.
+      reference: "src/google_secops_siem_incidents/settings.py:40-60"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data are the alerts of the customer's own Google SecOps SIEM tenant, a paid
+    Google Cloud product (manifest says Commercial). As for other SaaS SIEM/EDR
+    sources, it is classified as subscription rather than self_hosted because the
+    connector needs a licensed Google SecOps instance.
+
+settings:
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_BASE_URL
+    default: https://chronicle.googleapis.com
+    purpose: API base URL; the region is prefixed to the host at runtime (https://<region>-chronicle.googleapis.com)
+    reference: "src/google_secops_siem_incidents/settings.py:36"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PROJECT_ID
+    default: null
+    purpose: GCP project id, used in the resource path and the service-account info
+    reference: "src/google_secops_siem_incidents/settings.py:40"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PROJECT_REGION
+    default: null
+    purpose: Region (us, eu, asia...), used as host prefix and in the resource path
+    reference: "src/google_secops_siem_incidents/settings.py:41"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PROJECT_INSTANCE
+    default: null
+    purpose: SecOps instance UUID in the resource path
+    reference: "src/google_secops_siem_incidents/settings.py:42"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PRIVATE_KEY
+    default: null
+    purpose: Service-account private key (PEM, literal \n accepted)
+    reference: "src/google_secops_siem_incidents/settings.py:43"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PRIVATE_KEY_ID
+    default: null
+    purpose: Service-account private key id
+    reference: "src/google_secops_siem_incidents/settings.py:44"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_CLIENT_EMAIL
+    default: null
+    purpose: Service-account email
+    reference: "src/google_secops_siem_incidents/settings.py:46"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_CLIENT_ID
+    default: null
+    purpose: Service-account client id
+    reference: "src/google_secops_siem_incidents/settings.py:47"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_AUTH_URI
+    default: https://accounts.google.com/o/oauth2/auth
+    purpose: OAuth2 auth URI (service-account info)
+    reference: "src/google_secops_siem_incidents/settings.py:48"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_TOKEN_URI
+    default: https://oauth2.googleapis.com/token
+    purpose: OAuth2 token endpoint used for the token refresh
+    reference: "src/google_secops_siem_incidents/settings.py:52"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_AUTH_PROVIDER_CERT
+    default: https://www.googleapis.com/oauth2/v1/certs
+    purpose: Service-account info field (not called by the connector)
+    reference: "src/google_secops_siem_incidents/settings.py:56"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_CLIENT_CERT_URL
+    default: null
+    purpose: Service-account info field (not called by the connector)
+    reference: "src/google_secops_siem_incidents/settings.py:60"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_FIRST_START_TIME
+    default: P1D
+    purpose: Lookback of the first run window (now - duration)
+    reference: "src/google_secops_siem_incidents/settings.py:72"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_SEVERITY_FILTER
+    default: null
+    purpose: Client-side minimum severity (rule metadata severity)
+    reference: "src/google_secops_siem_incidents/settings.py:79"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_PRIORITY_FILTER
+    default: null
+    purpose: Client-side minimum priority (rule metadata priority)
+    reference: "src/google_secops_siem_incidents/settings.py:88"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_RISK_SCORE_FILTER
+    default: null
+    purpose: Client-side minimum risk_score outcome
+    reference: "src/google_secops_siem_incidents/settings.py:97"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_TAGS_INCLUDE
+    default: "[]"
+    purpose: Client-side tag inclusion filter on rule metadata tags
+    reference: "src/google_secops_siem_incidents/settings.py:107"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_TAGS_EXCLUDE
+    default: "[]"
+    purpose: Client-side tag exclusion filter on rule metadata tags
+    reference: "src/google_secops_siem_incidents/settings.py:115"
+  - name: GOOGLE_SECOPS_SIEM_INCIDENTS_TLP_LEVEL
+    default: amber
+    purpose: Transform-only; TLP marking of all objects
+    reference: "src/google_secops_siem_incidents/settings.py:61"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/google_secops_siem_incidents/settings.py:23"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{GOOGLE_SECOPS_SIEM_INCIDENTS_TOKEN_URI}"
+      parameters: ["JWT bearer assertion signed with the service-account private key (google-auth)"]
+      pagination: none
+      purpose: Obtain / refresh the OAuth2 access token
+      access_pattern: auxiliary
+      called_from: ["src/google_secops_siem_incidents/client_api.py:50"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response handled by google-auth; only the access token is used
+          (client_api.py:53).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://{PROJECT_REGION}-{BASE_URL host}/v1alpha/projects/{PROJECT_ID}/locations/{PROJECT_REGION}/instances/{PROJECT_INSTANCE}"
+      parameters: []
+      pagination: none
+      purpose: Read the instance info to get the SecOps UI base URL used in incident external references
+      access_pattern: auxiliary
+      called_from:
+        - "src/google_secops_siem_incidents/client_api.py:184"
+        - "src/google_secops_siem_incidents/connector.py:123"
+      response:
+        format: json
+        description: |
+          Instance resource: name, state, displayName, secopsUrls; only secopsUrls[0]
+          is read (connector.py:124-125). Failures are logged and ignored.
+        schema: |
+          {"name": "projects/.../instances/...", "state": "ACTIVE",
+           "displayName": "string", "secopsUrls": ["https://xxx.backstory.chronicle.security"]}
+        existing_model: "src/google_secops_siem_incidents/models/instance_info_response.py:6"
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://{PROJECT_REGION}-{BASE_URL host}/v1alpha/projects/{PROJECT_ID}/locations/{PROJECT_REGION}/instances/{PROJECT_INSTANCE}/legacy:legacySearchRulesAlerts"
+      parameters:
+        - "timeRange.startTime: last_alert_timestamp (state) or now - FIRST_START_TIME"
+        - "timeRange.endTime: now, then the earliest detectionTimestamp of the previous page when tooManyAlerts"
+        - "maxNumAlertsToReturn: 1000 (hard-coded default)"
+      pagination: date_window
+      purpose: List the rule alerts detected in the time window (backward-sliding window when truncated)
+      access_pattern: incremental_listing
+      called_from:
+        - "src/google_secops_siem_incidents/client_api.py:216"
+        - "src/google_secops_siem_incidents/connector.py:179"
+      response:
+        format: json
+        description: |
+          {ruleAlerts: [{ruleMetadata: {ruleId, properties: {name, text, metadata:
+          {severity, priority, description, tags, mitre_attach_url...}}}, alerts:
+          [{id, fields[{name, fieldPath, stringVal}], timeWindow{startTime, endTime},
+          ruleType, detectionTimestamp, commitTimestamp, alertingType,
+          outcomes[{name, int64Val, stringVal, stringSeq.stringVals, fieldPath}],
+          resultEvents, resultEntityEvents}]}], tooManyAlerts}. Read: rule name and
+          metadata, alert id, fields, ruleType, detectionTimestamp, timeWindow.endTime
+          and the outcomes (principal_ip, principal_hostname, principal_user, file
+          outcomes, target_url, *_email_addresses, mitre_attack_technique_id,
+          risk_score).
+        schema: null
+        existing_model: "src/google_secops_siem_incidents/models/rule_alert_response.py:90"
+      data_types:
+        - type: incident
+          condition: "alert passes the client-side severity / priority / risk score / tags filters"
+          built_at: ["src/google_secops_siem_incidents/mappers/incident_mapper.py:210"]
+        - type: ipv4-addr
+          condition: IP outcome or field classified as IPv4
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/ip_mapper.py:46"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:117"
+        - type: ipv6-addr
+          condition: IP outcome or field classified as IPv6
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/ip_mapper.py:42"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:119"
+        - type: hostname
+          condition: hostname outcome, or alert field not classified otherwise
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/hostname_mapper.py:30"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:136"
+        - type: user-account
+          condition: principal_user outcome or user field
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/user_account_mapper.py:53"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:129"
+        - type: file
+          condition: file outcome (SHA-256)
+          built_at: ["src/google_secops_siem_incidents/mappers/file_mapper.py:64"]
+        - type: url
+          condition: target_url outcome or URL field
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/url_mapper.py:39"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:121"
+        - type: email-addr
+          condition: "*_email_addresses outcomes or email field"
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/email_address_mapper.py:48"
+            - "src/google_secops_siem_incidents/mappers/alert_mapper.py:123"
+        - type: domain-name
+          condition: alert field classified as domain
+          built_at: ["src/google_secops_siem_incidents/mappers/alert_mapper.py:127"]
+        - type: mac-addr
+          condition: alert field classified as MAC address
+          built_at: ["src/google_secops_siem_incidents/mappers/alert_mapper.py:125"]
+        - type: attack-pattern
+          condition: mitre_attack_technique_id outcome
+          built_at:
+            - "src/google_secops_siem_incidents/mappers/attack_pattern_mapper.py:39"
+            - "src/google_secops_siem_incidents/mappers/attack_pattern_mapper.py:50"
+        - type: relationship
+          condition: "related-to from the incident to each observable / attack pattern"
+          built_at: ["src/google_secops_siem_incidents/mappers/relationship_mapper.py:28"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: hostname
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: mac-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  Everything declared is built. Built but not declared in the manifest:
+  email-addr and attack-pattern (both documented in README.md:117-118),
+  domain-name and mac-addr (from the generic alert-field classifier,
+  alert_mapper.py:125-127, documented nowhere). "hostname" is the OpenCTI custom
+  observable type (connectors_sdk Hostname). Relationships are all related-to from
+  the Incident (relationship_mapper.py:28). Endpoint 2 only enriches the Incident
+  with an external reference to <secopsUrl>/alerts/<alert id>
+  (incident_mapper.py:24).
+
+state:
+  stored: |
+    Typed state (state_manager.py:10): last_run (datetime), last_alert_timestamp
+    (datetime = max detectionTimestamp of the run + 1 s, connector.py:412) and
+    pagination_checkpoint ({window_start, window_end, run_max_ts}, saved after each
+    truncated page and cleared at the end of a complete run, connector.py:375-380, 409).
+  references:
+    - "src/google_secops_siem_incidents/state_manager.py:18-19"
+    - "src/google_secops_siem_incidents/connector.py:256-273"
+    - "src/google_secops_siem_incidents/connector.py:361-413"
+    - "src/google_secops_siem_incidents/connector.py:457"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source is queried by a detectionTimestamp window; the current state keeps
+      the max detectionTimestamp (+1 s). A datetime cursor fits, but the backward
+      pagination inside a window needs either to be done entirely inside
+      poll_new_ids or a composite cursor {window_start, window_end, run_max_ts} to
+      keep the current resumable checkpoint.
+  poll_new_ids:
+    endpoints: [1, 3]
+    id_field: "ruleAlerts[].alerts[].id (with ruleAlerts[].ruleMetadata attached)"
+    next_cursor: |
+      max(detectionTimestamp) over all pages of the window (+1 s today); unchanged
+      when no alert is returned.
+  extract:
+    endpoints: [2]
+    description: |
+      No per-alert endpoint in the code: the listing returns the full alert and its
+      rule metadata. extract(id) returns the (alert, rule_metadata) pair cached by
+      poll_new_ids; the instance info (endpoint 2) is fetched once per run for the
+      external reference URL.
+  native_data_model: |
+    SecOpsRuleAlert: alert (models/rule_alert_response.py:45 Alert) + rule_metadata
+    (RuleMetadata, rule_alert_response.py:72), plus the optional secops_base_url from
+    InstanceInfoResponse (models/instance_info_response.py:6).
+  contract_gaps:
+    - No lookup by id; extract must replay records cached during the listing.
+    - Pagination is a backward-sliding time window driven by tooManyAlerts, not a token; resuming mid-window needs a composite cursor.
+    - The alert payload is grouped by rule; the rule metadata must be copied into each per-alert record.
+    - Client-side filters (severity, priority, risk score, tags) run in the transform today; they would have to move to poll_new_ids or stay in transform.
+
+documentation:
+  urls:
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:43"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the Google SecOps / Chronicle API documentation (legacySearchRulesAlerts,
+    instances.get) in the connector.
+
+open_questions:
+  - "Is the timeRange of legacySearchRulesAlerts applied to detectionTimestamp or commitTimestamp? Late-committed alerts with a detection time before the cursor would be missed."
+  - "The +1 s offset on last_alert_timestamp (connector.py:412) can skip alerts detected in the same second as the last one but returned in a later run."
+  - "Backward pagination uses the earliest detectionTimestamp of a truncated page as the exclusive endTime (client_api.py:231-241): alerts sharing that timestamp that were not in the page are lost; and the loop silently stops when the pivot does not move (client_api.py:238)."
+  - "maxNumAlertsToReturn is hard-coded to 1000 (client_api.py:200), not configurable."
+  - "IncidentType(alert.rule_type...) (incident_mapper.py:162) raises on an unknown ruleType, aborting the run after earlier batches were already sent; the state is then not advanced (only the checkpoint)."
+  - Does the Chronicle API expose a get-alert-by-id route usable for extract?
+  - Data terms for re-sharing SIEM alerts outside the tenant are not stated.

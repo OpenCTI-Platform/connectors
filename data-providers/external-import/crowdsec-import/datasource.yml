@@ -1,0 +1,381 @@
+schema_version: 4
+connector:
+  name: crowdsec-import
+  path: external-import/crowdsec-import
+  data_source: CrowdSec CTI API (cti.api.crowdsec.net, smoke/search)
+  provider_class: CrowdsecImportStixDataProvider
+  summary: >-
+    Runs a Lucene query against the CrowdSec CTI smoke/search endpoint over a
+    fixed rolling window (last N hours) and imports every matching IP as an
+    IPv4/IPv6 observable, with optional indicator, attack patterns (MITRE),
+    vulnerabilities (CVEs), targeted countries, note and sightings.
+
+manifest:
+  title: CrowdSec Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: IP address threat intelligence ... enriching IP observables
+    - type: ipv6-addr
+      as_stated: IP address threat intelligence ... enriching IP observables
+    - type: attack-pattern
+      as_stated: attack patterns, MITRE techniques
+    - type: vulnerability
+      as_stated: vulnerabilities (CVEs)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call is GET /v2/smoke/search (src/crowdsec/client_api.py:20,37),
+    a server-side filtered (Lucene `query` + `since` window) and paged
+    (`_links.next.href`, client_api.py:107-117) listing that returns full IP
+    records (client_api.py:97-99). The server filter is relative ("since=Nh",
+    client_api.py:64,72) and not tied to the connector state, so each run
+    re-lists the whole window; but the source does filter on the server side,
+    hence incremental_listing rather than flat_file. CrowdSec also offers a
+    per-IP endpoint (GET /v2/smoke/{ip}) in its public API, but it is neither
+    defined nor called in this connector.
+
+client:
+  library: requests
+  library_version: unknown (not pinned in src/requirements.txt, comes transitively with pycti==7.261127.0)
+  wrapper: "src/crowdsec/client_api.py:10"
+  retries: none (a failed request returns None, client_api.py:45-50, which raises at client_api.py:86-94 and is swallowed by get_entities returning {}, client_api.py:121-123)
+  timeouts: "(connect 10 s, read 60 s), src/crowdsec/client_api.py:84"
+  rate_limiting: "none in code; the number of IPs is capped by CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT, which stops pagination (client_api.py:79)"
+  proxy: none (requests default, environment variables only)
+  ssl_verification: "requests default (verify=True), not configurable, client_api.py:37"
+  references:
+    - "src/crowdsec/client_api.py:20"
+    - "src/crowdsec/client_api.py:28-29"
+    - "src/crowdsec/client_api.py:37"
+    - "src/crowdsec/connector.py:352"
+
+authentication:
+  mechanism: api_key_header
+  details: Header `x-api-key` set on the requests session, plus a fixed User-Agent `crowdsec-opencti-import/v1.0.0`.
+  secret_settings: [CROWDSEC_KEY]
+  references:
+    - "src/crowdsec/client_api.py:23-29"
+    - "src/crowdsec/config_loader.py:51-53"
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    CrowdSec documents a "Community Plan Free Key" (120 queries/month) and a
+    "Premium Plan Free Key" (1500/month); paid Premium keys go to 5K/25K/100K
+    per month. The connector uses smoke/search, tagged "Freemium" in the API
+    reference URL cited in the code (client_api.py:56), so it should work with
+    a free key, but one run can issue many paged requests (default threshold
+    2000 IPs) and whether each page counts against the monthly quota is not
+    stated: a free key may be exhausted quickly.
+  paid_offer: Premium plan keys with 5K, 25K or 100K queries per month (per the CrowdSec CTI docs).
+  data_terms: unknown (general CrowdSec terms at https://crowdsec.net/terms, no dataset licence stated)
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: A CrowdSec CTI API key is required ("Get your API key"); the API documentation link points to the "Freemium" section of the Swagger.
+      reference: "README.md:46"
+    - source: settings
+      statement: CROWDSEC_KEY is mandatory; no plan / edition setting.
+      reference: "src/crowdsec/config_loader.py:51-53"
+    - source: code
+      statement: Docstring links to the smoke/search operation under the "Freemium" tag of the API reference.
+      reference: "src/crowdsec/client_api.py:56"
+    - source: vendor_page
+      statement: 'Community Plan Free Key 120/month, Premium Plan Free Key 1500/month, Premium keys 5K/25K/100K per month (require the Premium plan); terms at crowdsec.net/terms.'
+      reference: https://docs.crowdsec.net/u/cti_api/intro
+    - source: vendor_page
+      statement: 'Search syntax page describes the CTI API as "REST API, generous free tier"; no per-plan limits for search.'
+      reference: https://docs.crowdsec.net/u/cti_api/search_queries/
+  pricing_url: https://docs.crowdsec.net/u/cti_api/intro
+  terms_url: https://crowdsec.net/terms
+  rationale: |
+    The manifest says Free and the endpoint is tagged Freemium; the vendor docs
+    show free keys with a small monthly quota and paid Premium keys for larger
+    volumes. A free tier plus paid quota upgrades is the freemium model. Not
+    "free" because the volume this connector pulls by default (up to 2000 IPs a
+    day, paged) likely needs more than the free quota; this disagreement with
+    the manifest is kept as an open question.
+
+settings:
+  - name: CROWDSEC_KEY
+    default: null
+    purpose: CTI API key sent as x-api-key header (secret)
+    reference: "src/crowdsec/config_loader.py:51-53"
+  - name: CROWDSEC_IMPORT_QUERY
+    default: 'behaviors.label:"SSH Bruteforce"'
+    purpose: Lucene query sent as `query` parameter of smoke/search
+    reference: "src/crowdsec/config_loader.py:137-143"
+  - name: CROWDSEC_IMPORT_QUERY_SINCE
+    default: "24"
+    purpose: Window in hours, sent as `since={N}h`
+    reference: "src/crowdsec/config_loader.py:130-136"
+  - name: CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT
+    default: "2000"
+    purpose: Max IPs collected (stops pagination) and max IPs converted per run
+    reference: "src/crowdsec/config_loader.py:54-60"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Scheduler interval (schedule_iso)
+    reference: "src/crowdsec/config_loader.py:43-48"
+  - name: CROWDSEC_MIN_DELAY_BETWEEN_ENRICHMENTS
+    default: "86400"
+    purpose: Skip an IP if the timestamp stored in its OpenCTI description is more recent than this (seconds); reads OpenCTI, not the source
+    reference: "src/crowdsec/config_loader.py:95-101"
+  - name: CROWDSEC_MAX_TLP
+    default: TLP:AMBER
+    purpose: Skip IPs whose existing OpenCTI observable has a higher TLP
+    reference: "src/crowdsec/config_loader.py:61-68"
+  - name: CROWDSEC_TLP_LEVEL
+    default: amber
+    purpose: Marking applied to created objects
+    reference: "src/crowdsec/config_loader.py:87-94"
+  - name: CROWDSEC_INDICATOR_CREATE_FROM
+    default: malicious,suspicious,known
+    purpose: Reputations for which an indicator is created
+    reference: "src/crowdsec/config_loader.py:114-122"
+  - name: CROWDSEC_ATTACK_PATTERN_CREATE_FROM_MITRE
+    default: "true"
+    purpose: Create attack patterns from mitre_techniques
+    reference: "src/crowdsec/config_loader.py:124-129"
+  - name: CROWDSEC_VULNERABILITY_CREATE_FROM_CVE
+    default: "true"
+    purpose: Create vulnerabilities from cves
+    reference: "src/crowdsec/config_loader.py:81-86"
+  - name: CROWDSEC_CREATE_NOTE
+    default: "true"
+    purpose: Create a note per IP
+    reference: "src/crowdsec/config_loader.py:69-74"
+  - name: CROWDSEC_CREATE_SIGHTING
+    default: "true"
+    purpose: Create a sighting per IP
+    reference: "src/crowdsec/config_loader.py:75-80"
+  - name: CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS
+    default: "false"
+    purpose: Create a sighting per targeted country
+    reference: "src/crowdsec/config_loader.py:108-113"
+  - name: CROWDSEC_LAST_ENRICHMENT_DATE_IN_DESCRIPTION
+    default: "true"
+    purpose: Write the enrichment timestamp in the observable description
+    reference: "src/crowdsec/config_loader.py:102-107"
+  - name: CROWDSEC_LABELS_* (scenario name/label, cve, behavior, mitre, reputation, and their colors)
+    default: see config_loader.py
+    purpose: Label generation (no effect on the calls)
+    reference: "src/crowdsec/config_loader.py:152-251"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://cti.api.crowdsec.net/v2/smoke/search"
+      parameters:
+        - "query: CROWDSEC_IMPORT_QUERY (first page only)"
+        - "since: '{CROWDSEC_IMPORT_QUERY_SINCE}h' (first page only)"
+      pagination: next_link
+      purpose: List the IPs matching the Lucene query seen in the last N hours, with their full CTI record
+      access_pattern: incremental_listing
+      called_from:
+        - "src/crowdsec/client_api.py:81-85"
+        - "src/crowdsec/connector.py:352"
+      response:
+        format: json
+        description: |
+          Object with `items` (list of IP records) and `_links.next.href`
+          (absent on the last page). Fields read per item: ip, reputation,
+          confidence, behaviors[].{name,label,description},
+          mitre_techniques[].{name,label,description}, cves[],
+          attack_details[].{name,label}, references[].{label,description,references[]},
+          history.{first_seen,last_seen}, target_countries {alpha2: percent},
+          location.{country,city}. Some list fields may be null or "None"
+          (utils.py:92-105).
+        schema: |
+          {
+            "items": [
+              {"ip": "1.2.3.4", "reputation": "malicious", "confidence": "high",
+               "behaviors": [{"name": "...", "label": "...", "description": "..."}],
+               "mitre_techniques": [{"name": "T1110", "label": "...", "description": "..."}],
+               "cves": ["CVE-2021-1234"],
+               "attack_details": [{"name": "...", "label": "..."}],
+               "references": [{"label": "...", "description": "...", "references": ["https://..."]}],
+               "history": {"first_seen": "...", "last_seen": "..."},
+               "target_countries": {"US": 40},
+               "location": {"country": "FR", "city": "Paris"}}
+            ],
+            "_links": {"next": {"href": "/v2/smoke/search?..."}}
+          }
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: IPv4 address
+          built_at: ["src/crowdsec/converter_to_stix.py:85-97"]
+        - type: ipv6-addr
+          condition: IPv6 address
+          built_at: ["src/crowdsec/converter_to_stix.py:85-97"]
+        - type: indicator
+          condition: reputation in CROWDSEC_INDICATOR_CREATE_FROM
+          built_at: ["src/crowdsec/converter_to_stix.py:157-175", "src/crowdsec/connector.py:242-253"]
+        - type: attack-pattern
+          condition: CROWDSEC_ATTACK_PATTERN_CREATE_FROM_MITRE and mitre_techniques not empty
+          built_at: ["src/crowdsec/converter_to_stix.py:205-217"]
+        - type: vulnerability
+          condition: CROWDSEC_VULNERABILITY_CREATE_FROM_CVE and cves not empty
+          built_at: ["src/crowdsec/converter_to_stix.py:351-357"]
+        - type: location
+          condition: target_countries not empty and (attack patterns created or CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS)
+          built_at: ["src/crowdsec/converter_to_stix.py:475-495"]
+        - type: note
+          condition: CROWDSEC_CREATE_NOTE
+          built_at: ["src/crowdsec/converter_to_stix.py:285-298"]
+        - type: sighting
+          condition: CROWDSEC_CREATE_SIGHTING (IP sighting); CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS (per country)
+          built_at: ["src/crowdsec/converter_to_stix.py:321-341", "src/crowdsec/converter_to_stix.py:500-520"]
+        - type: relationship
+          condition: "based-on (indicator->IP), indicates / related-to (indicator or IP -> attack-pattern), related-to (vulnerability->IP), targets (attack-pattern->country)"
+          built_at:
+            - "src/crowdsec/converter_to_stix.py:177-189"
+            - "src/crowdsec/converter_to_stix.py:219-247"
+            - "src/crowdsec/converter_to_stix.py:358-370"
+            - "src/crowdsec/converter_to_stix.py:525-537"
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Built but not declared in the manifest: indicator, location, note, sighting,
+  relationship (all listed in the README entity mapping, README.md:203-217).
+  "Reputation scores" and "behavioral analysis" become labels and note
+  content, not STIX objects. The CrowdSec organization identity is created
+  through the OpenCTI API at start-up (connector.py:79-93) and a STIX author
+  identity is appended to every bundle (connector.py:95-115, 451); both are
+  left out. Sightings without an indicator point to a hard-coded fake
+  indicator id with x_opencti_sighting_of_ref set to the observable
+  (converter_to_stix.py:15, 336-340, 515-519).
+  Bug: reputation labels are never produced, because the color is looked up
+  with getattr(self, "labels_reputation_<rep>_color") on the builder instead
+  of self.config (converter_to_stix.py:427-430), so color is always None.
+
+state:
+  stored: '{"last_run": "YYYY-MM-DD HH:MM:SS"} (local time string); read only for logging, never used to filter the query'
+  references:
+    - "src/crowdsec/connector.py:324-336"
+    - "src/crowdsec/connector.py:478-487"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      smoke/search only accepts a relative window (`since=Nh`), so the cursor
+      should be the datetime of the last poll, converted at poll time into a
+      `since` value of ceil((now - cursor) hours) (capped, falling back to
+      CROWDSEC_IMPORT_QUERY_SINCE on the first run). Because the window has
+      hour granularity and the same IP stays in the window across runs, the
+      provider must also deduplicate (e.g. compare history.last_seen with the
+      cursor) to avoid re-importing unchanged IPs.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: ip
+    next_cursor: |
+      The time the poll started (now, UTC). Optionally keep the max
+      history.last_seen seen, to drop items not seen since the cursor.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns the full record of each IP. poll_new_ids
+      keeps the items in memory (keyed by ip) and extract returns the cached
+      record. A clean per-id alternative is GET /v2/smoke/{ip}, not present in
+      the code and costing one quota unit per IP.
+  native_data_model: |
+    CrowdSecSmokeItem (Pydantic): ip, reputation, confidence, behaviors[],
+    mitre_techniques[], cves[], attack_details[], references[], history
+    {first_seen, last_seen}, target_countries {str: int}, location {country, city},
+    with None / "None" list values normalized to [].
+  contract_gaps:
+    - extract has no per-id call in the code; it must serve records cached by poll_new_ids, or add GET /v2/smoke/{ip} at the cost of one API quota unit per IP.
+    - The server window is relative and hour-granular (since=Nh); overlapping windows return the same IPs again, so deduplication must happen on the client side.
+    - The per-run cap CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT truncates the listing; IPs beyond it are lost unless the cursor reflects the truncation (no sort order is requested, so ordering is unknown).
+    - The transform reads OpenCTI (existing observable, its TLP and the last-enrichment timestamp in its description, connector.py:157-199) to skip or update; this is not pure and must move out of the provider.
+    - The CrowdSec organization identity is read/created through the OpenCTI API (connector.py:79-93) and its standard_id used as created_by_ref.
+
+documentation:
+  urls:
+    - url: https://crowdsecurity.github.io/cti-api/#/Freemium/get_smoke_search
+      found_in: "src/crowdsec/client_api.py:56"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.crowdsec.net/docs/next/cti_api/getting_started/#getting-an-api-key
+      found_in: "README.md:46"
+      reachable: false
+      access: public
+      is_api_documentation: false
+    - url: https://docs.crowdsec.net/u/cti_api/search_queries/
+      found_in: "README.md:245"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://app.crowdsec.net/cti/
+      found_in: "src/crowdsec/connector.py:57"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The Swagger page loads its content through JavaScript; only its title
+    ("CrowdSec Threat Intelligence Swagger") was retrievable. The
+    getting_started link returned an empty page (moved); plans and quotas were
+    found at https://docs.crowdsec.net/u/cti_api/intro.
+
+open_questions:
+  - Does each smoke/search page count as one query against the monthly quota? With the free keys (120 or 1500 per month) a daily run of 2000 IPs may exceed it; the manifest says Free.
+  - What is the page size and the default sort order of smoke/search, and can it be sorted by last_seen so that the threshold cap keeps the most recent IPs?
+  - Does `since` accept finer units than hours (e.g. minutes) or an absolute date, which would allow a precise datetime cursor?
+  - Is GET /v2/smoke/{ip} available on the same key and plan, for a per-id extract?
+  - Terms of use of CTI data (redistribution into OpenCTI) are not stated beyond the general crowdsec.net/terms.

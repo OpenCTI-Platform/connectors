@@ -1,0 +1,443 @@
+schema_version: 4
+connector:
+  name: harfanglab-incidents
+  path: external-import/harfanglab-incidents
+  data_source: HarfangLab EDR (customer instance, Threat Response API)
+  provider_class: HarfanglabIncidentsStixDataProvider
+  summary: >-
+    Imports security alerts (IOC, Sigma, YARA) of the customer's HarfangLab EDR as
+    incidents, indicators, sightings and observables, and optionally HarfangLab threats
+    as case incidents with their notes, from the instance REST API.
+
+manifest:
+  title: HarfangLab Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Endpoint Detection & Response]
+  declared_data_types:
+    - type: incident
+      as_stated: endpoint incident data / incident-related intelligence
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Alerts (`/api/data/alert/alert/Alert`, client_api.py:53-94) and threats
+    (`/api/data/alert/alert/Threat`, client_api.py:96-129) are server-side listings
+    filtered by `from=<datetime>`, ordered ascending by creation time, paged with
+    `limit=100` and the `next` link, returning full records. The alert listing is also
+    used with `threat_key=<threat id>` to list all alerts of one threat
+    (client_api.py:72-73, connector.py:142). The IOCRule / SigmaRule / YaraFile
+    searches (client_api.py:131-209) and the threat note
+    (`Threat/{id}/note`, client_api.py:211-220) enrich an alert or threat already
+    polled: auxiliary. No endpoint returning one alert or one threat by its id is in
+    the code.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; pulled by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: "src/harfanglab_incidents_connector/client_api.py:9 (HarfanglabClient)"
+  retries: "none; any requests.RequestException is logged and the call returns None (client_api.py:46-51), which ends the pagination silently"
+  timeouts: "none (session.request without timeout, client_api.py:38)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable, HARFANGLAB_INCIDENTS_SSL_VERIFY (config_variables.py:55-61, client_api.py:18, 38)"
+  references:
+    - "src/harfanglab_incidents_connector/client_api.py:25-26"
+    - "src/harfanglab_incidents_connector/client_api.py:38"
+
+authentication:
+  mechanism: api_key_header
+  details: '"Authorization: Token <HARFANGLAB_INCIDENTS_TOKEN>" header set on the requests session, with "Accept: application/json"'
+  secret_settings: [HARFANGLAB_INCIDENTS_TOKEN]
+  references:
+    - "src/harfanglab_incidents_connector/client_api.py:21-26"
+    - "src/harfanglab_incidents_connector/config_variables.py:63-68"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    HarfangLab EDR / Threat Response product (README requires "HarfangLab Threat
+    Response >= 2.X.X"); the data is the customer's own detections, read from the
+    customer's instance with a user token.
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://harfanglab.io"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: 'Requirement "HarfangLab Threat Response >= 2.X.X"; HARFANGLAB_INCIDENTS_URL is "The HarfangLab instance URL" and the token is "The token of the HarfangLab user"'
+      reference: "README.md:104, README.md:140-142"
+    - source: settings
+      statement: HARFANGLAB_INCIDENTS_URL and HARFANGLAB_INCIDENTS_TOKEN are required
+      reference: "src/harfanglab_incidents_connector/config_variables.py:49-68"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the customer's HarfangLab EDR instance, a commercial product
+    (manifest Commercial). The data itself is the customer's own telemetry, so it
+    could also be seen as self_hosted; subscription is kept because reading it
+    requires a licensed HarfangLab deployment, consistent with the other EDR
+    connectors (crowdstrike-incidents, microsoft-defender-incidents).
+
+settings:
+  - name: HARFANGLAB_INCIDENTS_URL
+    default: null
+    purpose: Base URL of the HarfangLab instance (trailing / stripped)
+    reference: "src/harfanglab_incidents_connector/config_variables.py:49-54"
+  - name: HARFANGLAB_INCIDENTS_SSL_VERIFY
+    default: null
+    purpose: TLS certificate check
+    reference: "src/harfanglab_incidents_connector/config_variables.py:55-61"
+  - name: HARFANGLAB_INCIDENTS_TOKEN
+    default: null
+    purpose: API token (secret)
+    reference: "src/harfanglab_incidents_connector/config_variables.py:63-68"
+  - name: HARFANGLAB_INCIDENTS_IMPORT_THREATS
+    default: "false"
+    purpose: Mode switch; true = poll threats and their alerts (case incidents), false = poll alerts only; also selects the state key
+    reference: "src/harfanglab_incidents_connector/config_variables.py:70-76, connector.py:59-64, connector.py:288-291"
+  - name: HARFANGLAB_INCIDENTS_ALERT_STATUSES
+    default: null
+    purpose: "`status` filter of the alert listing (new, investigating, false_positive, closed)"
+    reference: "src/harfanglab_incidents_connector/config_variables.py:77-82, client_api.py:64"
+  - name: HARFANGLAB_INCIDENTS_ALERT_TYPES
+    default: null
+    purpose: "`alert_type` filter of the alert listing (yara, sigma, ioc)"
+    reference: "src/harfanglab_incidents_connector/config_variables.py:83-88, client_api.py:65"
+  - name: HARFANGLAB_INCIDENTS_IMPORT_START_DATE
+    default: 1970-01-01 (EPOCH_DATETIME)
+    purpose: First `from` value when the state has no datetime
+    reference: "src/harfanglab_incidents_connector/config_variables.py:101-110, connector.py:112-113"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: null (required)
+    purpose: Scheduler period (schedule_iso)
+    reference: "src/harfanglab_incidents_connector/config_variables.py:41-46, connector.py:353-356"
+  - name: HARFANGLAB_INCIDENTS_DEFAULT_MARKING / HARFANGLAB_INCIDENTS_DEFAULT_SCORE
+    default: TLP:CLEAR / null
+    purpose: Transform only (marking of every object, indicator score)
+    reference: "src/harfanglab_incidents_connector/config_variables.py:89-100"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Alert"
+      parameters:
+        - "status: HARFANGLAB_INCIDENTS_ALERT_STATUSES"
+        - "alert_type: HARFANGLAB_INCIDENTS_ALERT_TYPES"
+        - "maturity: stable"
+        - "ordering: alert_time (ascending)"
+        - "limit: 100"
+        - "from: last datetime (isoformat), only in alert mode"
+        - "threat_key: threat id, only in threat mode"
+      pagination: next_link
+      purpose: |
+        Alert mode: list alerts created since the cursor. Threat mode: list every alert
+        of one threat (no `from`).
+      access_pattern: incremental_listing
+      called_from:
+        - "src/harfanglab_incidents_connector/connector.py:142"
+        - "src/harfanglab_incidents_connector/connector.py:144"
+        - "src/harfanglab_incidents_connector/client_api.py:53-94"
+      response:
+        format: json
+        description: |
+          Paged object {"next": <path or null>, "results": [alert...]}. Fields read:
+          id, alert_unique_id, status, msg, rule_name, alert_type, log_type, level,
+          maturity, alert_time, last_update, process {usersid, username,
+          current_directory, process_name, hashes {sha256, sha1, md5}}, agent {agentid,
+          hostname, ostype...}.
+        schema: |
+          {"next": "/api/data/alert/alert/Alert?...&offset=100",
+           "results": [{"id": "...", "alert_type": "sigma", "msg": "...", "rule_name": "...",
+                        "level": "high", "alert_time": "2024-01-01T00:00:00Z",
+                        "agent": {"agentid": "...", "hostname": "..."},
+                        "process": {"process_name": "...", "hashes": {"sha256": "..."}}}]}
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:21"
+      data_types:
+        - type: incident
+          condition: alert resolved to an IOC rule, Sigma rule or YARA file
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:234", "src/harfanglab_incidents_connector/models/opencti.py:371"]
+        - type: indicator
+          condition: same (pattern from endpoints 3-5)
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:291", "src/harfanglab_incidents_connector/models/opencti.py:459"]
+        - type: sighting
+          condition: same
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:385", "src/harfanglab_incidents_connector/models/opencti.py:575"]
+        - type: identity
+          condition: alert has an agent (identity_class system)
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:91", "src/harfanglab_incidents_connector/models/opencti.py:418"]
+        - type: hostname
+          condition: alert has an agent (OpenCTI custom observable)
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:78", "src/harfanglab_incidents_connector/models/opencti.py:269"]
+        - type: file
+          condition: file-type IOC rule, or Sigma/YARA alert with a process
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:64", "src/harfanglab_incidents_connector/models/opencti.py:246"]
+        - type: directory
+          condition: process.current_directory present
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:37", "src/harfanglab_incidents_connector/models/opencti.py:176"]
+        - type: user-account
+          condition: process.username present
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:144", "src/harfanglab_incidents_connector/models/opencti.py:642"]
+        - type: relationship
+          condition: based-on, related-to, targets, uses between objects of one alert
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:415", "src/harfanglab_incidents_connector/models/opencti.py:536"]
+    - id: 2
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Threat"
+      parameters:
+        - "limit: 100"
+        - "ordering: creation_date (ascending)"
+        - "from: last datetime (isoformat)"
+      pagination: next_link
+      purpose: Threat mode (HARFANGLAB_INCIDENTS_IMPORT_THREATS) - list threats created since the cursor
+      access_pattern: incremental_listing
+      called_from:
+        - "src/harfanglab_incidents_connector/connector.py:262"
+        - "src/harfanglab_incidents_connector/client_api.py:96-129"
+      response:
+        format: json
+        description: |
+          Paged object {"next", "results": [threat...]}. Fields read: id, slug, status,
+          level, top_agents [{agentid, hostname...}], top_impacted_users, first_seen,
+          last_seen, creation_date.
+        schema: |
+          {"next": null, "results": [{"id": "...", "slug": "...", "level": "high",
+            "top_agents": [{"agent_hostname": "..."}], "creation_date": "2024-01-01T00:00:00Z"}]}
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:105"
+      data_types:
+        - type: case-incident
+          condition: HARFANGLAB_INCIDENTS_IMPORT_THREATS
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:187", "src/harfanglab_incidents_connector/models/opencti.py:143"]
+    - id: 3
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/IOCRule"
+      parameters: ["value__exact: value parsed from the alert message"]
+      pagination: none
+      purpose: Enrich an IOC alert with its IOC rule (first result)
+      access_pattern: auxiliary
+      called_from: ["src/harfanglab_incidents_connector/connector.py:149", "src/harfanglab_incidents_connector/client_api.py:131-156"]
+      response:
+        format: json
+        description: "{results: [{type, value, creation_date, last_update}]}; first result only"
+        schema: null
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:46"
+      data_types:
+        - type: indicator
+          condition: alert_type ioc (STIX pattern built from type and value)
+          built_at: ["src/harfanglab_incidents_connector/models/harfanglab.py:56", "src/harfanglab_incidents_connector/converter_to_stix.py:269-280"]
+        - type: ipv4-addr
+          condition: IOC type ip_src / ip_dst / ip_both with an IPv4 value
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:105", "src/harfanglab_incidents_connector/models/opencti.py:300"]
+        - type: ipv6-addr
+          condition: IOC type ip_* with an IPv6 value
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:118", "src/harfanglab_incidents_connector/models/opencti.py:331"]
+        - type: domain-name
+          condition: IOC type domain-name
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:50", "src/harfanglab_incidents_connector/models/opencti.py:207"]
+        - type: url
+          condition: IOC type url
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:131", "src/harfanglab_incidents_connector/models/opencti.py:614"]
+    - id: 4
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/SigmaRule"
+      parameters: ["rule_name__exact: alert.rule_name"]
+      pagination: none
+      purpose: Enrich a Sigma alert with its rule content (first result)
+      access_pattern: auxiliary
+      called_from: ["src/harfanglab_incidents_connector/connector.py:151", "src/harfanglab_incidents_connector/client_api.py:158-180"]
+      response:
+        format: json
+        description: "{results: [{name, content, rule_name, creation_date, last_update}]}; first result only"
+        schema: null
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:88"
+      data_types:
+        - type: indicator
+          condition: alert_type sigma (pattern_type sigma)
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:281-285"]
+    - id: 5
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/YaraFile"
+      parameters: ["name__exact: file name parsed from alert.rule_name"]
+      pagination: none
+      purpose: Enrich a YARA alert with its signature file (first result)
+      access_pattern: auxiliary
+      called_from: ["src/harfanglab_incidents_connector/connector.py:153", "src/harfanglab_incidents_connector/client_api.py:182-209"]
+      response:
+        format: json
+        description: "{results: [{name, content, rule_names, rule_technique_tags, creation_date, last_update}]}; first result only"
+        schema: null
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:165"
+      data_types:
+        - type: indicator
+          condition: alert_type yara (pattern_type yara)
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:286-289"]
+        - type: attack-pattern
+          condition: rule_technique_tags present
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:171", "src/harfanglab_incidents_connector/models/opencti.py:74"]
+    - id: 6
+      method: GET
+      url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Threat/{threat_id}/note"
+      parameters: []
+      pagination: none
+      purpose: Threat mode - fetch the analyst note of a threat already polled
+      access_pattern: auxiliary
+      called_from: ["src/harfanglab_incidents_connector/connector.py:272", "src/harfanglab_incidents_connector/client_api.py:211-220"]
+      response:
+        format: json
+        description: "{title, content, creation_date, last_update}"
+        schema: null
+        existing_model: "src/harfanglab_incidents_connector/models/harfanglab.py:137"
+      data_types:
+        - type: note
+          condition: HARFANGLAB_INCIDENTS_IMPORT_THREATS and a note exists
+          built_at: ["src/harfanglab_incidents_connector/converter_to_stix.py:310", "src/harfanglab_incidents_connector/models/opencti.py:501"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1, 3, 4, 5]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1, 3, 4, 5]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1, 3]
+  - type: directory
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: case-incident
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [6]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only speaks of "incident data"; everything else (indicators,
+  sightings, observables, attack patterns, case incidents, notes, relationships) is
+  built but not declared (the README lists them, README.md:33-83). `hostname` is the
+  OpenCTI custom observable (pycti CustomObservableHostname) and `case-incident` the
+  OpenCTI custom container (pycti CustomCaseIncident). The connector author identity
+  and the marking are left out (connector.py:299-300).
+
+state:
+  stored: |
+    {"last_incident_datetime": "<ISO datetime>"} in alert mode, or
+    {"last_case_incident_datetime": "<ISO datetime>"} in threat mode: alert_time of
+    the last alert / creation_date of the last threat processed. Written only when a
+    bundle was sent (connector.py:321-329).
+  references:
+    - "src/harfanglab_incidents_connector/connector.py:59-65"
+    - "src/harfanglab_incidents_connector/connector.py:98-127"
+    - "src/harfanglab_incidents_connector/connector.py:249"
+    - "src/harfanglab_incidents_connector/connector.py:278"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Both listings are filtered server-side by `from=<datetime>` and sorted by
+      creation time ascending, and the state already stores that datetime.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "alert `id` (alert mode) or threat `id` (threat mode)"
+    next_cursor: |
+      alert_time of the last alert (alert mode) or creation_date of the last threat
+      (threat mode) returned by the ascending listing; `from` seems inclusive, so the
+      last element comes back next run (dedup on id or +epsilon).
+  extract:
+    endpoints: [1, 3, 4, 5, 6]
+    description: |
+      No per-id alert/threat endpoint: the alert or threat record must be cached from
+      the listing. extract then fetches the enrichment: for an alert, its IOC rule,
+      Sigma rule or YARA file (endpoints 3-5); for a threat, all its alerts through
+      endpoint 1 with `threat_key` plus each alert's rule, and its note (endpoint 6).
+  native_data_model: |
+    HarfanglabAlertData {alert: Alert, intelligence: IocRule | SigmaRule | YaraSignature | None}
+    HarfanglabThreatData {threat: Threat, alerts: list[HarfanglabAlertData], note: ThreatNote | None}
+    (existing classes in models/harfanglab.py; they are plain classes, not Pydantic)
+  contract_gaps:
+    - No per-id read for alerts or threats; extract must use records cached by poll_new_ids.
+    - Two modes with different ids, listings and state keys, selected by HARFANGLAB_INCIDENTS_IMPORT_THREATS.
+    - A threat's extract fans out into a listing (all its alerts) plus one rule lookup per alert plus the note.
+    - Rule lookups are searches by value/name (first result), not by id; the same rule is fetched again for every alert.
+    - Inclusive `from` filter re-returns the last element of the previous poll.
+
+documentation:
+  urls:
+    - url: https://harfanglab.io
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL in the connector; the HarfangLab API documentation is
+    presumably served by each instance.
+
+open_questions:
+  - "Bug: create_incident reads alert.process.hashes['sha256'] for IOC type filename (converter_to_stix.py:227) while the keys are 'SHA-256'/'SHA-1'/'MD5' (models/harfanglab.py:76-85): KeyError."
+  - "Bug: for IOC types other than hash/filename (ip_*, domain-name, url, filepath) incident_name stays None (converter_to_stix.py:221-232) and stix2.Incident requires a name; the exception aborts the whole run before set_state (connector.py:338-339), so the connector may be stuck on the same alert."
+  - "Bug: alert.message.split('=') or alert.message.split(':') (client_api.py:139) never falls back to ':' since split always returns a non-empty list."
+  - "Bug: Alert.name uses self.agent.hostname (models/harfanglab.py:43) and create_case_incident uses threat.top_agents[0] (converter_to_stix.py:185): crash when the agent / top_agents is missing."
+  - Is the `from` filter inclusive, and are alerts/threats returned with a stable order for equal timestamps?
+  - Are IOC rule patterns `[<harfanglab type> = '<value>']` (models/harfanglab.py:56) valid STIX patterns for HarfangLab types such as ip_src or domain-name?
+  - HARFANGLAB_INCIDENTS_DEFAULT_SCORE is read without isNumber (config_variables.py:96-100) so x_opencti_score may be a string.
+  - Is there a GET /api/data/alert/alert/Alert/{id} or Threat/{id} route usable by extract?
+  - Errors in requests are swallowed (client_api.py:46-51): a failing page silently ends a listing; should the provider raise instead?

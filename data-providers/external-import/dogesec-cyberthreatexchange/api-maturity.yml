@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: dogesec-cyberthreatexchange
+  path: external-import/dogesec-cyberthreatexchange
+  data_source: Cyber Threat Exchange by dogesec (api.cyberthreatexchange.com)
+datasource_hint: data-providers/external-import/dogesec-cyberthreatexchange/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feed-objects
+    main_artefact: bundle
+    stream_signal: "Single pipeline: STIX objects of each feed in CYBERTHREATEXCHANGE_FEED_IDS are paged and forwarded as bundles, src/connector.py:59-76"
+    enabled_by: CYBERTHREATEXCHANGE_FEED_IDS
+    extract_endpoints:
+      - method: GET
+        url: "{CYBERTHREATEXCHANGE_BASE_URL}v1/feeds/{feed_id}/objects/"
+        role: listing
+        ref: "src/connector.py:59"
+    enrich_endpoints:
+      - method: GET
+        url: "{CYBERTHREATEXCHANGE_BASE_URL}v1/subscriptions/"
+        purpose: Feeds the team is subscribed to, with subscription status (selects which feeds to poll)
+        ref: "src/connector.py:43"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Objects are STIX 2.1 forwarded unread (src/connector.py:68-76); nothing in the code or the reachable pages says whether an object already added to a feed is revised or re-added."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector.py:56-63"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered with added_after (src/connector.py:56-57), a
+        date of addition to the feed, i.e. a creation-like date. Mutability is
+        unknown, so it is graded as mutable: the filter is not complete and does
+        not count. No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector.py:56-63"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API reference found: the vendor home page (https://www.cyberthreatexchange.com/)
+        mentions a REST API and TAXII 2.1 but documents no filters or lookups.
+        Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "page_size=200 per page, paged (src/connector.py:80)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.cyberthreatexchange.com/
+    found_in: "README.md:28"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the API reference for v1/feeds/{id}/objects/? Does added_after compare with date_added or with the object's modified, and are updated objects re-listed?"
+  - "Does the API expose one object by id, or an ids-only listing (TAXII 2.1 is mentioned on the vendor page, which would give added_after and object lookup)?"
+  - "Are objects in a feed mutable (new versions) after publication?"

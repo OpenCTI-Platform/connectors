@@ -1,0 +1,288 @@
+schema_version: 4
+connector:
+  name: cofense
+  path: external-import/cofense
+  data_source: Cofense Intelligence (ThreatHQ API, through the cofense-intelligence SDK)
+  provider_class: CofenseStixDataProvider
+  summary: >-
+    Uses the proprietary cofense-intelligence SDK (CFIntelSync) to sync Cofense
+    Malware Threat Reports (MRTI) since a position or a start date, and turns each
+    report into an incident with URL, domain, IPv4, email and file observables
+    related to it.
+
+manifest:
+  title: Cofense (Deprecated)
+  deprecated: true
+  deprecation_note: "This connector is deprecated and will no longer be maintained (no replacement named)."
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Email Security, Threat Intelligence Feed]
+  declared_data_types:
+    - type: unknown
+      as_stated: "phishing-related threat intelligence from the Cofense platform"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    All network calls are hidden in the cofense-intelligence SDK: the connector
+    builds CFIntelSync with credentials, an opaque POSITION read from the local
+    file cf_intel.pos or an INIT_DATE 30 days back, and calls run()
+    (src/main.py:248-258, src/main.py:283-293). The SDK then calls back
+    CofenseIntel.process(mrti) once per Malware Threat Report
+    (src/main.py:139-231). This is a server-side incremental sync keyed by a
+    position token / start date returning full reports: incremental_listing. No
+    per-id fetch is visible in the connector code; what the SDK does internally
+    is unknown.
+
+client:
+  library: cofense-intelligence (vendor SDK)
+  library_version: "5.2.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: "unknown (inside the SDK); the connector catches any exception in the loop and retries at the next interval (src/main.py:308-313)"
+  timeouts: unknown (inside the SDK)
+  rate_limiting: "unknown (inside the SDK); JITTER=False (src/main.py:288)"
+  proxy: unknown (inside the SDK)
+  ssl_verification: unknown (inside the SDK)
+  references:
+    - "src/main.py:10"
+    - "src/main.py:284-293"
+
+authentication:
+  mechanism: other
+  details: |
+    The user token and password are passed to the SDK as CF_USER / CF_PASS
+    (src/main.py:285-286). How the SDK sends them (likely HTTP basic) is not
+    visible in the connector code.
+  secret_settings: [COFENSEINTEL_USER, COFENSEINTEL_PASSWORD]
+  references:
+    - "src/main.py:31-36"
+    - "src/main.py:284-286"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Cofense Intelligence (ThreatHQ) subscription, sold through cofense.com"
+  data_terms: |
+    The SDK is "Free To Use But Restricted (Proprietary)", use "subject to the
+    terms ... at cofense.com/legal/integration-applications/" and "permitted only in
+    accordance with the agreement between you and Cofense" (PyPI page). The
+    Integration Applications Agreement itself is not public. The connector marks
+    incidents and relationships TLP:RED (src/main.py:78, src/main.py:198, src/main.py:221).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: "Requires Cofense Intelligence API credentials (user token + password) and the cofense_intelligence Python SDK"
+      reference: "README.md:39-40"
+    - source: settings
+      statement: "COFENSEINTEL_USER and COFENSEINTEL_PASSWORD are mandatory"
+      reference: "src/main.py:31-36"
+    - source: vendor_page
+      statement: "SDK license 'Free To Use But Restricted (Proprietary)'; Cofense Intelligence data is obtained through sales; API documentation for existing customers at threathq.com/docs"
+      reference: "https://pypi.org/project/cofense-intelligence/5.2.0/"
+    - source: vendor_page
+      statement: "Integration Applications Agreement page only says to contact Cofense legal for the current version"
+      reference: "https://cofense.com/legal/integration-applications/"
+    - source: vendor_page
+      statement: "API documentation returns HTTP 403 (customers only)"
+      reference: "https://www.threathq.com/docs/"
+  pricing_url: null
+  terms_url: https://cofense.com/legal/integration-applications/
+  rationale: |
+    The manifest (Commercial), the README (customer credentials), the SDK page
+    (data through sales, docs for existing customers, use under an agreement with
+    Cofense) and the 403 on the API documentation all point to a paid
+    subscription. No free tier is mentioned.
+
+settings:
+  - name: COFENSEINTEL_USER
+    default: null
+    purpose: Cofense Intelligence user token, passed as CF_USER to the SDK (secret)
+    reference: "src/main.py:31-33"
+  - name: COFENSEINTEL_PASSWORD
+    default: null
+    purpose: Cofense Intelligence password, passed as CF_PASS to the SDK (secret)
+    reference: "src/main.py:34-36"
+  - name: COFENSEINTEL_INTERVAL
+    default: null
+    purpose: Run interval in seconds (mandatory; also the sleep of the loop)
+    reference: "src/main.py:28-30"
+  - name: COFENSEINTEL_UPDATE
+    default: null
+    purpose: update flag passed to send_stix2_bundle (read as a string, not a boolean)
+    reference: "src/main.py:37-39"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: unknown
+      url: "unknown (Cofense Intelligence / ThreatHQ API called inside cofense_intelligence.CFIntelSync.run)"
+      parameters:
+        - "POSITION: opaque sync position read from ./cf_intel.pos (src/main.py:248-253)"
+        - "INIT_DATE: unix timestamp now - 30 days when there is no position (src/main.py:257-258)"
+        - "USE_LOCK=False, JITTER=False (src/main.py:288-289)"
+      pagination: cursor_token
+      purpose: Sync the Malware Threat Reports published / updated since the position or the start date
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:284-293"]
+      response:
+        format: other
+        description: |
+          The SDK yields MalwareThreatReport objects to CofenseIntel.process
+          (src/main.py:139). Fields read: label, executive_summary, first_published,
+          threat_id, malware_families, delivery_mechs, brands (src/main.py:58-83,
+          src/main.py:164); block_set items (block_type, watchlist_ioc,
+          malware_family, delivery_mech) (src/main.py:85-106, src/main.py:181);
+          executable_set items (file_name, md5, sha1, sha256, sha512,
+          malware_family, delivery_mech) (src/main.py:108-137, src/main.py:204).
+          The underlying wire format (JSON) is handled by the SDK.
+        schema: null
+        existing_model: "cofense_intelligence.MalwareThreatReport (SDK class, src/main.py:10)"
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/main.py:74-81"]
+        - type: url
+          condition: "block_type == 'URL'"
+          built_at: ["src/main.py:100-106"]
+        - type: domain-name
+          condition: "block_type == 'Domain Name'"
+          built_at: ["src/main.py:100-106"]
+        - type: ipv4-addr
+          condition: "block_type == 'IPv4 Address'"
+          built_at: ["src/main.py:100-106"]
+        - type: email-addr
+          condition: "block_type == 'Email'"
+          built_at: ["src/main.py:100-106"]
+        - type: file
+          condition: "one per executable_set item"
+          built_at: ["src/main.py:125-135"]
+        - type: relationship
+          condition: "related-to from each observable to the incident"
+          built_at: ["src/main.py:190-200", "src/main.py:213-223"]
+
+data_types:
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: unknown
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest only declares "phishing-related threat intelligence", with no
+  type names, so every produced type is "not declared". The README entity mapping
+  (README.md:175-185) matches the code. Observables carry
+  x_opencti_create_indicator=True (src/main.py:97, src/main.py:120): indicators are
+  created by the OpenCTI platform, not built by the connector. Malware families,
+  delivery mechanisms and brands become labels, not malware objects
+  (src/main.py:58-65). A Cofense identity is built in every bundle
+  (src/main.py:147-153): it is the author and belongs to the generic connector.
+
+state:
+  stored: |
+    OpenCTI state {"last_run": <unix timestamp int>} written after each report
+    bundle (src/main.py:238-239), used only to decide whether a run is due
+    (src/main.py:266-281). The real sync position lives in a local file
+    ./cf_intel.pos read by get_position (src/main.py:248-253), presumably written by
+    the SDK; it is not in the OpenCTI state and is lost when the container is
+    recreated (then back to 30 days ago).
+  references:
+    - "src/main.py:238-239"
+    - "src/main.py:248-258"
+    - "src/main.py:266-281"
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The source keeps an opaque sync position token (cf_intel.pos); storing it in
+      the provider cursor (with the initial 30-days-back date when None) would make
+      it survive restarts.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: threat_id
+    next_cursor: |
+      The position returned by the SDK sync after reading the updates (how to get
+      it from CFIntelSync without the position file is unknown).
+  extract:
+    endpoints: []
+    description: |
+      No per-id call is visible: the SDK delivers whole MalwareThreatReport objects
+      during the sync. extract would return the report kept by poll_new_ids, unless
+      the SDK / API exposes a "threat by id" call (unknown).
+  native_data_model: |
+    CofenseMalwareThreatReport: threat_id, label, executive_summary,
+    first_published, malware_families, delivery_mechs, brands, block_set
+    [{block_type, watchlist_ioc, malware_family, delivery_mech}], executable_set
+    [{file_name, md5, sha1, sha256, sha512, malware_family, delivery_mech}].
+  contract_gaps:
+    - "The SDK drives the loop and calls back process() per report (inversion of control); poll_new_ids / extract need the SDK's lower-level calls, which are not visible in the connector."
+    - "Sync position kept in a local file by the SDK, not returned to the caller in the code."
+    - "No per-id fetch visible: poll_new_ids would have to cache full reports for extract."
+    - "Connector deprecated: a rewrite may not be worth it."
+
+documentation:
+  urls:
+    - url: https://pypi.org/project/cofense-intelligence/5.2.0/
+      found_in: "src/requirements.txt:2 (package name and version)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.threathq.com/docs/
+      found_in: "PyPI page of cofense-intelligence (project homepage)"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://cofense.com/legal/integration-applications/
+      found_in: "PyPI page of cofense-intelligence (license terms)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No documentation URL is present in the connector itself. The API
+    documentation returned HTTP 403 (reserved to customers). The SDK source was not
+    available in the repository, so the actual HTTP routes are unknown.
+
+open_questions:
+  - "Which HTTP routes does CFIntelSync call (threat updates with position, threat detail by id, search)? Needs the SDK source or the ThreatHQ docs."
+  - "Does the SDK write cf_intel.pos itself, in which directory, and can the position be read back programmatically?"
+  - "Is the connector still worth rewriting given its deprecated status? Is there a replacement?"
+  - "Bug: COFENSEINTEL_UPDATE is read as a string (src/main.py:37-39), so 'False' is truthy when passed as update."
+  - "Bug: str(executable.md5) gives 'None' when md5 is missing (src/main.py:129); an unknown block_type raises KeyError (src/main.py:100) and the error stops the whole sync."
+  - "Bug: one OpenCTI work is opened and closed per report and last_run is written per report (src/main.py:157, src/main.py:238-241); with run_and_terminate the loop only exits on error (src/main.py:311-313), never after a successful run."
+  - "Observables have no marking while the incident and relationships are TLP:RED (TODO at src/main.py:78): which marking is right for Cofense data?"

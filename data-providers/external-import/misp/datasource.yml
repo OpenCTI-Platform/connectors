@@ -1,0 +1,642 @@
+schema_version: 4
+connector:
+  name: misp
+  path: external-import/misp
+  data_source: MISP (self-hosted MISP threat sharing instance)
+  provider_class: MispStixDataProvider
+  summary: >-
+    Imports MISP events (with their attributes, objects, tags, galaxies and event
+    reports) from a configured MISP instance through the events/restSearch API, and
+    converts each event into a STIX report with indicators, observables, threat
+    entities (from tags and galaxies), notes and relationships.
+
+manifest:
+  title: MISP
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Import, Export & Sharing, Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "events (\"Import threat intelligence events\", short_description; \"feeds, events\", description)"
+    - type: indicator
+      as_stated: "indicators (short_description); \"attributes\" (description)"
+    - type: ipv4-addr
+      as_stated: "observables (short_description, generic); \"attributes\" (description)"
+    - type: ipv6-addr
+      as_stated: "observables (short_description, generic)"
+    - type: domain-name
+      as_stated: "observables (short_description, generic)"
+    - type: url
+      as_stated: "observables (short_description, generic)"
+    - type: file
+      as_stated: "observables (short_description, generic)"
+    - type: email-addr
+      as_stated: "observables (short_description, generic)"
+    - type: text
+      as_stated: "objects (description: MISP objects become text observables)"
+    - type: intrusion-set
+      as_stated: "galaxies (description, generic)"
+    - type: malware
+      as_stated: "galaxies (description, generic)"
+    - type: tool
+      as_stated: "galaxies (description, generic)"
+    - type: attack-pattern
+      as_stated: "galaxies (description, generic)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only data call is POST {MISP_URL}/events/restSearch through PyMISP.search
+    (src/api_client/client.py:166, 257-272), filtered on the server by a date parameter
+    (timestamp / publish_timestamp / from, src/api_client/client.py:271) set to the stored
+    last_event_date (src/connector/connector.py:599-618), sorted (order, src/api_client/client.py:237,
+    270) and paged with limit/page until an empty page (src/api_client/client.py:266-267,
+    316-318, 337). It returns full events with all their attributes, objects, tags,
+    galaxies and event reports: an incremental_listing.
+    No per-id endpoint is called. The connector only builds the UI link
+    {MISP_REFERENCE_URL or MISP_URL}/events/view/{uuid} as an external reference
+    (src/connector/use_cases/convert_event.py:261-266); it is never requested. MISP itself
+    documents GET /events/view/{uuid} (https://www.circl.lu/doc/misp/automation/) and PyMISP
+    has get_event, but neither is used in the code.
+
+client:
+  library: pymisp
+  library_version: "pymisp~=2.5.17 (requests underneath; urllib3==2.8.0), src/requirements.txt:3-4"
+  wrapper: "src/api_client/client.py:75"
+  retries: |
+    Two layers. (1) A requests HTTPAdapter with urllib3 Retry(total=3, backoff_factor=1s,
+    any verb, status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=True,
+    raise_on_status=False) is given to PyMISP as https_adapter
+    (src/api_client/client.py:107-115, 134). (2) _search_with_retry retries each restSearch
+    page up to 3 more times with exponential backoff (1s * 2**attempt) on
+    ChunkedEncodingError, ReadTimeout and ConnectionError, but not on SSLError
+    (src/api_client/client.py:32-36, 162-181). Retry count and backoff are constructor
+    defaults (src/api_client/client.py:85-86), not settings (src/connector/connector.py:41-48).
+  timeouts: "configurable, MISP_REQUEST_TIMEOUT (default 300 s, None means no timeout), src/connector/settings.py:393-396, passed to PyMISP at src/api_client/client.py:135"
+  rate_limiting: "no client-side throttling; HTTP 429 retried by urllib3 Retry honoring Retry-After (src/api_client/client.py:111-112); a remaining 429 becomes ProviderApiRateLimitError (src/api_client/client.py:43, 65-72)"
+  proxy: "none configured in the connector (whether the PyMISP requests session honors HTTP(S)_PROXY env vars is not visible in the code)"
+  ssl_verification: "configurable, MISP_SSL_VERIFY (default false), src/connector/settings.py:227-230; optional client certificate MISP_CLIENT_CERT, src/connector/settings.py:231-234; both passed to PyMISP at src/api_client/client.py:130-131; InsecureRequestWarning silenced when off, src/api_client/client.py:117-121"
+  references:
+    - "src/api_client/client.py:75"
+    - "src/api_client/client.py:107-136"
+    - "src/api_client/client.py:139-160"
+    - "src/api_client/client.py:162-181"
+    - "src/connector/connector.py:41-48"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The MISP API key (MISP_KEY) is given to PyMISP as `key` (src/api_client/client.py:129,
+    src/connector/connector.py:43). PyMISP sends it in the `Authorization` header (raw key,
+    per the MISP automation documentation; the header is set inside PyMISP, not in the
+    connector). PyMISP checks the URL and the key when it is instantiated, lazily on first
+    use (src/api_client/client.py:123-126, 139-160). Optionally a TLS client certificate
+    (MISP_CLIENT_CERT) is passed as `cert` (src/api_client/client.py:130).
+  secret_settings: [MISP_KEY]
+  references:
+    - "src/connector/settings.py:224-226"
+    - "src/connector/connector.py:43"
+    - "src/api_client/client.py:127-136"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    None needed by the connector. The MISP project site mentions optional commercial
+    support and professional services (https://www.misp-project.org/), not a paid data
+    plan.
+  data_terms: |
+    unknown for the imported events: they belong to whoever shares them on the MISP
+    instance, under the instance's sharing groups, distribution levels and TLP / PAP tags
+    (which the connector maps to markings, src/connector/use_cases/convert_tag.py:108-160).
+    The MISP software is AGPL-3.0-or-later; the MISP knowledge bases (taxonomies,
+    galaxies, warning lists) and object templates are CC0 1.0 or BSD 2-Clause
+    (https://www.misp-project.org/license/).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://www.misp-project.org"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: 'MISP "is an open-source threat intelligence platform"'
+      reference: "README.md:29"
+    - source: settings
+      statement: "MISP_URL is required with no default (the user's own instance) and MISP_KEY is the instance API key; no plan, edition or quota setting"
+      reference: "src/connector/settings.py:221-226"
+    - source: code
+      statement: "The client talks only to {MISP_URL} through PyMISP; no vendor-hosted endpoint is called"
+      reference: "src/api_client/client.py:127-136"
+    - source: vendor_page
+      statement: '"The software is free to use", "Software released under approved open source licenses"; commercial support and professional services are offered separately'
+      reference: "https://www.misp-project.org/"
+    - source: vendor_page
+      statement: "MISP core is AGPL-3.0-or-later; knowledge bases (taxonomies, galaxies, warning lists) and MISP objects content are CC0 1.0 or BSD 2-Clause; nothing about the license of event data shared on an instance"
+      reference: "https://www.misp-project.org/license/"
+  pricing_url: null
+  terms_url: "https://www.misp-project.org/license/"
+  rationale: |
+    The source is a MISP instance chosen by the user (MISP_URL, no default), an
+    open-source platform (AGPL) the user runs or is given access to; the connector needs
+    no license from a data vendor, only an account and API key on that instance. This is
+    the self_hosted model (MISP is the example given for it). The manifest's "Free" is
+    consistent with it. Access to a community MISP instance run by a third party may come
+    with that community's own membership and sharing rules, which the code cannot tell.
+
+settings:
+  - name: MISP_URL
+    default: none (required)
+    purpose: Base URL of the MISP instance
+    reference: "src/connector/settings.py:221-223"
+  - name: MISP_KEY
+    default: none (required)
+    purpose: MISP API key (secret)
+    reference: "src/connector/settings.py:224-226"
+  - name: MISP_SSL_VERIFY
+    default: "false"
+    purpose: Verify the TLS certificate of MISP
+    reference: "src/connector/settings.py:227-230"
+  - name: MISP_CLIENT_CERT
+    default: "null"
+    purpose: Path of a client certificate for the MISP API calls
+    reference: "src/connector/settings.py:231-234"
+  - name: MISP_REQUEST_TIMEOUT
+    default: "300.0"
+    purpose: Timeout in seconds of each request to MISP
+    reference: "src/connector/settings.py:393-396"
+  - name: MISP_SEARCH_LIMIT
+    default: "10"
+    purpose: Page size (`limit`) of each restSearch call
+    reference: "src/connector/settings.py:408-411"
+  - name: MISP_DATE_FILTER_FIELD
+    default: timestamp
+    purpose: "restSearch date filter parameter: date_from (MISP `from`), timestamp or publish_timestamp; also selects the sort order (Event.id ASC for date_from, else Event.<MISP_DATETIME_ATTRIBUTE> ASC)"
+    reference: "src/connector/settings.py:264-271"
+  - name: MISP_DATETIME_ATTRIBUTE
+    default: timestamp
+    purpose: "Event field used as the event datetime (date, timestamp, publish_timestamp, sighting_timestamp): sort order of restSearch and value stored in the state"
+    reference: "src/connector/settings.py:255-263"
+  - name: MISP_IMPORT_FROM_DATE
+    default: "null (falls back to now - 10 days, src/connector/connector.py:609-611)"
+    purpose: Start date of the first run (ISO-8601 datetime or duration)
+    reference: "src/connector/settings.py:306-309"
+  - name: MISP_IMPORT_KEYWORD
+    default: "null"
+    purpose: "restSearch `value` with `searchall=True` (full-text keyword)"
+    reference: "src/connector/settings.py:334-337"
+  - name: MISP_IMPORT_TAGS
+    default: "[]"
+    purpose: "Tags OR-ed into the restSearch `tags` complex query"
+    reference: "src/connector/settings.py:310-313"
+  - name: MISP_IMPORT_TAGS_NOT
+    default: "[]"
+    purpose: "Tags negated in the restSearch `tags` complex query"
+    reference: "src/connector/settings.py:314-317"
+  - name: MISP_IMPORT_CREATOR_ORGS
+    default: "[]"
+    purpose: "Creator orgs OR-ed into the restSearch `org` complex query"
+    reference: "src/connector/settings.py:318-321"
+  - name: MISP_IMPORT_CREATOR_ORGS_NOT
+    default: "[]"
+    purpose: "Creator orgs negated in the restSearch `org` complex query"
+    reference: "src/connector/settings.py:322-325"
+  - name: MISP_ENFORCE_WARNING_LIST
+    default: "false"
+    purpose: "restSearch `enforce_warninglist` parameter"
+    reference: "src/connector/settings.py:298-301"
+  - name: MISP_IMPORT_WITH_ATTACHMENTS
+    default: "false"
+    purpose: "restSearch `with_attachments` parameter (attachment content inlined in the response, then attached to the report as x_opencti_files)"
+    reference: "src/connector/settings.py:361-364"
+  - name: MISP_IMPORT_OWNER_ORGS
+    default: "[]"
+    purpose: "Client-side filter on Event.Org.name (include)"
+    reference: "src/connector/settings.py:326-329"
+  - name: MISP_IMPORT_OWNER_ORGS_NOT
+    default: "[]"
+    purpose: "Client-side filter on Event.Org.name (exclude)"
+    reference: "src/connector/settings.py:330-333"
+  - name: MISP_IMPORT_DISTRIBUTION_LEVELS
+    default: "[]"
+    purpose: Client-side filter on Event.distribution
+    reference: "src/connector/settings.py:338-341"
+  - name: MISP_IMPORT_THREAT_LEVELS
+    default: "[]"
+    purpose: Client-side filter on Event.threat_level_id
+    reference: "src/connector/settings.py:342-345"
+  - name: MISP_IMPORT_ONLY_PUBLISHED
+    default: "false"
+    purpose: Client-side filter on Event.published
+    reference: "src/connector/settings.py:357-360"
+  - name: MISP_ATTRIBUTE_TIMESTAMP_FILTERING
+    default: "false"
+    purpose: Client-side filtering of attributes older than the stored last_attribute_timestamp (only for events already in OpenCTI)
+    reference: "src/connector/settings.py:398-406"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between two runs (deprecated MISP_INTERVAL in minutes is migrated to it)
+    reference: "src/connector/settings.py:210-213"
+  - name: MISP_INTERVAL
+    default: unset (deprecated)
+    purpose: Deprecated run interval in minutes, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:432-446"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{MISP_URL}/events/restSearch"
+      parameters:
+        - "returnFormat=json (return_format), src/api_client/client.py:259"
+        - "value={MISP_IMPORT_KEYWORD} and searchall=true when a keyword is set, src/api_client/client.py:260-261"
+        - "tags=complex query from MISP_IMPORT_TAGS / MISP_IMPORT_TAGS_NOT, src/api_client/client.py:242-245, 262"
+        - "org=complex query from MISP_IMPORT_CREATOR_ORGS / MISP_IMPORT_CREATOR_ORGS_NOT, src/api_client/client.py:247-250, 263"
+        - "enforceWarninglist={MISP_ENFORCE_WARNING_LIST}, src/api_client/client.py:264"
+        - "withAttachments={MISP_IMPORT_WITH_ATTACHMENTS}, src/api_client/client.py:265"
+        - "limit={MISP_SEARCH_LIMIT}, page=1..n, src/api_client/client.py:266-267"
+        - "order=Event.id ASC (date_from) or Event.{MISP_DATETIME_ATTRIBUTE} ASC (undocumented MISP parameter), src/api_client/client.py:237, 268-270"
+        - "one of timestamp / publish_timestamp / from (date_from) = cursor datetime; for date_from the first page is tried as a Unix timestamp then as a YYYY-MM-DD string, src/api_client/client.py:226-236, 271, 283-295"
+      pagination: page_number
+      purpose: List the events modified / published / dated since the cursor, with their full content
+      access_pattern: incremental_listing
+      called_from:
+        - "src/api_client/client.py:166"
+        - "src/api_client/client.py:257-272"
+        - "src/connector/connector.py:674"
+      response:
+        format: json
+        description: |
+          A JSON list of `{"Event": {...}}` items, possibly empty (an empty page ends the
+          pagination, src/api_client/client.py:316-318). A dict with `errors` is an error
+          (src/api_client/client.py:273-274); anything other than a list is rejected
+          (src/api_client/client.py:276-280). Boolean Tag.user_id values are replaced by
+          "unknown" before validation (src/api_client/client.py:183-196, 322). Each item is
+          parsed as EventRestSearchListItem; malformed items are skipped and recorded
+          (src/api_client/client.py:320-335).
+          Fields read by the connector: Event.id, uuid, info, date, timestamp,
+          publish_timestamp, sighting_timestamp, published, distribution, threat_level_id,
+          Org.name, Orgc.name, Attribute[] (type, category, value, comment, to_ids,
+          timestamp, uuid, Tag, Galaxy, data), Object[] (name, description, Attribute[],
+          ObjectReference[]), Tag[].name, Galaxy[] (namespace, name, type, GalaxyCluster[]
+          value/description/meta), EventReport[] (name, content, timestamp)
+          (src/connector/connector.py:251-396 and src/connector/use_cases/).
+        schema: |
+          [
+            {"Event": {
+              "id": "123", "uuid": "...", "info": "...", "date": "2025-01-15",
+              "timestamp": "1736900000", "publish_timestamp": "...", "published": true,
+              "distribution": "1", "threat_level_id": "2",
+              "Org": {"id": "1", "name": "...", "uuid": "..."}, "Orgc": {"name": "..."},
+              "Attribute": [{"id": "...", "type": "ip-dst", "category": "...",
+                             "value": "...", "to_ids": true, "timestamp": "...",
+                             "Tag": [], "Galaxy": [], "data": null}],
+              "Object": [{"name": "...", "Attribute": [], "ObjectReference": []}],
+              "Tag": [{"name": "tlp:green"}], "Galaxy": [], "EventReport": []
+            }}
+          ]
+        existing_model: "src/api_client/models.py:503"
+      data_types:
+        - type: report
+          condition: MISP_CREATE_REPORTS (default true)
+          built_at: ["src/connector/use_cases/convert_event.py:170", "src/connector/use_cases/convert_event.py:512-530"]
+        - type: note
+          condition: "MISP_CREATE_REPORTS and Event.EventReport present"
+          built_at: ["src/connector/use_cases/convert_event_report.py:57", "src/connector/use_cases/convert_event.py:535-543"]
+        - type: indicator
+          condition: "MISP_CREATE_INDICATORS and MISP_CREATE_OBSERVABLES (an indicator is only built when the attribute produced observables, src/connector/use_cases/convert_attribute.py:633)"
+          built_at: ["src/connector/use_cases/convert_attribute.py:520"]
+        - type: file
+          condition: "MISP_CREATE_OBSERVABLES; attribute types filename, pdb, md5, sha1, sha256, filename|<hash>"
+          built_at: ["src/connector/use_cases/convert_attribute.py:267", "src/connector/use_cases/convert_attribute.py:277", "src/connector/use_cases/convert_attribute.py:289"]
+        - type: ipv4-addr
+          condition: "MISP_CREATE_OBSERVABLES; attribute types ip-src, ip-dst, ip-*|port, domain|ip"
+          built_at: ["src/connector/use_cases/convert_attribute.py:209"]
+        - type: ipv6-addr
+          condition: "MISP_CREATE_OBSERVABLES; same attribute types, values not parsed as IPv4"
+          built_at: ["src/connector/use_cases/convert_attribute.py:202", "src/connector/use_cases/convert_attribute.py:214"]
+        - type: domain-name
+          condition: "MISP_CREATE_OBSERVABLES; attribute types domain, domain|ip"
+          built_at: ["src/connector/use_cases/convert_attribute.py:348", "src/connector/use_cases/convert_attribute.py:358"]
+        - type: email-addr
+          condition: "MISP_CREATE_OBSERVABLES; attribute types email, email-src, email-dst, whois-registrant-email"
+          built_at: ["src/connector/use_cases/convert_attribute.py:373"]
+        - type: email-message
+          condition: "MISP_CREATE_OBSERVABLES; attribute type email-subject"
+          built_at: ["src/connector/use_cases/convert_attribute.py:381"]
+        - type: url
+          condition: "MISP_CREATE_OBSERVABLES; attribute type url"
+          built_at: ["src/connector/use_cases/convert_attribute.py:390"]
+        - type: windows-registry-key
+          condition: "MISP_CREATE_OBSERVABLES; attribute type regkey"
+          built_at: ["src/connector/use_cases/convert_attribute.py:406"]
+        - type: user-account
+          condition: "MISP_CREATE_OBSERVABLES; attribute type github-username"
+          built_at: ["src/connector/use_cases/convert_attribute.py:430"]
+        - type: hostname
+          condition: "MISP_CREATE_OBSERVABLES; attribute types hostname, hostname|port (pycti CustomObservableHostname)"
+          built_at: ["src/connector/use_cases/convert_attribute.py:323", "src/connector/use_cases/convert_attribute.py:333"]
+        - type: phone-number
+          condition: "MISP_CREATE_OBSERVABLES; attribute type phone-number (pycti CustomObservablePhoneNumber)"
+          built_at: ["src/connector/use_cases/convert_attribute.py:414"]
+        - type: text
+          condition: "pycti CustomObservableText. MISP_CREATE_OBSERVABLES for attribute types text, windows-scheduled-task, the port of *|port, and unsupported types when MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT; MISP_CREATE_OBJECT_OBSERVABLES for MISP objects (transparent value or 'name (type=value)' per MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT_TRANSPARENT)"
+          built_at: ["src/connector/use_cases/convert_attribute.py:315", "src/connector/use_cases/convert_attribute.py:340", "src/connector/use_cases/convert_attribute.py:398", "src/connector/use_cases/convert_attribute.py:422", "src/connector/use_cases/convert_attribute.py:458", "src/connector/use_cases/convert_object.py:40", "src/connector/use_cases/convert_object.py:52"]
+        - type: intrusion-set
+          condition: "threat actor galaxies, intrusion-set tags, attributes of type threat-actor in category Attribution, or threats guessed from tags (MISP_GUESS_THREATS_FROM_TAGS)"
+          built_at: ["src/connector/use_cases/convert_galaxy.py:35", "src/connector/use_cases/convert_tag.py:192", "src/connector/use_cases/convert_tag.py:332", "src/connector/use_cases/convert_attribute.py:231"]
+        - type: malware
+          condition: "malware galaxies / tags, or guessed from tags (MISP_GUESS_THREATS_FROM_TAGS)"
+          built_at: ["src/connector/use_cases/convert_galaxy.py:85", "src/connector/use_cases/convert_tag.py:247", "src/connector/use_cases/convert_tag.py:343"]
+        - type: tool
+          condition: "mitre-attack Tool galaxy, tool tags, or guessed from tags"
+          built_at: ["src/connector/use_cases/convert_galaxy.py:59", "src/connector/use_cases/convert_tag.py:220", "src/connector/use_cases/convert_tag.py:355"]
+        - type: attack-pattern
+          condition: "mitre-attack Attack Pattern galaxy, attack-pattern / mitre tags, or guessed from tags"
+          built_at: ["src/connector/use_cases/convert_galaxy.py:115", "src/connector/use_cases/convert_tag.py:275", "src/connector/use_cases/convert_tag.py:366"]
+        - type: location
+          condition: "misp Country galaxy (country) and Regions UN M49 galaxy (region)"
+          built_at: ["src/connector/use_cases/convert_galaxy.py:152", "src/connector/use_cases/convert_galaxy.py:169"]
+        - type: identity
+          condition: "event author from Event.Orgc (always, convert_event.py:136) or from a creator= tag (MISP_AUTHOR_FROM_TAGS, convert_tag.py:32); sectors from the Sector galaxy / misp-galaxy:sector tags; individuals from full-name attributes (MISP_CREATE_OBSERVABLES); sighting organizations"
+          built_at: ["src/connector/use_cases/convert_event.py:136", "src/connector/use_cases/convert_tag.py:32", "src/connector/use_cases/convert_galaxy.py:135", "src/connector/use_cases/convert_tag.py:292", "src/connector/use_cases/convert_attribute.py:440", "src/connector/use_cases/convert_attribute.py:674"]
+        - type: marking-definition
+          condition: "data-driven markings from tags: TLP/PAP tags (always), custom marking:<TYPE>=<NAME> tags (MISP_MARKINGS_FROM_TAGS); TLP:CLEAR when the event has none"
+          built_at: ["src/connector/use_cases/convert_tag.py:108-130", "src/connector/use_cases/convert_tag.py:160", "src/connector/use_cases/common.py:5-57", "src/connector/use_cases/convert_event.py:258-259"]
+        - type: relationship
+          condition: "events with fewer than 10000 attributes + objects (include_relationships, src/connector/connector.py:739-744): based-on, indicates, related-to, uses"
+          built_at: ["src/connector/use_cases/convert_attribute.py:708", "src/connector/use_cases/convert_attribute.py:753", "src/connector/use_cases/convert_attribute.py:772", "src/connector/use_cases/convert_attribute.py:789", "src/connector/use_cases/convert_attribute.py:808", "src/connector/use_cases/convert_event.py:363", "src/connector/use_cases/convert_event.py:397", "src/connector/use_cases/convert_event.py:416", "src/connector/use_cases/convert_event.py:433", "src/connector/use_cases/convert_event.py:461", "src/connector/use_cases/convert_object.py:128"]
+        - type: sighting
+          condition: "indicator built and attribute carries a Sighting list with an organization other than the author; restSearch is not asked for sightings and the code says the loop seems never reached (src/connector/use_cases/convert_attribute.py:650)"
+          built_at: ["src/connector/use_cases/convert_attribute.py:690"]
+    - id: 2
+      method: unknown
+      url: "unknown (PyMISP internal connection check on {MISP_URL})"
+      parameters: []
+      pagination: none
+      purpose: |
+        Connection and key check done by PyMISP when the client is created on first use
+        (src/api_client/client.py:123-126, 139-160). The comments say it checks the URL and
+        the key and asks MISP for the user of the key (src/api_client/client.py:155-158);
+        the exact URLs are inside PyMISP, not in the connector.
+      access_pattern: auxiliary
+      called_from: ["src/api_client/client.py:143"]
+      response:
+        format: json
+        description: |
+          Not read by the connector; only failures are mapped to connector errors
+          (src/api_client/client.py:144-159).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: windows-registry-key
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: phone-number
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: text
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: marking-definition
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only uses MISP vocabulary ("feeds, events, attributes, objects, and
+  galaxies", "events, indicators, and observables"), so the declared list is an
+  interpretation: events -> report, indicators -> indicator, "observables" mapped to the
+  SCO types listed in the README entity mapping (README.md:168-179: ipv4/ipv6, domain,
+  file, url, email-addr), "objects" -> text observables, "galaxies" -> intrusion-set,
+  malware, tool, attack-pattern (README.md:177 only names Malware / Threat Actor).
+  Built but not declared: note (MISP event reports), email-message, windows-registry-key,
+  user-account, hostname, phone-number (pycti custom observables), location (country and
+  region galaxies), identity (sectors, individuals, sighting organizations),
+  marking-definition, relationship, sighting.
+  README.md:154 and 177 say "Threat Actor": the code never builds threat-actor objects,
+  threat actor galaxies and tags become intrusion-set (convert_galaxy.py:188-204,
+  convert_tag.py:400-414).
+  The author identity is NOT a fixed connector identity: it is the event creator org
+  (Event.Orgc, convert_event.py:134-143) or a creator= tag (convert_tag.py:29-39), so it
+  comes from the data and must be produced by the transform. Likewise markings come from
+  event / attribute tags (data-driven) with TLP:CLEAR as the fallback
+  (convert_event.py:258-259), not a fixed marking added by the generic connector.
+  Sightings rely on an attribute Sighting field that is not in the model (only allowed by
+  extra="allow", models.py:269-276) and that restSearch is not asked to include; the code
+  comments that the loop seems never reached (convert_attribute.py:650).
+  ThreatsGuesser (MISP_GUESS_THREATS_FROM_TAGS) resolves tags against OpenCTI through
+  helper.api (src/connector/connector.py:70-74), not the MISP source.
+  PDF attachments (MISP_IMPORT_WITH_ATTACHMENTS) are not STIX objects: they are attached to
+  the report as x_opencti_files (convert_attribute.py:144-159, convert_event.py:240-253, 187).
+
+state:
+  stored: |
+    A dict saved with helper.set_state through WorkManager.update_state
+    (src/utils/work_manager/work_manager.py:115-150), merged key by key:
+      - last_event_date: ISO-8601 datetime string of the most recent event datetime
+        (field MISP_DATETIME_ATTRIBUTE) processed, +1 s at the end of a complete run
+        (src/connector/connector.py:557-558, 839-855), e.g. "2025-01-15T10:00:01+00:00";
+        read back as the restSearch date filter (src/connector/connector.py:599-600).
+      - current_event_id: str, MISP Event.id being processed, only when
+        MISP_DATETIME_ATTRIBUTE=date (src/connector/connector.py:536-537, 560-561); used to
+        skip events with a lower id (src/connector/connector.py:325-342).
+      - remaining_objects_count: int, number of STIX objects of the current event still to
+        send, used to resume an event cut by queue buffering (src/connector/connector.py:481-484,
+        532-538, 563-567, 579).
+      - last_attribute_timestamp: int, Unix timestamp high-water mark + 1 of the attributes
+        seen, only when MISP_ATTRIBUTE_TIMESTAMP_FILTERING is on
+        (src/connector/connector.py:637, 808-816).
+  references:
+    - "src/connector/connector.py:587"
+    - "src/connector/connector.py:599-614"
+    - "src/connector/connector.py:532-538"
+    - "src/connector/connector.py:557-567"
+    - "src/connector/connector.py:808-855"
+    - "src/utils/work_manager/work_manager.py:38-46"
+    - "src/utils/work_manager/work_manager.py:115-155"
+
+stix_data_provider:
+  cursor:
+    type: "MispCursor (pydantic model: last_event_datetime: datetime, last_event_id: int | None, last_attribute_timestamp: int | None)"
+    rationale: |
+      The source is filtered by a datetime (timestamp / publish_timestamp / from) stored
+      today as last_event_date, so a datetime is the core of the cursor. It is not enough
+      alone: with MISP_DATETIME_ATTRIBUTE=date the day granularity forces the connector to
+      also keep the last Event.id (current_event_id) to skip events already done within the
+      same day, and the optional attribute-level filtering keeps its own high-water mark
+      (last_attribute_timestamp). remaining_objects_count is a sending-side concern
+      (resuming a bundle cut by queue buffering) and belongs to the generic connector, not
+      to the provider cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: Event.uuid (Event.id is the alternative, and the one MISP orders by with date_from)
+    next_cursor: |
+      Page through events/restSearch with the cursor datetime as the date filter, keep the
+      events passing the client-side filters (owner orgs, distribution, threat level,
+      published; src/connector/connector.py:251-363), and return the max event datetime
+      (MISP_DATETIME_ATTRIBUTE) seen + 1 second (src/connector/connector.py:684-694,
+      839-855); with MISP_DATETIME_ATTRIBUTE=date also the max Event.id of that day. The
+      cursor must never move back: with date_from events come in Event.id order, not in
+      datetime order (src/connector/connector.py:684-687). With no event, the cursor is
+      unchanged.
+  extract:
+    endpoints: [1]
+    description: |
+      The listing already returns the full events, so the natural implementation keeps the
+      events fetched by poll_new_ids in memory and returns them by id. A real per-id fetch
+      would need a call the connector does not make today (restSearch with an eventid/uuid
+      filter, or GET /events/view/{uuid}, documented by MISP), with the same
+      with_attachments / enforce_warninglist options. If attribute timestamp filtering is
+      kept, extract must also carry the threshold so the transform can drop old attributes.
+  native_data_model: |
+    EventRestSearchListItem (src/api_client/models.py:503) wrapping ExtendedEvent
+    (src/api_client/models.py:465) with ExtendedAttributeItem, ObjectItem, TagItem,
+    GalaxyItem, EventReportItem, EventOrganisation (src/api_client/models.py:319-500).
+    Reuse it as is, after the Tag.user_id sanitization done in the client
+    (src/api_client/client.py:183-196).
+  contract_gaps:
+    - "The listing returns full events (all attributes and objects, attachments inlined with MISP_IMPORT_WITH_ATTACHMENTS), so a poll is as heavy as the extract; a lightweight poll would need restSearch metadata-only mode, not used today."
+    - "No per-id endpoint is used today: a per-id extract adds one call per event, or the provider must cache the listing between poll_new_ids and extract."
+    - "The cursor is composite (datetime, plus Event.id for day granularity, plus attribute timestamp high-water mark), not a plain datetime."
+    - "date_from format negotiation (Unix timestamp vs YYYY-MM-DD) is remembered in the client instance across runs (src/api_client/client.py:97-105, 226-236), state that is not persisted."
+    - "Attribute timestamp filtering queries OpenCTI (helper.api externalReferences, src/connector/connector.py:398-438) to decide whether to filter an event: not pure, and it belongs to neither poll nor transform."
+    - "The transform is not pure today: ThreatsGuesser uses helper.api when MISP_GUESS_THREATS_FROM_TAGS is on (src/connector/connector.py:70-74)."
+    - "The author identity and the markings are data-driven (Event.Orgc, creator= and TLP/PAP/marking tags), so they cannot be the fixed author / markings added by the generic connector."
+    - "Partial event resumption (remaining_objects_count) when the OpenCTI queue is buffering is mixed with the source cursor (src/connector/connector.py:500-540)."
+    - "Events modified again after import reappear (timestamp filter), so the same id can be polled several times: ids are not unique across polls."
+    - "Client-side filters (owner orgs, distribution, threat level, published) are applied after the API call; they can live in poll_new_ids but need the event metadata."
+
+documentation:
+  urls:
+    - url: "https://www.circl.lu/doc/misp/automation/"
+      found_in: "src/api_client/client.py:269"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: "https://www.misp-project.org/"
+      found_in: "README.md:260; __metadata__/connector_manifest.json:21 (subscription_link)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://www.misp-project.org/license/"
+      found_in: "not in the connector; license page linked from the footer of https://www.misp-project.org/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://www.misp-project.org/openapi/"
+      found_in: "not in the connector; MISP OpenAPI page of the project site"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The CIRCL automation page (MISP user guide) documents POST /events/restSearch with
+    limit, page, timestamp and from, and GET /events/view/{uuid} for one event; it does not
+    mention the `order` parameter, which the code calls undocumented
+    (src/api_client/client.py:268). The OpenAPI page is reachable but its endpoint list is
+    rendered client-side and could not be read. The license page gives the software
+    license (AGPL-3.0-or-later) and the knowledge-base licenses (CC0 1.0 / BSD 2-Clause),
+    not the terms of the event data shared on an instance.
+
+open_questions:
+  - "Which exact URLs PyMISP calls when it is instantiated (version check, users/view/me, describeTypes?): they are inside PyMISP 2.5.x, not in the connector."
+  - "Is `order` supported on all the MISP versions in use? It is undocumented (src/api_client/client.py:268); without it the page_number pagination is not stable."
+  - "Which MISP versions accept `from` as a Unix timestamp vs a YYYY-MM-DD string (src/api_client/client.py:226-231)?"
+  - "Can restSearch return event metadata only (e.g. `metadata=true`) for a lighter poll_new_ids, and is a per-id fetch (eventid/uuid filter or events/view) acceptable in number of calls?"
+  - "Should the attribute timestamp filtering (which queries OpenCTI) be kept in the provider design, moved to the generic connector, or dropped?"
+  - "Does restSearch ever return Attribute.Sighting without includeSightings? If not, the sighting branch (src/connector/use_cases/convert_attribute.py:650-704) is dead code."
+  - "Should the manifest declare the additional types (note, location, identity, hostname, phone-number, etc.) and drop the README's mention of Threat Actor, which is never built?"
+  - "Does the PyMISP session honor HTTP(S)_PROXY environment variables? No proxy setting exists in the connector."
+  - "Retry count and backoff are hard-coded defaults (src/api_client/client.py:85-86): should they become settings?"
+  - "The terms of the imported event data depend on each MISP instance and its sharing communities (sharing groups, distribution levels, TLP / PAP tags): should the provider expose them, beyond the markings already built from tags?"

@@ -1,0 +1,106 @@
+schema_version: 1
+connector:
+  name: censys-collections
+  path: external-import/censys-collections
+  data_source: Censys Platform API, Collections
+datasource_hint: data-providers/external-import/censys-collections/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: collection-assets
+    main_artefact: ipv4-addr
+    stream_signal: "single pipeline: every asset (host, certificate, web property) of each collection is downloaded and converted, src/censys_collections/processor.py:100"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://api.platform.censys.io/v3/collections/{collection_uid}/search/query"
+        role: listing
+        ref: "src/censys_collections/client.py:80"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.platform.censys.io/v3/collections"
+        purpose: list of collections (metadata for the grouping, selection of collections to download)
+        ref: "src/censys_collections/client.py:55"
+      - method: GET
+        url: "https://api.platform.censys.io/v3/collections/{collection_uid}/events"
+        purpose: tells whether assets were added since the checkpoint, to skip unchanged collections (additions only)
+        ref: "src/censys_collections/client.py:102"
+    record_mutability: unknown
+    mutability_evidence:
+      - "README.md:176 says assets carry no per-asset update timestamp; README.md:179 says changes to existing assets are not detected"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Each collection is re-downloaded in full with an empty query
+        (src/censys_collections/client.py:76-80). The search has no date filter and no asset is
+        fetched by id. The events call (client.py:102) only detects asset additions per collection,
+        not changes or removals, and returns no asset: it only decides whether to skip a collection.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Only the collection list page could be consulted via the connector docs (datasource.yml);
+        the documentation fetch failed. GET /v3/collections/{uid} returns collection metadata, not
+        assets. No per-asset date filter is known.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "Free plan collections are limited to 100 assets, https://docs.censys.com/docs/platform-collections"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.censys.com/reference/v3-collections-crud-list
+    found_in: "README.md:148"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://docs.censys.com/docs/platform-collections
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Do collection events carry asset ids and update/removal events that would allow listing changed assets and fetching them by id?
+  - Does the search query language allow a filter on a per-asset last-updated time (e.g. host last_updated_at)?
+  - Is the main artefact the collection (GET /v3/collections/{uid} by id exists) or the asset? Grading assumes the asset.

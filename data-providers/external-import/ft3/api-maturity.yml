@@ -1,0 +1,94 @@
+schema_version: 1
+connector:
+  name: ft3
+  path: external-import/ft3
+  data_source: Stripe FT3 framework (GitHub repository stripe/ft3, raw JSON files)
+datasource_hint: data-providers/external-import/ft3/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ft3-framework
+    main_artefact: attack-pattern
+    stream_signal: "single feed: one pipeline downloading the tactics and techniques files then building one bundle, src/__main__.py:316, src/__main__.py:325, src/__main__.py:361-375; one cursor last_run in the state, src/__main__.py:298, src/__main__.py:380"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{FT3_TECHNIQUES_URL}"
+        role: file_download
+        ref: "src/__main__.py:325"
+    enrich_endpoints:
+      - method: GET
+        url: "{FT3_TACTICS_URL}"
+        purpose: "Reference table of the FT3 tactics (x-mitre-tactic objects and tactic id -> name map) used next to the techniques"
+        ref: "src/__main__.py:316"
+    record_mutability: mutable
+    mutability_evidence:
+      - "each technique and tactic carries a last_modified date, read at src/__main__.py:199 and src/__main__.py:159"
+      - "the repository README describes created and last_modified as calendar dates (MM/DD/YYYY) of the records, https://github.com/stripe/ft3"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Both JSON files are re-downloaded in full every FT3_INTERVAL days with a
+        plain urlopen and no parameter (src/__main__.py:130-134,
+        src/__main__.py:316, src/__main__.py:325). The state only holds the
+        last run time to skip runs (src/__main__.py:297-303); every record is
+        re-sent each run. No call fetches one technique by its id and none
+        lists what changed after a date: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The source is a GitHub repository holding the whole framework as two
+        JSON files (and the same data as CSV); the repository documents no API,
+        no per-technique file or endpoint and no server-side filter, only the
+        date format of created / last_modified (https://github.com/stripe/ft3).
+        The records' last_modified field allows client-side change detection
+        only. Git history (commits touching a file since a date) works at file
+        level, not element level, and does not list changed technique ids.
+    gap: |
+      Level unchanged (0 -> 0). change_detection only: raw.githubusercontent.com
+      is expected to serve an ETag, but the connector sends no If-None-Match and
+      keeps no ETag (src/__main__.py:130-133, state only last_run at
+      src/__main__.py:380); storing the ETag and sending a conditional GET
+      would skip unchanged downloads. Client-side, comparing last_modified per
+      FT3 id would let only changed records be re-sent.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/stripe/ft3
+    found_in: "README.md:30"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "change_detection: does raw.githubusercontent.com send a stable ETag for the FT3 JSON files (not checked: the file URLs are data endpoints)? The available value etag is assumed from GitHub raw content behaviour, not from FT3 documentation."
+  - Is last_modified reliably updated by Stripe on every edit of a technique or tactic, so that a client-side per-id comparison misses no change?
+  - Does Stripe plan any release, changelog or versioned export of FT3 that would let a connector tell which techniques changed after a date?

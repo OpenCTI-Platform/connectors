@@ -1,0 +1,286 @@
+schema_version: 4
+connector:
+  name: cisco-sma
+  path: external-import/cisco-sma
+  data_source: Cisco Secure Malware Analytics (formerly Threat Grid) curated feeds
+  provider_class: CiscoSmaStixDataProvider
+  summary: >-
+    Downloads, for each enabled feed category, yesterday's Cisco Secure Malware
+    Analytics daily JSON feed file and imports every domain in it as a
+    Domain-Name observable and an Indicator linked by a based-on relationship.
+
+manifest:
+  title: Cisco SMA
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "daily IOCs / the day's indicators"
+  # The description ends with "The connector creates the following OpenCTI
+  # entities:" and no list follows (__metadata__/connector_manifest.json:4).
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    One file per category per day, URL computed as
+    {CISCO_SMA_URL}{category}_{YYYY-MM-DD}.json with the date of yesterday
+    (src/cisco_sma.py:209-210, src/cisco_sma.py:253). Each run fetches only
+    yesterday's file of each enabled category, every CISCO_SMA_INTERVAL hours
+    (default 24, src/cisco_sma.py:402). No ETag / Last-Modified check; a run
+    more often than daily re-downloads the same files, and missed days are never
+    caught up. Payload size unknown.
+  rationale: |
+    Files partitioned by category and day, whose names the connector computes
+    (src/cisco_sma.py:253). There is no server-side "since" filter and no
+    listing of available files.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "timeout=(20000, 20000) seconds connect/read, i.e. about 5.5 hours (src/cisco_sma.py:254)"
+  rate_limiting: none
+  proxy: "none (requests honours HTTP(S)_PROXY environment variables only)"
+  ssl_verification: "disabled, verify=False hard-coded, src/cisco_sma.py:254"
+  references: ["src/cisco_sma.py:254"]
+
+authentication:
+  mechanism: api_key_query
+  details: "api_key=<CISCO_SMA_API_KEY> appended to the file URL query string (src/cisco_sma.py:253)"
+  secret_settings: [CISCO_SMA_API_KEY]
+  references: ["src/cisco_sma.py:46", "src/cisco_sma.py:253"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Cisco Secure Malware Analytics (Threat Grid) subscription with feed access; exact license tier not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: Cisco SMA API key"
+      reference: "README.md:41"
+    - source: readme
+      statement: "Data is marked as TLP:AMBER+STRICT by default due to commercial nature of the feed"
+      reference: "README.md:254"
+    - source: settings
+      statement: "CISCO_SMA_API_KEY is mandatory, default marking TLP:AMBER+STRICT"
+      reference: "src/cisco_sma.py:46"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest and README agree that the feed is commercial and needs a Cisco SMA
+    API key. No vendor pricing or terms page is linked from the connector, hence
+    medium confidence on the exact offer.
+
+settings:
+  - name: CISCO_SMA_URL
+    default: https://panacea.threatgrid.eu/api/v3/feeds/
+    purpose: Base URL of the feed files (EU instance by default)
+    reference: "src/cisco_sma.py:65"
+  - name: CISCO_SMA_API_KEY
+    default: null
+    purpose: API key passed as api_key query parameter
+    reference: "src/cisco_sma.py:46"
+  - name: CISCO_SMA_INTERVAL
+    default: "24"
+    purpose: Hours between two runs
+    reference: "src/cisco_sma.py:51"
+  - name: CISCO_SMA_IOC_SCORE
+    default: "50"
+    purpose: x_opencti_score of observables and indicators (no effect on calls)
+    reference: "src/cisco_sma.py:38"
+  - name: CISCO_SMA_MARKING
+    default: TLP:AMBER+STRICT
+    purpose: Marking applied to objects (no effect on calls)
+    reference: "src/cisco_sma.py:167"
+  - name: CISCO_SMA_AUTORUN_REGISTRY
+    default: "false"
+    purpose: Enable the autorun-registry feed file
+    reference: "src/cisco_sma.py:71"
+  - name: CISCO_SMA_BANKING_DNS
+    default: "false"
+    purpose: Enable the banking-dns feed file
+    reference: "src/cisco_sma.py:77"
+  - name: CISCO_SMA_DGA_DNS
+    default: "false"
+    purpose: Enable the dga-dns feed file
+    reference: "src/cisco_sma.py:83"
+  - name: CISCO_SMA_DLL_HIJACKING_DNS
+    default: "false"
+    purpose: Enable the dll-hijacking-dns feed file
+    reference: "src/cisco_sma.py:89"
+  - name: CISCO_SMA_DOC_NET_COM_DNS
+    default: "false"
+    purpose: Enable the doc-net-com-dns feed file
+    reference: "src/cisco_sma.py:95"
+  - name: CISCO_SMA_DOWNLOADED_PE_DNS
+    default: "false"
+    purpose: Enable the downloaded-pe-dns feed file
+    reference: "src/cisco_sma.py:101"
+  - name: CISCO_SMA_DYNAMIC_DNS
+    default: "false"
+    purpose: Enable the dynamic-dns feed file
+    reference: "src/cisco_sma.py:107"
+  - name: CISCO_SMA_IRC_DNS
+    default: "false"
+    purpose: Enable the irc-dns feed file
+    reference: "src/cisco_sma.py:113"
+  - name: CISCO_SMA_MODIFIED_HOSTS_DNS
+    default: "false"
+    purpose: Enable the modified-hosts-dns feed file
+    reference: "src/cisco_sma.py:119"
+  - name: CISCO_SMA_PARKED_DNS
+    default: "false"
+    purpose: Enable the parked-dns feed file
+    reference: "src/cisco_sma.py:125"
+  - name: CISCO_SMA_PUBLIC_IP_CHECK_DNS
+    default: "false"
+    purpose: Enable the public-ip-check-dns feed file
+    reference: "src/cisco_sma.py:131"
+  - name: CISCO_SMA_RANSOMWARE_DNS
+    default: "true"
+    purpose: Enable the ransomware-dns feed file
+    reference: "src/cisco_sma.py:137"
+  - name: CISCO_SMA_RAT_DNS
+    default: "true"
+    purpose: Enable the rat-dns feed file
+    reference: "src/cisco_sma.py:143"
+  - name: CISCO_SMA_SCHEDULED_TASKS
+    default: "false"
+    purpose: Enable the scheduled-tasks feed file
+    reference: "src/cisco_sma.py:149"
+  - name: CISCO_SMA_SINKHOLED_IP_DNS
+    default: "false"
+    purpose: Enable the sinkholed-ip-dns feed file
+    reference: "src/cisco_sma.py:155"
+  - name: CISCO_SMA_STOLEN_CERT_DNS
+    default: "false"
+    purpose: Enable the stolen-cert-dns feed file
+    reference: "src/cisco_sma.py:161"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{CISCO_SMA_URL}{category}_{YYYY-MM-DD}.json"
+      parameters:
+        - "api_key={CISCO_SMA_API_KEY}"
+        - "category: one of the 16 enabled feed names (autorun-registry, banking-dns, ..., stolen-cert-dns)"
+        - "date: yesterday (date.today() - 1 day, local time of the container)"
+      pagination: none
+      purpose: Download one daily feed file per enabled category
+      access_pattern: partitioned_files
+      called_from: ["src/cisco_sma.py:254"]
+      response:
+        format: json
+        description: |
+          A JSON array of entries. The connector reads item["domain"] of every
+          entry and item["description"] of the first entry only, used as the
+          description of all domains of the category (src/cisco_sma.py:328-329).
+          A file whose JSON dump is 2 characters or less ("[]") is skipped
+          (src/cisco_sma.py:326). Other fields (IPs, hashes, per README.md:253)
+          are ignored.
+        schema: |
+          [
+            {"domain": "string", "description": "string", "...": "other fields not read"}
+          ]
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/cisco_sma.py:268"]
+        - type: indicator
+          condition: null
+          built_at: ["src/cisco_sma.py:280"]
+        - type: relationship
+          condition: "based-on, indicator -> domain-name"
+          built_at: ["src/cisco_sma.py:297"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest description announces a list of created entities but the list
+  is missing (__metadata__/connector_manifest.json:4); only "IOCs / indicators"
+  are declared. domain-name and the based-on relationship are built but not
+  declared (they are in the README, README.md:190-196). The "Cisco SMA"
+  identity and the marking are added to the bundle (src/cisco_sma.py:313-324)
+  and are left out here. The short_description expands SMA as "Security
+  Management Appliance", whereas the code and README target Secure Malware
+  Analytics (Threat Grid) feeds.
+
+state:
+  stored: |
+    {"last_run": "<datetime string>"}, first as "%Y-%m-%d %H:%M:%S"
+    (src/cisco_sma.py:374-376) then as ISO 8601 (src/cisco_sma.py:382). It is
+    only logged, never used to choose which day to fetch.
+  references: ["src/cisco_sma.py:372", "src/cisco_sma.py:382"]
+
+stix_data_provider:
+  cursor:
+    type: date
+    rationale: |
+      Files are partitioned by day; the cursor should be the last day fully
+      imported, so that missed days are caught up (the code today only ever
+      fetches yesterday, src/cisco_sma.py:210). How far back the server keeps
+      files is unknown.
+  poll_new_ids:
+    endpoints: []
+    id_field: "{category}_{YYYY-MM-DD} (computed file name)"
+    next_cursor: |
+      Without a listing endpoint, poll_new_ids computes the ids of every
+      enabled category for each day after the cursor up to yesterday; the next
+      cursor is yesterday.
+  extract:
+    endpoints: [1]
+    description: |
+      GET {CISCO_SMA_URL}{category}_{date}.json?api_key=... for the id, returning
+      the parsed array of entries.
+  native_data_model: |
+    CiscoSmaFeedFile(category: str, day: date, entries: list[CiscoSmaFeedEntry]),
+    with CiscoSmaFeedEntry(domain: str, description: str | None, ... extra
+    fields allowed).
+  contract_gaps:
+    - "poll_new_ids makes no API call: ids are computed from dates and settings, and a file not yet published (or already expired) cannot be told apart before extract."
+    - Each id is a whole daily file of a category, not a single indicator.
+    - The description of the first entry is applied to all domains of the file (src/cisco_sma.py:329).
+
+documentation:
+  urls: []
+  notes: |
+    No API documentation URL in the README, manifest or code; the only URL is
+    the feed base URL (an endpoint, not fetched).
+
+open_questions:
+  - "Where is the Cisco SMA feeds API documented, and how many days of daily files does the server keep (needed to catch up missed days)?"
+  - "Is there a listing of available feed files, or a non-dated 'latest' file?"
+  - "Do the autorun-registry and scheduled-tasks feeds contain a domain field? The code reads item['domain'] for every category (src/cisco_sma.py:328)."
+  - "Licensing: exact Cisco SMA license tier required for the feeds, and redistribution terms of the data."
+  - "Bug: self.stix_domain is an instance list never cleared (src/cisco_sma.py:35, src/cisco_sma.py:277, src/cisco_sma.py:323), so every run resends all objects of previous runs and memory grows."
+  - "Bug: on any exception cisco_sma_api_get logs and returns None (src/cisco_sma.py:259-262), then the tuple unpacking in opencti_bundle fails (src/cisco_sma.py:344); one bad category drops the whole run."
+  - "Bug: verify=False (TLS not verified) and the API key in the URL query string, which can end up in logged exception messages (src/cisco_sma.py:253-261)."
+  - "The stored last_run is never used: only yesterday's file is fetched, so a downtime or a schedule drift past midnight loses days (src/cisco_sma.py:210)."

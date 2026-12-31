@@ -1,0 +1,178 @@
+schema_version: 1
+connector:
+  name: thehive
+  path: external-import/thehive
+  data_source: TheHive 5 (StrangeBee), user's own instance
+datasource_hint: data-providers/external-import/thehive/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: case
+    main_artefact: case-incident
+    stream_signal: "cases listed with case.find and own watermark last_case_date, src/connector/connector.py:410-418"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (listCase, filter _updatedAt > D OR _createdAt > D, sort _updatedAt asc)"
+        role: listing
+        ref: "src/connector/connector.py:410-418"
+    enrich_endpoints:
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (case observables)"
+        purpose: observables of the case
+        ref: "src/connector/connector.py:500"
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (case tasks)"
+        purpose: tasks of the case
+        ref: "src/connector/connector.py:565"
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (case comments)"
+        purpose: first 10 comments of the case
+        ref: "src/connector/connector.py:608-612"
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (case attachments)"
+        purpose: attachment list of the case
+        ref: "src/connector/connector.py:655"
+      - method: GET
+        url: "{THEHIVE_URL}/api/v1/attachment/{file_id}/download"
+        purpose: attachment content
+        ref: "src/connector/connector.py:681-690"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field _updatedAt read for the watermark, src/connector/connector.py:335"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:410-418"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Cases are listed in full with _updatedAt > D OR _createdAt > D
+        (src/connector/connector.py:410-418): complete filter on the update
+        date. No lookup by id is called. Only the first 100 results per run
+        are read (qualifier).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "thehive4py case.get (not called by the connector); documentation not read"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:410-418"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation page https://docs.strangebee.com/thehive/api-docs/
+        returned no usable content. Whether the query API can return ids only
+        (select/projection) is not verified, so level 3 is not claimed.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "first 100 cases per run (Paginate start=0 end=100), src/connector/connector.py:413; no paging beyond"
+      max_lookback: unknown
+
+  - name: alert
+    main_artefact: incident
+    stream_signal: "THEHIVE_IMPORT_ALERTS lists alerts with alert.find and own watermark last_alert_date, src/connector/connector.py:420-426"
+    enabled_by: THEHIVE_IMPORT_ALERTS
+    extract_endpoints:
+      - method: POST
+        url: "{THEHIVE_URL}/api/v1/query (listAlert, filter _updatedAt > D OR _createdAt > D, sort _updatedAt asc)"
+        role: listing
+        ref: "src/connector/connector.py:420-426"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field _updatedAt read for the watermark, src/connector/connector.py:340"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:420-426"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Alerts are listed in full with _updatedAt > D OR _createdAt > D
+        (src/connector/connector.py:420-426). No lookup by id called. First
+        100 results per run only (qualifier).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "thehive4py alert.get (not called by the connector); documentation not read"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:420-426"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Documentation unreadable; same reasoning as the case stream.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "first 100 alerts per run (Paginate start=0 end=100), src/connector/connector.py:423"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.strangebee.com/thehive/api-docs/
+    found_in: "fetched for this assessment (not referenced by the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://thehive-project.org/
+    found_in: "README.md:207"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Can the TheHive 5 query API return only ids (select/projection) for cases and alerts? If so, available level is 3 via case.get / alert.get.
+  - Does the connector lose items beyond the first 100 per run, or sharing the same second as the +1 s watermark (src/connector/connector.py:335,340,413)?
+  - Is there a maximum lookback or result cap on the TheHive query API (docs page returned no content)?

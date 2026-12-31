@@ -1,0 +1,327 @@
+schema_version: 4
+connector:
+  name: hunt-io
+  path: external-import/hunt-io
+  data_source: Hunt.io C2 infrastructure feed (api.hunt.io / a.hunt.io)
+  provider_class: HuntIoStixDataProvider
+  summary: >-
+    Downloads the Hunt.io C2 feed (a gzipped JSON-lines file of C2 servers detected
+    by Hunt.io scanners) and turns each record into IPv4/domain/network-traffic
+    observables, a C2 infrastructure, a malware, a URL indicator, an observed-data
+    and the relationships between them.
+
+manifest:
+  title: Hunt.io
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: IPv4 ... Observables
+    - type: domain-name
+      as_stated: domains ... Observables
+    - type: network-traffic
+      as_stated: network-traffic Observables
+    - type: infrastructure
+      as_stated: Infrastructure "consist-of" ipv4 and domains Observables
+    - type: malware
+      as_stated: The infrastructure "controls" a Malware
+    - type: indicator
+      as_stated: url Indicator "indicates" a Malware
+    - type: observed-data
+      as_stated: Observed Data wrapping up domain, ip and network traffic
+    - type: relationship
+      as_stated: consist-of / controls / indicates relationships
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole feed is re-downloaded at every run (CONNECTOR_DURATION_PERIOD, default
+    24h, settings.py:114-120) with a single GET and no query parameter
+    (client_api.py:375-377). The code comment says the API "may not support 'since'"
+    (client_api.py:361), so new records are selected on the client side by comparing
+    the record "timestamp" string with the stored last_timestamp
+    (client_api.py:126-158). No ETag / Last-Modified / If-Modified-Since handling.
+    The payload is a gzip archive of JSON lines decompressed fully in memory
+    (client_api.py:87-88); its size is unknown (the manifest warns that the first
+    ingestion "may take a long time", connector_manifest.json:4).
+  rationale: |
+    One endpoint returns the full (or rolling-window) dataset as one gzipped JSON-lines
+    payload, with no server-side filter or pagination (client_api.py:347-392). The
+    "incremental" behaviour is purely client-side filtering on the timestamp field
+    (client_api.py:137-141), which is the definition of flat_file.
+
+client:
+  library: requests
+  library_version: unknown (not pinned; transitive dependency of pycti==7.261127.0, src/requirements.txt:1)
+  wrapper: "src/external_import_connector/client_api.py:188"
+  retries: |
+    urllib3 Retry mounted on the session: total=3, backoff_factor=1, on
+    429/500/502/503/504, GET only, raise_on_status=False
+    (client_api.py:48-65, constants.py:12-17). The session is closed and re-created
+    after a connect/read timeout or RequestException (client_api.py:266, 276, 309, 322-345).
+    send_bundle has its own retry around send_stix2_bundle (batch_manager.py:157-213),
+    which concerns OpenCTI only.
+  timeouts: "connect 30 s, read 120 s (constants.py:10-11, client_api.py:245)"
+  rate_limiting: "none beyond retrying HTTP 429 (constants.py:16)"
+  proxy: none (requests honours the HTTP(S)_PROXY environment variables by default)
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/external_import_connector/client_api.py:34-73"
+    - "src/external_import_connector/client_api.py:242-246"
+
+authentication:
+  mechanism: other
+  details: |
+    Depends on HUNT_IO_API_VERSION (client_api.py:42-45):
+    - v2 (default): custom header `token: <key>` against https://api.hunt.io/v1/feeds/c2
+      (api_key_header).
+    - v3: `Authorization: Bearer <key>` against https://a.hunt.io/feeds/c2 (bearer);
+      the key must start with `ak_`, checked at startup (settings.py:74-91).
+    The two schemes are mutually exclusive and HUNT_IO_API_BASE_URL must be changed
+    together with HUNT_IO_API_VERSION (README.md:70-85).
+  secret_settings: [HUNT_IO_API_KEY]
+  references:
+    - "src/external_import_connector/client_api.py:34-45"
+    - "src/external_import_connector/settings.py:48-63"
+    - "src/external_import_connector/settings.py:74-91"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Hunt.io plans Researcher ($199/license/month, billed annually), Starter
+    ($499/license/month) and Professional (custom quote); all list "API / MCP" and
+    "Feeds". A two-week trial without payment details is offered, but "We don't offer
+    free plans" (pricing page).
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://hunt.io"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: '"You need to provides a HuntIO API key."'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: 'Requirements: "Hunt.io API access (API key required)"; "Hunt.io API requires authentication"'
+      reference: "README.md:37"
+    - source: settings
+      statement: "HUNT_IO_API_KEY is mandatory, no default; \"Obtain this from your Hunt.io account settings\""
+      reference: "src/external_import_connector/settings.py:58-63"
+    - source: vendor_page
+      statement: 'No free plan ("We don''t offer free plans"); paid Researcher / Starter / Professional plans include "API / MCP" and "Feeds"; two-week trial.'
+      reference: "https://hunt.io/pricing"
+  pricing_url: https://hunt.io/pricing
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), the README (API key required) and the vendor pricing
+    page (no free plan, API and feeds only in paid plans) agree. The pricing page does
+    not say which plan includes the C2 feed specifically, hence an open question; the
+    model is subscription in any case.
+
+settings:
+  - name: HUNT_IO_API_BASE_URL
+    default: https://api.hunt.io/v1/feeds/c2
+    purpose: URL of the C2 feed (V3 is https://a.hunt.io/feeds/c2)
+    reference: "src/external_import_connector/settings.py:44-47"
+  - name: HUNT_IO_API_VERSION
+    default: v2
+    purpose: Selects the authentication scheme (v2 token header, v3 bearer with ak_ key)
+    reference: "src/external_import_connector/settings.py:48-57"
+  - name: HUNT_IO_API_KEY
+    default: null
+    purpose: API key (secret), sent as `token` header (v2) or Bearer token (v3)
+    reference: "src/external_import_connector/settings.py:58-63"
+  - name: HUNT_IO_TLP_LEVEL
+    default: amber
+    purpose: TLP marking applied to every object (not a call parameter)
+    reference: "src/external_import_connector/settings.py:64-72"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Interval between two downloads of the feed
+    reference: "src/external_import_connector/settings.py:114-120"
+  - name: CONNECTOR_HUNT_UI_* / CONNECTOR_HUNT_IO_*
+    default: null
+    purpose: Deprecated aliases of the HUNT_IO_* settings
+    reference: "src/external_import_connector/settings.py:128-142"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{HUNT_IO_API_BASE_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole C2 feed (gzipped JSON lines)
+      access_pattern: flat_file
+      called_from:
+        - "src/external_import_connector/client_api.py:375-377"
+        - "src/external_import_connector/connector.py:93-95"
+      response:
+        format: compressed
+        description: |
+          Gzip-compressed text, one JSON object per line (client_api.py:87-98). Each
+          line is a C2 scan record. Fields read: ip (required, else the record is
+          skipped), port (default 1111 when missing/invalid), hostname, timestamp
+          (ISO string, used for the client-side cursor and as valid_from / created),
+          scan_uri, confidence (0-100, default 50), malware_name, malware_subsystem
+          (models.py:134-193). `extra` (geoip, ASN...) is declared but never read.
+        schema: |
+          {"ip": "192.168.1.1", "port": 8080, "hostname": "example.com",
+           "timestamp": "2024-11-25T12:00:00", "scan_uri": "http://example.com",
+           "confidence": 95.0, "malware_name": "ExampleMalware",
+           "malware_subsystem": "Phishing", "extra": {"geoip_city": "...", ...}}
+        existing_model: "src/external_import_connector/models.py:62"
+      data_types:
+        - type: ipv4-addr
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:95"]
+        - type: domain-name
+          condition: hostname present
+          built_at: ["src/external_import_connector/converter_to_stix.py:106"]
+        - type: network-traffic
+          condition: null
+          built_at: ["src/external_import_connector/models.py:304"]
+        - type: indicator
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:119"]
+        - type: malware
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:135"]
+        - type: infrastructure
+          condition: null
+          built_at: ["src/external_import_connector/models.py:233"]
+        - type: observed-data
+          condition: null
+          built_at: ["src/external_import_connector/entity_processor.py:95"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/external_import_connector/entity_processor.py:161-199"
+            - "src/external_import_connector/models.py:339"
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: network-traffic
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: observed-data
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest and the code agree. The README "Entity Mapping" (README.md:174-179)
+  lists a URL observable and an indicator "based-on" an observable, which the code
+  never builds: only a URL indicator is built (no url SCO, no based-on relationship).
+  Relationships built: infrastructure controls malware, infrastructure consists-of
+  ipv4-addr and domain-name, indicator indicates malware (entity_processor.py:161-199).
+  Notable code issues for the rewrite:
+  - every observed-data gets the same id: PyCTIObservedData.generate_id is called with
+    the constant string "observed-data" instead of the list of object ids
+    (entity_processor.py:96), so all observed-data collide into one object;
+  - the infrastructure id depends on malware_name only (models.py:234) and its name is
+    the malware name (entity_processor.py:74-76): all C2 servers of one malware family
+    are merged into one infrastructure;
+  - the indicator pattern interpolates scan_uri without escaping quotes and with an
+    empty value when scan_uri is missing (converter_to_stix.py:124).
+
+state:
+  stored: |
+    {"last_timestamp": "<max record timestamp string of the last download>",
+     "last_run": "YYYY-mm-dd HH:MM:SS", "last_run_with_ingested_data": "...",
+     "entities_processed": <int>, "processing": <bool>, plus queue-health keys
+     (queue_warning_mode, warning_queue_size, last_emergency_stop, emergency_queue_size,
+     emergency_queue_mb, critical_queue_state)}
+  references:
+    - "src/external_import_connector/connector.py:25-58"
+    - "src/external_import_connector/connector.py:265-282"
+    - "src/external_import_connector/constants.py:107-120"
+    - "src/external_import_connector/batch_manager.py:91-123"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Records carry an ISO "timestamp" and the connector already keeps the max timestamp
+      seen (client_api.py:100-114). A datetime cursor (parsed, not compared as a string
+      as today, client_api.py:140) keeps the same semantics.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: |
+      none in the payload; a synthetic id must be built, e.g. "<ip>:<port>:<timestamp>"
+      or a hash of the line
+    next_cursor: |
+      Max "timestamp" of the records returned (all of them, not only the truncated
+      subset, see contract_gaps), or the previous cursor if none.
+  extract:
+    endpoints: []
+    description: |
+      No per-record endpoint: the records are taken from the downloaded file (kept in
+      memory by poll_new_ids, keyed by the synthetic id).
+  native_data_model: |
+    HuntIoC2Record (Pydantic, from the C2 TypedDict, models.py:62-122): ip: str,
+    port: int | None, hostname: str | None, timestamp: datetime, scan_uri: str | None,
+    confidence: float | None, malware_name: str, malware_subsystem: str | None,
+    extra: dict | None.
+  contract_gaps:
+    - Bulk gzip file re-downloaded in full at every run; no server-side since filter, no per-id endpoint, so extract can only read from the in-memory download.
+    - No natural id in the records; a synthetic id has to be derived.
+    - "Data loss in the current connector: on the first run only the first 1000 records are kept (constants.py:26, client_api.py:160-171) and later at most 5000 (constants.py:25, client_api.py:173-185, batch_manager.py:242), but last_timestamp is the max over ALL downloaded records (client_api.py:100-114, connector.py:117-120), so the dropped records are never imported."
+    - "The `processing` flag is set to true before the run (connector.py:219) and only reset in Python code paths; a killed container leaves it true and every later run is skipped (connector.py:212-216)."
+
+documentation:
+  urls:
+    - url: https://hunt.io/
+      found_in: "README.md:30"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://hunt.io/pricing
+      found_in: "vendor site (linked from https://hunt.io, manifest subscription_link connector_manifest.json:20)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the code, README or manifest. The feed URLs
+    (https://api.hunt.io/v1/feeds/c2, https://a.hunt.io/feeds/c2) are endpoints and were
+    not fetched.
+
+open_questions:
+  - Does the Hunt.io C2 feed accept a server-side "since" / date parameter (the code comment at client_api.py:361 is unsure)? It would turn the source into an incremental listing.
+  - Is the feed a full dataset or a rolling window (e.g. last 24h)? What is its typical size?
+  - Is there a stable id per C2 record in the feed (the `extra` field is never read)?
+  - Which Hunt.io plan includes the C2 feed (pricing page lists "Feeds" without detail)? What are the data redistribution terms?
+  - Are the HTTP status codes logged correctly? `if http_err.response` is false for 4xx/5xx responses (Response.__bool__ is response.ok), so status_code is always "unknown" and the retryable branch is never taken (client_api.py:281-297).

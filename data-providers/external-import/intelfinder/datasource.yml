@@ -1,0 +1,289 @@
+schema_version: 4
+connector:
+  name: intelfinder
+  path: external-import/intelfinder
+  data_source: IntelFinder digital risk monitoring platform (dash.intelfinder.io API)
+  provider_class: IntelfinderStixDataProvider
+  summary: >-
+    Pulls the IntelFinder alerts of the customer (getAlerts action, 20 per call, oldest first) and
+    turns each one into a Case Incident with a Note (details), a Task (recommendation) and the
+    domain, IP, URL and user-account observables extracted from the alert elements.
+
+manifest:
+  title: IntelFinder
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Digital Risk Protection]
+  declared_data_types:
+    - type: incident
+      as_stated: imports its alerts into OpenCTI as Incidents
+    - type: domain-name
+      as_stated: Applicable STIX entities (domains, ...)
+    - type: ipv4-addr
+      as_stated: Applicable STIX entities (... IPs, ...)
+    - type: ipv6-addr
+      as_stated: Applicable STIX entities (... IPs, ...)
+    - type: user-account
+      as_stated: Applicable STIX entities (... credentials, ...)
+    - type: url
+      as_stated: Applicable STIX entities (... URLs)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single API action, POST {INTELFINDER_URL} action=getAlerts (src/intelfinder/constants.py:3-11,
+    src/intelfinder/api.py:47-57), returns up to 20 full alerts ordered oldest to newest. The
+    connector passes `gta` = the update_id (or _id) of the last alert seen (api.py:74-75, 91,
+    utils.py:144-151) and stops when fewer than 20 alerts come back (api.py:88-89): a server-side
+    cursor-token listing of full records. Note that, per the comment in constants.py:8-9, the call
+    without `gta` returns the alerts "that have yet to be provided through the API", i.e. the server
+    also keeps a read position (queue-like) for the first call when there is no cursor and no
+    INTELFINDER_SEED_ALERT_ID. The code calls no by-id action (error code 5 in constants.py:21
+    shows the API has per-alert actions, none is used).
+
+client:
+  library: requests
+  library_version: unknown (not pinned; pulled in by pycti, src/requirements.txt)
+  wrapper: "src/intelfinder/api.py:20 (Intelfinder class)"
+  retries: "only on API code 4 (rate limit): sleep RATE_LIMIT=60 s and retry recursively, unbounded (src/intelfinder/api.py:94-100, constants.py:28)"
+  timeouts: none (requests.post without timeout, src/intelfinder/api.py:50-52)
+  rate_limiting: "reactive only, on API code 4 (api.py:94-100); per constants.py:26-27 the API rate-limits getAlerts once a response holds all remaining alerts"
+  proxy: none (requests environment variables only)
+  ssl_verification: default (verified), not configurable
+  references:
+    - "src/intelfinder/api.py:47-57"
+    - "src/intelfinder/api.py:71-118"
+
+authentication:
+  mechanism: other
+  details: |
+    API key sent as the form field `key` in the x-www-form-urlencoded POST body
+    (src/intelfinder/constants.py:6-14, src/intelfinder/api.py:44-45, 50-52). The key must be a
+    24-character string (src/intelfinder/utils.py:13-21).
+  secret_settings: [INTELFINDER_TOKEN]
+  references:
+    - "src/main.py:28-32"
+    - "src/intelfinder/api.py:44-45"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: IntelFinder subscription with API access (README.md:39); pricing on request (vendor contact page)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://intelfinder.io"'
+      reference: "__metadata__/connector_manifest.json:13, __metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: Intelfinder subscription with API access; API token obtained from the dashboard integrations page.
+      reference: "README.md:39-40"
+    - source: code
+      statement: API error code 2 "API is not enabled for the specific user", i.e. API access is an account feature
+      reference: "src/intelfinder/constants.py:18"
+    - source: vendor_page
+      statement: Home page speaks of "competitive prices" and "Discuss your coverage and pricing" (contact form); no public plans, no free tier, no terms of use linked
+      reference: "https://intelfinder.io/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial), README (subscription with API access) and the vendor page (pricing on
+    request) agree. The data is the customer's own monitoring alerts, only available to paying
+    customers. No free tier found.
+
+settings:
+  - name: INTELFINDER_TOKEN
+    default: null
+    purpose: API key (24 characters), sent as the `key` form field (secret)
+    reference: "src/main.py:28"
+  - name: INTELFINDER_SEED_ALERT_ID
+    default: null
+    purpose: Alert id used as the first `gta` cursor when no cursor is in the state
+    reference: "src/main.py:46, src/lib/external_import.py:97-98"
+  - name: INTELFINDER_LABELS
+    default: null
+    purpose: Labels added to every object (required; empty string accepted), no effect on the calls
+    reference: "src/main.py:34-40"
+  - name: INTELFINDER_MARKING_REFS
+    default: null
+    purpose: TLP marking of every object (TLP:WHITE/GREEN/AMBER/RED, required), no effect on the calls
+    reference: "src/main.py:41-45"
+  - name: CONNECTOR_RUN_EVERY
+    default: null
+    purpose: Interval between runs (e.g. 5m, 1h)
+    reference: "src/lib/external_import.py:27-39"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: "false"
+    purpose: Passed to send_stix2_bundle(update=...), no effect on the source calls
+    reference: "src/lib/external_import.py:41-55"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: POST
+      url: "https://dash.intelfinder.io/api.php (hardcoded INTELFINDER_URL, constants.py:3)"
+      parameters: [key, action=getAlerts, "gta (update_id / _id of the last alert seen)"]
+      pagination: cursor_token
+      purpose: Retrieve up to 20 alerts, oldest first, after the given alert
+      access_pattern: incremental_listing
+      called_from: ["src/intelfinder/api.py:50-52", "src/intelfinder/api.py:81", "src/main.py:77-84"]
+      response:
+        format: json
+        description: |
+          `code` (0 success, 4 rate limit, others errors mapped in constants.py:15-24), `error`,
+          `alerts_number`, `alerts[]`. Per alert the connector reads `_id` / `update_id` (id and
+          cursor), `title`, `priority` (severity), `description`, `details` (with an `%elements%`
+          placeholder), `recommendation`, `last_update` / `added_on` ("%Y-%m-%d %H:%M:%S"), and
+          `elements[]` of {label, value}; labels Domain / Similar to Domain / Name Server / Mail
+          Server, IP Address*, URL*, Record* are parsed into observables (transform.py:142-183).
+          `base_elements`, `comments`, `updates`, `subscription`, `keyword`, `status` are not read.
+        schema: |
+          {"code": 0, "error": "", "alerts_number": 2,
+           "alerts": [{"_id": "6564772a80467d7447057cc3", "update_id": "6564772a80467d7447057cc3",
+                       "subscription": "Domain Hijacking", "priority": 2, "status": 1,
+                       "last_update": "2023-11-27 11:02:02", "added_on": "2023-11-27 11:02:02",
+                       "keyword": "...", "title": "...", "description": "<html>",
+                       "details": "<html>%elements%", "recommendation": "<html>",
+                       "elements": [{"label": "Domain", "value": "company.biz"}],
+                       "base_elements": [], "comments": [], "updates": []}]}
+        existing_model: null
+      data_types:
+        - type: case-incident
+          condition: null
+          built_at: ["src/intelfinder/transform.py:78"]
+        - type: note
+          condition: alert has `details`
+          built_at: ["src/intelfinder/transform.py:127"]
+        - type: task
+          condition: alert has `recommendation`
+          built_at: ["src/intelfinder/transform.py:101"]
+        - type: domain-name
+          condition: Domain / Similar to Domain / Name Server / Mail Server elements
+          built_at: ["src/intelfinder/transform.py:318"]
+        - type: ipv4-addr
+          condition: IP Address elements, or IPs in domain elements
+          built_at: ["src/intelfinder/transform.py:302"]
+        - type: ipv6-addr
+          condition: IP Address elements, or IPs in domain elements
+          built_at: ["src/intelfinder/transform.py:294"]
+        - type: url
+          condition: URL elements and `URL:` lines of Record elements
+          built_at: ["src/intelfinder/transform.py:278"]
+        - type: user-account
+          condition: Record elements with e-mail / username / password lines
+          built_at: ["src/intelfinder/transform.py:202"]
+
+data_types:
+  - type: case-incident
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: true
+    produced: false
+    endpoints: []
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: task
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest says alerts become "Incidents", but the code builds OpenCTI Case Incidents
+  (pycti CustomObjectCaseIncident, type case-incident, transform.py:78), as the README says
+  (README.md:7, 179). Note and Task (README.md:180-181) are built but not declared. Observables are
+  linked to the case through its object_refs (transform.py:76, 89), not through relationship
+  objects; Note and Task reference the case through object_refs (transform.py:106, 133). The
+  author identity (utils.py:154-160) is added to the bundle (main.py:94-95).
+
+state:
+  stored: |
+    `cursor`: str, update_id (or _id) of the last alert received (e.g. {"cursor": "6564772a80467d7447057cc3"}),
+    plus `last_run`: int epoch seconds of the last run, written even when the run failed.
+  references:
+    - "src/lib/external_import.py:90-114"
+    - "src/lib/external_import.py:165"
+    - "src/lib/external_import.py:183-188"
+    - "src/main.py:48-49, 84"
+
+stix_data_provider:
+  cursor:
+    type: "str (opaque alert update_id), or None"
+    rationale: |
+      The API pages with `gta` = the update_id of the last alert seen; alerts are not filtered by
+      date. Keeping the opaque update_id as cursor is the only server-side resume point.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: _id (cursor field update_id, falling back to _id)
+    next_cursor: |
+      get_cursor_id(last alert) = update_id or _id of the last alert of the last non-empty page
+      (utils.py:144-151); unchanged when no alert is returned.
+  extract:
+    endpoints: []
+    description: |
+      No per-alert action is used; the full alerts returned by getAlerts must be kept from
+      poll_new_ids and returned as is.
+  native_data_model: |
+    IntelfinderAlert: _id, update_id, title, priority (1-5), description, details, recommendation,
+    last_update / added_on (str "%Y-%m-%d %H:%M:%S", UTC), elements: list[{label: str, value: str}].
+  contract_gaps:
+    - No per-id action used in the code; full alerts must be cached between poll_new_ids and extract.
+    - "Server-side read position: without `gta` the API returns only the alerts not yet provided through the API (constants.py:8-9), so a listing may have side effects on what the next call returns."
+    - Rate limiting after the last page (60 s sleep, api.py:94-100) can block the poll.
+    - The same alert can come back with a new update_id when it is updated (case-incident id is built from name and last_update, transform.py:69-82, so an update creates a new case).
+
+documentation:
+  urls:
+    - url: https://dash.intelfinder.io/integrations.php?i=api
+      found_in: "README.md:257"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://intelfinder.io/
+      found_in: "README.md:260"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API documentation is on the IntelFinder dashboard (likely behind the customer login, not
+    fetched). The vendor home page has no public pricing or terms (contact form only).
+
+open_questions:
+  - "Bug: the cursor is advanced in memory while pages are read (src/main.py:84); if a later page or the transform raises, the bundle is lost and the state is not written, but the next run in the same process starts from the advanced self.cursor, skipping those alerts. last_run is also written after a failed run (external_import.py:170-188)."
+  - "Bug: `key.lower() == \"Hashed Password\"` can never match (src/intelfinder/transform.py:251), so hashed passwords are never used as credential."
+  - "Bug: when the HTTP call fails, _request_data returns None and `\"code\" in request_data` raises TypeError (src/intelfinder/api.py:55-57, 83), giving an unclear error."
+  - "INTELFINDER_ALERT_DATA is a module-level dict mutated with the key and gta (api.py:34, 45, 75): shared across instances."
+  - Exact semantics of `gta` (alerts with update_id greater than the value?) and whether a getAlerts call with `gta` still marks alerts as provided server-side.
+  - Is there a getAlert-by-id action in the IntelFinder API (error code 5 suggests per-alert actions)?
+  - Terms of use of the IntelFinder data are not stated.

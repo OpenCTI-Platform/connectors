@@ -1,0 +1,469 @@
+schema_version: 4
+connector:
+  name: vmray-platform
+  path: external-import/vmray-platform
+  data_source: VMRay Platform (cloud.vmray.com or on-premise VMRay server)
+  provider_class: VmrayPlatformStixDataProvider
+  summary: >-
+    Lists the VMRay sandbox submissions finished since the last run, then for each
+    non-clean sample with an accepted verdict fetches the sample, its IOCs, its
+    VMRay Threat Identifiers (VTIs) and its MITRE ATT&CK techniques, and builds one
+    report per sample with observables, indicators, malware, locations and
+    attack patterns.
+
+manifest:
+  title: VMRay Platform
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Malware Analysis & Sandbox, Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: IOCs (extracted from sandbox analysis results)
+    - type: attack-pattern
+      as_stated: MITRE ATT&CK techniques
+    - type: report
+      as_stated: VMRay sandbox analysis results / analysis data
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/vmray_connector/connector.py:449"
+  refresh: null
+  rationale: |
+    GET /rest/submission is filtered on the server by a submission_finish_time
+    window "{from}~{to}" (src/vmray_connector/connector.py:412-419), from the
+    stored last_run to now (connector.py:1793-1800). It only provides the sample
+    ids (submission_sample_id, connector.py:1822); each sample is then fetched by
+    id with GET /rest/sample/{id} (connector.py:449-457) and enriched by three
+    per-sample calls: /iocs (connector.py:469-477), /vtis (connector.py:524-530),
+    /mitre_attack (connector.py:542-548). The listing + lookup pair maps directly
+    onto poll_new_ids + extract.
+
+client:
+  library: vmray-rest-api (VMRay vendor SDK, VMRayRESTAPI)
+  library_version: "vmray-rest-api==6.0.0 (src/requirements.txt:3)"
+  wrapper: null
+  retries: |
+    connector.py:362-403 retry_api: 2 attempts, 1 s sleep between them; retried on
+    HTTP 408/429/500/502/503 and on non-HTTP exceptions; 400/401/404 raised at
+    once; 403 returns None (the sample is skipped). Note that other statuses (e.g.
+    504) are neither retried as "retryable" nor raised immediately: they fall
+    through, sleep and are retried, then `raise last_exception` raises None
+    (TypeError) because last_exception was not set.
+  timeouts: none set by the connector (library default unknown)
+  rate_limiting: none (429 only handled by the retry above)
+  proxy: none set by the connector (library behaviour unknown)
+  ssl_verification: "not configurable; VMRayRESTAPI built without verify option (connector.py:307-311), library default"
+  references:
+    - "src/vmray_connector/connector.py:307"
+    - "src/vmray_connector/connector.py:329"
+    - "src/vmray_connector/connector.py:362"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The API key is passed to VMRayRESTAPI(server=..., api_key=...)
+    (connector.py:307-311); the vendor SDK sends it in the Authorization header
+    (format handled by the library, not visible in the connector code).
+  secret_settings: [VMRAY_API_KEY]
+  references:
+    - "src/vmray_connector/config_loader.py:57"
+    - "src/vmray_connector/connector.py:307"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: VMRay Platform (sandbox / threat analysis platform, cloud or on-premise)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.vmray.com/vmray-platform/'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: VMRay described as an advanced malware sandbox used by enterprises; VMRAY_API_KEY mandatory
+      reference: "README.md:22"
+    - source: settings
+      statement: VMRAY_API_KEY required, VMRAY_SERVER defaults to https://cloud.vmray.com
+      reference: "src/vmray_connector/config_loader.py:52-61"
+    - source: vendor_page
+      statement: Product page links to a pricing page (no prices shown); a free trial is mentioned only for the UniqueSignal feed, not for the platform data used here
+      reference: https://www.vmray.com/vmray-platform/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, the data is the user's own sandbox analyses on a
+    paid VMRay Platform (cloud or on-premise) reached with an API key. No free tier
+    for the platform is stated. Although the data are the customer's own
+    submissions, access requires a VMRay license, hence subscription rather than
+    self_hosted.
+
+settings:
+  - name: VMRAY_SERVER
+    default: "none in code (README / config.yml.sample: https://cloud.vmray.com)"
+    purpose: Base URL of the VMRay server
+    reference: "src/vmray_connector/config_loader.py:52"
+  - name: VMRAY_API_KEY
+    default: none
+    purpose: API key (secret)
+    reference: "src/vmray_connector/config_loader.py:57"
+  - name: VMRAY_INITIAL_FETCH_DATE
+    default: "none in code (sample: 2025-11-13)"
+    purpose: Start of the submission_finish_time window on the first run (YYYY-MM-DD or ISO 8601)
+    reference: "src/vmray_connector/config_loader.py:72"
+  - name: VMRAY_SAMPLE_VERDICT
+    default: "none in code (sample: malicious)"
+    purpose: Comma-separated sample verdicts kept (client-side filter after GET /rest/sample/{id})
+    reference: "src/vmray_connector/config_loader.py:62"
+  - name: VMRAY_IOCS_VERDICT
+    default: "none in code (sample: malicious)"
+    purpose: Comma-separated IOC verdicts kept (client-side filter on /iocs)
+    reference: "src/vmray_connector/config_loader.py:67"
+  - name: VMRAY_DEFAULT_TLP
+    default: "none in code (sample: TLP:AMBER)"
+    purpose: TLP marking applied to every object (read from OpenCTI, not from VMRay)
+    reference: "src/vmray_connector/config_loader.py:77"
+  - name: VMRAY_MALICIO
+    default: none
+    purpose: |
+      Classification label color. The env var name is VMRAY_MALICIO in the code
+      while README and docker-compose use VMRAY_CLASSIFICATIONS_COLOR (bug: the
+      documented env var is ignored; only config.yml vmray.classifications_color works).
+    reference: "src/vmray_connector/config_loader.py:83"
+  - name: VMRAY_THREAT_NAMES_COLOR
+    default: none
+    purpose: Label color for threat names (no impact on API calls)
+    reference: "src/vmray_connector/config_loader.py:87"
+  - name: VMRAY_VTI_COLOR
+    default: none
+    purpose: Label color for VTI labels (no impact on API calls)
+    reference: "src/vmray_connector/config_loader.py:92"
+  - name: VMRAY_MITRE_COLOR
+    default: none
+    purpose: Label color for MITRE labels (no impact on API calls)
+    reference: "src/vmray_connector/config_loader.py:97"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (sample: PT30M; README: PT1D)"
+    purpose: Scheduling interval
+    reference: "src/vmray_connector/config_loader.py:45"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "{VMRAY_SERVER}/rest/system_info"
+      parameters: []
+      pagination: none
+      purpose: Health check of connectivity and credentials at the start of each run
+      access_pattern: auxiliary
+      called_from: ["src/vmray_connector/connector.py:329"]
+      response:
+        format: json
+        description: |
+          Not read; only the HTTP status matters (401/403/400 logged then raised).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{VMRAY_SERVER}/rest/submission"
+      parameters:
+        - "submission_finish_time={from}~{to} (format YYYY-MM-DDTHH:MM:SS, UTC)"
+      pagination: date_window
+      purpose: List the submissions finished in the window [last_run or VMRAY_INITIAL_FETCH_DATE, now]
+      access_pattern: incremental_listing
+      called_from: ["src/vmray_connector/connector.py:414"]
+      response:
+        format: json
+        description: |
+          List of submission objects. The connector reads submission_verdict
+          (drops "clean" and null, connector.py:424-428), submission_finish_time and
+          submission_sample_id (sort key and id, connector.py:430-436, 1822-1823).
+          No explicit paging in the connector code; whether the SDK follows
+          continuation ids is unknown.
+        schema: |
+          [{"submission_sample_id": 123, "submission_finish_time": "2025-11-13T10:00:00",
+            "submission_verdict": "malicious"}]
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{VMRAY_SERVER}/rest/sample/{sample_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch one sample (verdict, threat names, classifications, creation date, web URL, child samples)
+      access_pattern: lookup_by_id
+      called_from: ["src/vmray_connector/connector.py:451"]
+      response:
+        format: json
+        description: |
+          Sample object. Fields read: sample_id, sample_verdict (filter against
+          VMRAY_SAMPLE_VERDICT, connector.py:1840), sample_threat_names,
+          sample_classifications (report labels), sample_created (report
+          published), sample_webif_url (external reference),
+          sample_child_sample_ids (parent/child report relationships).
+        schema: |
+          {"sample_id": 123, "sample_verdict": "malicious", "sample_threat_names": ["Emotet"],
+           "sample_classifications": ["Trojan"], "sample_created": "2025-11-13T10:00:00",
+           "sample_webif_url": "https://...", "sample_child_sample_ids": [124]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: sample verdict in VMRAY_SAMPLE_VERDICT and at least one IOC object built
+          built_at: ["src/vmray_connector/connector.py:1608"]
+        - type: relationship
+          condition: "parent and child samples both processed in the same run (report related-to report)"
+          built_at: ["src/vmray_connector/connector.py:1677", "src/vmray_connector/connector.py:1700"]
+    - id: 4
+      method: GET
+      url: "{VMRAY_SERVER}/rest/sample/{sample_id}/iocs"
+      parameters: []
+      pagination: none
+      purpose: Fetch the IOCs of one sample, grouped by type
+      access_pattern: lookup_by_id
+      called_from: ["src/vmray_connector/connector.py:471"]
+      response:
+        format: json
+        description: |
+          {"iocs": {"files": [...], "processes": [...], "domains": [...], "urls": [...],
+          "mutexes": [...], "registry": [...], "ips": [...], "emails": [...]}}.
+          Each IOC has verdict (filtered by VMRAY_IOCS_VERDICT, connector.py:503-510),
+          ioc (bool) and categories (Memory Dump dropped, connector.py:1566-1571),
+          analysis_ids, threat_names, classifications, plus type-specific fields:
+          hashes[0].md5_hash/sha1_hash/sha256_hash, filename, file_size, mime_type;
+          cmd_line; domain, original_domains, ip_addresses, countries,
+          country_codes, protocols; url, original_urls; mutex_name; reg_key_name;
+          sender, subject; ip_address, domains.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: file
+          condition: "IOC type files"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:107", "src/vmray_connector/connector.py:668"]
+        - type: process
+          condition: "IOC type processes"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:150"]
+        - type: domain-name
+          condition: "IOC type domains, original_domains, or domains of an IP IOC"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:91"]
+        - type: url
+          condition: "IOC type urls and original_urls"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:142"]
+        - type: mutex
+          condition: "IOC type mutexes"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:158"]
+        - type: windows-registry-key
+          condition: "IOC type registry"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:134"]
+        - type: email-addr
+          condition: "IOC type emails (sender)"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:99"]
+        - type: ipv4-addr
+          condition: "IOC type ips, or ip_addresses of domain/url IOCs"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:118"]
+        - type: ipv6-addr
+          condition: "IOC type ips, or ip_addresses of domain/url IOCs"
+          built_at: ["src/vmray_connector/vmray_observable_transform.py:126"]
+        - type: indicator
+          condition: one per primary IOC observable
+          built_at: ["src/vmray_connector/vmray_stix_builder.py:114"]
+        - type: malware
+          condition: "threat_names matching ^[a-zA-Z0-9\\s]+$ on file, process, mutex, registry, email IOCs"
+          built_at: ["src/vmray_connector/vmray_stix_builder.py:170"]
+        - type: location
+          condition: "countries on domain, url, ip IOCs"
+          built_at: ["src/vmray_connector/vmray_stix_builder.py:219"]
+        - type: relationship
+          condition: "indicator based-on observable, indicates malware, related-to location, based-on related observables"
+          built_at: ["src/vmray_connector/vmray_stix_builder.py:132", "src/vmray_connector/vmray_observable_transform.py:173"]
+    - id: 5
+      method: GET
+      url: "{VMRAY_SERVER}/rest/sample/{sample_id}/vtis"
+      parameters: []
+      pagination: none
+      purpose: Fetch the VMRay Threat Identifiers of one sample (labels, indicator description, confidence/score)
+      access_pattern: auxiliary
+      called_from: ["src/vmray_connector/connector.py:525"]
+      response:
+        format: json
+        description: |
+          {"threat_indicators": [{"analysis_ids": [...], "category": "...",
+          "operation": "...", "score": 0-5}]}. Used to build labels
+          "category:operation", the indicator description and confidence = max
+          score * 20 (connector.py:30-61, 228-257). No STIX object of its own.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 6
+      method: GET
+      url: "{VMRAY_SERVER}/rest/sample/{sample_id}/mitre_attack"
+      parameters: []
+      pagination: none
+      purpose: Fetch the MITRE ATT&CK techniques of one sample
+      access_pattern: lookup_by_id
+      called_from: ["src/vmray_connector/connector.py:543"]
+      response:
+        format: json
+        description: |
+          {"mitre_attack_techniques": [{"analysis_ids": [...], "technique_id": "T1055",
+          "technique": "Process Injection", "tactics": ["Defense Evasion"], "score": n}]}.
+          Used for attack patterns, mitre:Txxxx labels and kill chain phases of indicators.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: only when the sample produced at least one IOC object
+          built_at: ["src/vmray_connector/connector.py:1496"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: process
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: mutex
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: windows-registry-key
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+data_types_notes: |
+  The manifest declares IOCs, VTIs and MITRE ATT&CK techniques. VTIs are not a
+  STIX type: they only become labels, indicator descriptions and confidence
+  scores (connector.py:111-257). "IOCs" covers indicators but the code also
+  builds the observables, malware (from threat names), locations (countries) and
+  relationships, none of which is named in the manifest (config.yml.sample:9 scope
+  does list report, malware, indicator, attack-pattern, location). The author
+  identity "VMRay" is created through the OpenCTI API (connector.py:300-305), and
+  labels are created through helper.api.label.create (connector.py:581-606).
+  Report ids are not deterministic: the report name embeds uuid4()
+  (connector.py:1607-1609), so each re-import of a sample creates a new report.
+  Report-to-report related-to relationships (connector.py:1646-1713) depend on
+  both samples being processed in the same run (in-memory maps).
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DDTHH:MM:SS" (UTC, VMRay format; time the run started, or
+    the submission_finish_time of the failing submission on error),
+    "failed_sample_id": int | null (sample to resume from after a failure)}
+  references:
+    - "src/vmray_connector/connector.py:1785-1787"
+    - "src/vmray_connector/connector.py:1858-1860"
+    - "src/vmray_connector/connector.py:1864-1869"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered server-side on submission_finish_time; a datetime
+      cursor (upper bound of the last window, or the max submission_finish_time
+      seen) reproduces last_run. failed_sample_id becomes unnecessary when the
+      generic connector tracks per-id progress.
+  poll_new_ids:
+    endpoints: [2]
+    id_field: submission_sample_id
+    next_cursor: |
+      The "to" bound of the window (now at poll time, as connector.py:1793), or the
+      max submission_finish_time of the returned submissions. Ids are deduplicated
+      (several submissions per sample, connector.py:1832-1834) and clean / null
+      verdict submissions dropped (connector.py:424-428), ordered by
+      (submission_finish_time, submission_sample_id).
+  extract:
+    endpoints: [3, 4, 5, 6]
+    description: |
+      GET /rest/sample/{id}; stop if 403 or verdict not in VMRAY_SAMPLE_VERDICT;
+      then GET /rest/sample/{id}/iocs (filtered by VMRAY_IOCS_VERDICT), and, when
+      IOCs remain, /vtis and /mitre_attack.
+  native_data_model: |
+    VmraySample { sample: Sample(sample_id, sample_verdict, sample_threat_names,
+    sample_classifications, sample_created, sample_webif_url,
+    sample_child_sample_ids), iocs: dict[str, list[Ioc]] (files, processes,
+    domains, urls, mutexes, registry, ips, emails), vtis: list[ThreatIndicator],
+    mitre_attack_techniques: list[MitreTechnique] }
+  contract_gaps:
+    - Parent/child related-to relationships between reports need cross-id knowledge (in-memory maps of reports built in the same run, connector.py:1625-1713); the transform of one id cannot know whether the other sample was imported.
+    - Labels are created with colors through the OpenCTI API during the transform (connector.py:581-606); the pure transform should emit plain labels or the color handling must move to the generic connector.
+    - TLP marking resolved via helper.api.marking_definition.read (connector.py:291) and author identity created via helper.api.identity.create (connector.py:300).
+    - Report id built from a random uuid4 name (connector.py:1607-1609) is not idempotent; the rewrite should use a deterministic name (e.g. sample id).
+    - Verdict filters are client-side; a sample whose verdict changes later is not re-polled unless resubmitted.
+
+documentation:
+  urls:
+    - url: https://www.vmray.com/vmray-platform/
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://cloud.vmray.com
+      found_in: "README.md:64"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No link to the VMRay REST API documentation in the connector; the API is
+    documented inside the VMRay platform (behind login) and through the
+    vmray-rest-api SDK.
+
+open_questions:
+  - Does GET /rest/submission return all submissions in the window in one response, or does it page (continuation id, _limit)? The connector makes a single call (connector.py:414-419); whether vmray-rest-api 6.0.0 follows continuations is not visible.
+  - Timeouts, proxy and TLS verification defaults of vmray-rest-api 6.0.0 are not set by the connector; check the SDK.
+  - "Bug: VMRAY_MALICIO (config_loader.py:83) should probably be VMRAY_CLASSIFICATIONS_COLOR as documented in README.md:71 and docker-compose.yml:23."
+  - "Bug: retry_api (connector.py:362-403) raises None (TypeError) when a VMRayRESTAPIError with a status outside both lists (e.g. 504) happens on both attempts."
+  - "Bug: when no submissions are returned, a work is initiated (connector.py:1807) but never marked processed (connector.py:1862-1866)."
+  - No setting has a default in the code (config_loader.py:45-101); a missing VMRAY_SAMPLE_VERDICT crashes on .split (connector.py:277).
+  - Is the data of the VMRay Platform subject to terms restricting redistribution in OpenCTI? Not stated.

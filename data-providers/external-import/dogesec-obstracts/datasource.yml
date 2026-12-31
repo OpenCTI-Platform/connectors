@@ -1,0 +1,327 @@
+schema_version: 4
+connector:
+  name: dogesec-obstracts
+  path: external-import/dogesec-obstracts
+  data_source: Obstracts by dogesec (api.obstracts.com)
+  provider_class: DogesecObstractsStixDataProvider
+  summary: >-
+    Lists the blog feeds the team is subscribed to in Obstracts, then the
+    processed posts updated since the last run, and for each post downloads the
+    STIX objects Obstracts extracted from it and forwards them as one bundle.
+
+manifest:
+  title: Obstracts by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "automatically extracting indicators"
+    - type: attack-pattern
+      as_stated: "attack patterns"
+    - type: threat-actor
+      as_stated: "threat actors"
+    - type: malware
+      as_stated: "malware"
+    - type: vulnerability
+      as_stated: "vulnerabilities"
+    - type: unknown
+      as_stated: "and other STIX-compliant objects"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/obstracts.py:77-81"
+  refresh: null
+  rationale: |
+    GET v1/feeds/{feed_id}/posts/ (src/obstracts.py:58-66) lists the posts of a
+    feed filtered on the server by `updated_after` and `job_state=processed`,
+    paged by page number: an incremental_listing that gives the post ids. Each
+    post's STIX objects are then fetched by post id with
+    GET v1/feeds/{feed_id}/posts/{post_id}/objects/ (src/obstracts.py:77-81): a
+    lookup_by_id (paged itself). The feeds listing (src/obstracts.py:38-40) only
+    gives the feeds to poll: auxiliary.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: "none; a failed post is logged and skipped (src/obstracts.py:89-90), a failed listing fails the feed's work (src/obstracts.py:127-141)"
+  timeouts: "none, session.get without timeout (src/obstracts.py:98)"
+  rate_limiting: none
+  proxy: "none in code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/obstracts.py:31-34"
+    - "src/obstracts.py:92-107"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `API-KEY: <key>` set on the requests session (src/obstracts.py:31-34). Team key created in the Obstracts account settings (README.md:54-65)."
+  secret_settings: [OBSTRACTS_API_KEY]
+  references:
+    - "src/settings.py:43-45"
+    - "src/obstracts.py:27"
+    - "src/obstracts.py:31-34"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: "None usable: the pricing page lists no free plan, only a 7-day trial; API access requires a team plan (README.md:51,64)."
+  paid_offer: "Analyst plan ($39/month, 1 member, 100 feed subscriptions) and Enterprise plan ($49/month, 10 members, 500 feed subscriptions), both with REST and TAXII API; fair use of 1,000 API requests per day per team member (vendor pricing page)."
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: Obstracts team subscribed to a plan with API access enabled"
+      reference: "README.md:51"
+    - source: readme
+      statement: "If you don't see a team listed, you do not belong to a team on a plan with API access. Please upgrade the teams account to continue."
+      reference: "README.md:64"
+    - source: readme
+      statement: "Sign up: Free tier available"
+      reference: "README.md:263"
+    - source: settings
+      statement: "OBSTRACTS_API_KEY is required (no default)"
+      reference: "src/settings.py:43-45"
+    - source: vendor_page
+      statement: "Home page offers 'Sign up for free' and a REST API/MCP with the team API key; no terms link."
+      reference: "https://www.obstracts.com/"
+    - source: vendor_page
+      statement: "Analyst $39/month and Enterprise $49/month (annual billing), both including REST and TAXII API; 7-day trial, no free plan listed; fair use 1,000 requests/day per member."
+      reference: "https://www.obstracts.com/pricing"
+  pricing_url: https://www.obstracts.com/pricing
+  terms_url: null
+  rationale: |
+    The manifest says Free and the README mentions a free tier, but the README
+    requires a team plan with API access and the vendor pricing page lists only
+    paid plans (with a 7-day trial) that include the API. The vendor page is
+    the strongest evidence: subscription. The underlying posts are public blog
+    content, but what the connector imports is Obstracts' extraction, behind
+    the paid API.
+
+settings:
+  - name: OBSTRACTS_BASE_URL
+    default: https://api.obstracts.com/
+    purpose: Base URL of the Obstracts API
+    reference: "src/settings.py:39-42"
+  - name: OBSTRACTS_API_KEY
+    default: null
+    purpose: Team API key sent in the API-KEY header (required)
+    reference: "src/settings.py:43-45"
+  - name: OBSTRACTS_FEED_IDS
+    default: "[]"
+    purpose: Comma-separated feed ids to import; empty imports every subscribed feed (src/obstracts.py:114)
+    reference: "src/settings.py:46-52"
+  - name: OBSTRACTS_DAYS_TO_BACKFILL
+    default: "7"
+    purpose: "Start of `updated_after` for a feed never imported: now - N days (src/obstracts.py:49-56)"
+    reference: "src/settings.py:53-59"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/settings.py:30-33"
+  - name: OBSTRACTS_INTERVAL_HOURS
+    default: null
+    purpose: Deprecated, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:60-65"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{OBSTRACTS_BASE_URL}v1/feeds/"
+      parameters: ["show_only_my_feeds=true", "page", "page_size=200"]
+      pagination: page_number
+      purpose: List the feeds the team is subscribed to
+      access_pattern: auxiliary
+      called_from: ["src/obstracts.py:38-40", "src/obstracts.py:111"]
+      response:
+        format: json
+        description: |
+          Paged object with `feeds` (list) and `total_results_count`. Each feed
+          has `id` and `title`; feeds not in OBSTRACTS_FEED_IDS (when set) are
+          skipped (src/obstracts.py:111-118).
+        schema: |
+          {"total_results_count": 2, "feeds": [{"id": "uuid", "title": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{OBSTRACTS_BASE_URL}v1/feeds/{feed_id}/posts/"
+      parameters: ["updated_after (state latest_post_update_time or now - OBSTRACTS_DAYS_TO_BACKFILL)", "sort=datetime_added_ascending", "job_state=processed", "page", "page_size=200"]
+      pagination: page_number
+      purpose: List the processed posts of a feed updated since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/obstracts.py:58-66", "src/obstracts.py:123"]
+      response:
+        format: json
+        description: |
+          Paged object with `posts` (list) and `total_results_count`. The
+          connector reads `id`, `title` and `datetime_updated` of each post
+          (src/obstracts.py:71-75). All pages are loaded in memory before
+          processing (src/obstracts.py:92-107).
+        schema: |
+          {"total_results_count": 1,
+           "posts": [{"id": "uuid", "title": "...", "datetime_updated": "ISO-8601"}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{OBSTRACTS_BASE_URL}v1/feeds/{feed_id}/posts/{post_id}/objects/"
+      parameters: ["ignore_embedded_sro=true", "page", "page_size=200"]
+      pagination: page_number
+      purpose: Download the STIX objects extracted from one post
+      access_pattern: lookup_by_id
+      called_from: ["src/obstracts.py:77-81", "src/obstracts.py:68"]
+      response:
+        format: json
+        description: |
+          Paged object with `objects` (list of STIX 2.1 objects) and
+          `total_results_count`. All pages are concatenated, wrapped in a
+          bundle `bundle--{post_id}` and sent unchanged
+          (src/obstracts.py:82-87). The connector never reads the objects.
+        schema: |
+          {"total_results_count": 2, "objects": [{"type": "...", "id": "...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not look at their types"
+          built_at: ["src/obstracts.py:82-87"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: attack-pattern
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: threat-actor
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: malware
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: vulnerability
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: unknown
+    declared: true
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The connector forwards each post's STIX objects unchanged
+  (src/obstracts.py:82-87) and never inspects their type, so the produced
+  types cannot be told from the code. The README entity mapping
+  (README.md:192-210) lists report (the post), relationship, attack-pattern,
+  campaign, course-of-action, identity, infrastructure, intrusion-set,
+  location, malware, threat-actor, tool, vulnerability, x-mitre-tactic,
+  x-mitre-data-source, x-mitre-data-component, indicator and the SCOs
+  autonomous-system, bank-account, cryptocurrency-wallet, directory,
+  domain-name, email-addr, file, ipv4-addr, ipv6-addr, network-traffic,
+  mac-addr, payment-card, phone-number, software, url, user-agent,
+  windows-registry-key. It also warns (README.md:212-228) that the bundles may
+  hold custom types OpenCTI rejects: attack-action, attack-flow, exploit,
+  weakness, x-mitre-asset, x-mitre-analytic, x-mitre-detection-strategy,
+  cryptocurrency-transaction, data-source. `ignore_embedded_sro=true`
+  (src/obstracts.py:80) asks the API to leave out embedded-reference SROs.
+
+state:
+  stored: |
+    {"feeds": {"<feed_id>": {"latest_post_update_time": "<ISO-8601>"}},
+     "last_run": "<ISO-8601>"}
+    latest_post_update_time is set to each post's datetime_updated after it is
+    sent (src/obstracts.py:88), then overwritten with the client time taken
+    before listing the posts once the feed is done (src/obstracts.py:57, 124).
+  references:
+    - "src/obstracts.py:49-57"
+    - "src/obstracts.py:88"
+    - "src/obstracts.py:124-125"
+    - "src/obstracts.py:147-160"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (feed id -> updated_after)"
+    rationale: |
+      The posts listing is filtered on `updated_after` per feed and the state
+      is already kept per feed. A per-feed datetime keeps the backfill of feeds
+      subscribed later (OBSTRACTS_DAYS_TO_BACKFILL from now when absent).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "post `id` (with its feed id, e.g. `{feed_id}/{post_id}`, since endpoint 3 needs both)"
+    next_cursor: |
+      Per feed, the max `datetime_updated` of the posts returned (server value),
+      rather than the client time used today; feeds without new posts keep
+      their cursor.
+  extract:
+    endpoints: [3]
+    description: |
+      GET v1/feeds/{feed_id}/posts/{post_id}/objects/?ignore_embedded_sro=true,
+      all pages concatenated.
+  native_data_model: |
+    ObstractsPost {feed_id: str, post_id: str, title: str,
+    datetime_updated: datetime, objects: list[dict]} (raw STIX 2.1 objects,
+    forwarded as is).
+  contract_gaps:
+    - The id must carry the feed id as well as the post id (endpoint 3 is nested under the feed).
+    - Objects are forwarded as is; the transform step is a pass-through.
+    - "Bug: a post whose objects fail to download is only logged (src/obstracts.py:89-90), then the feed cursor jumps to the run start (src/obstracts.py:124): the post is never retried unless updated again."
+    - "Posts are sorted by datetime_added_ascending (src/obstracts.py:63) while the cursor is on datetime_updated (src/obstracts.py:75, 88): intermediate cursors are not monotonic."
+
+documentation:
+  urls:
+    - url: https://www.obstracts.com/
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.obstracts.com/pricing
+      found_in: "vendor home page (link /pricing)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.youtube.com/watch?v=IeP9blaF2U4
+      found_in: "README.md:56"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://dogesec.com/
+      found_in: "README.md:264"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:269"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:270"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API reference link in the connector nor on the vendor home page.
+    README.md:118 says `python main.py` but the entry point is src/obstracts.py
+    (entrypoint.sh:6).
+
+open_questions:
+  - "Manifest license_type Free conflicts with the README (plan with API access) and the pricing page (paid plans only, 7-day trial): fix the manifest?"
+  - "Where is the API reference? Is `updated_after` compared with datetime_updated, and is it inclusive?"
+  - "Is there a post detail endpoint (e.g. v1/feeds/{feed_id}/posts/{post_id}/) or a feed-independent post endpoint, so the id could be the post id alone?"
+  - "Which STIX types does a post bundle contain? The code does not look; only the README lists them."
+  - "retrieve() has no timeout and loops while len(objects) < total_results_count (src/obstracts.py:97-103): an empty page before reaching the total loops forever."
+  - "Posts still being processed (job_state not processed) are skipped; is their datetime_updated bumped when processing ends, so the updated_after filter catches them later?"

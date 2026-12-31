@@ -1,0 +1,299 @@
+schema_version: 4
+connector:
+  name: flowtriq
+  path: external-import/flowtriq
+  data_source: Flowtriq DDoS detection platform (REST API v1, app.flowtriq.com)
+  provider_class: FlowtriqStixDataProvider
+  summary: >-
+    Imports DDoS incidents detected by the user's Flowtriq workspace: the target
+    IP and the top source IPs of each incident become IPv4/IPv6 observables,
+    with optional indicators and based-on relationships.
+
+manifest:
+  title: Flowtriq DDoS Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Network Security]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: "Each incident produces an IPv4 or IPv6 Observable for the attack target"
+    - type: ipv6-addr
+      as_stated: "Each incident produces an IPv4 or IPv6 Observable for the attack target"
+    - type: indicator
+      as_stated: "optional Indicator objects containing STIX patterns"
+    - type: relationship
+      as_stated: "creates Observables and Indicators for attacker source IPs, linking them back to the target infrastructure"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/external_import_connector/client_api.py:69"
+  refresh: null
+  rationale: |
+    GET /api/v1/incidents (src/external_import_connector/client_api.py:39-58)
+    is an offset/limit listing with server-side filters on status and
+    severity, but no date filter: the connector re-reads the first
+    FLOWTRIQ_IMPORT_LIMIT incidents every run
+    (src/external_import_connector/client_api.py:90-113) and drops on the
+    client side those whose started_at is not after the stored
+    last_incident_time (src/external_import_connector/connector.py:120-129).
+    It is closer to a rolling window than to a true incremental listing, but it
+    is a paged API listing of full records, so incremental_listing is kept.
+    Each remaining incident is then fetched by uuid with
+    GET /api/v1/incidents/{uuid} (src/external_import_connector/connector.py:137-148,
+    client_api.py:69-88) to get the extended data (source IPs).
+
+client:
+  library: requests
+  library_version: "requests==2.33.0 (src/requirements.txt:1)"
+  wrapper: "src/external_import_connector/client_api.py:10"
+  retries: "none: a RequestException is logged and the call returns None (src/external_import_connector/client_api.py:62-67, 83-88)"
+  timeouts: "30 s per request (src/external_import_connector/client_api.py:58, 78)"
+  rate_limiting: none
+  proxy: "none in the code (requests.Session environment proxies only, src/external_import_connector/client_api.py:22)"
+  ssl_verification: "always on (requests default), not configurable"
+  references: ["src/external_import_connector/client_api.py:58", "src/external_import_connector/client_api.py:78"]
+
+authentication:
+  mechanism: bearer
+  details: "`Authorization: Bearer <FLOWTRIQ_API_KEY>` and `Accept: application/json` on the session (src/external_import_connector/client_api.py:23-28). The key is the 64-character workspace deploy token (src/external_import_connector/settings.py:43-45)."
+  secret_settings: [FLOWTRIQ_API_KEY]
+  references: ["src/external_import_connector/client_api.py:25"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Flowtriq service plans: per node ($7.99/node/month annual), per flow source (from $19/source/month), Enterprise; 14-day free trial, no permanent free plan"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://flowtriq.com'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a Flowtriq account with API access (deploy token)"
+      reference: "README.md:27"
+    - source: settings
+      statement: "FLOWTRIQ_API_KEY is required (no default)"
+      reference: "src/external_import_connector/settings.py:43"
+    - source: vendor_page
+      statement: "Paid plans per node, per flow source and Enterprise; 14-day free trial; no permanent free plan"
+      reference: https://flowtriq.com
+  pricing_url: https://flowtriq.com/pricing
+  terms_url: "https://flowtriq.com/legal?tab=terms"
+  rationale: |
+    The manifest says Commercial, the README requires a Flowtriq account with
+    a deploy token, and the vendor page lists only paid plans plus a 14-day
+    trial. The data is the user's own DDoS telemetry from a paid SaaS, so it
+    is a subscription (not self_hosted: the platform is a vendor service).
+
+settings:
+  - name: FLOWTRIQ_API_URL
+    default: https://app.flowtriq.com
+    purpose: API base URL (also used to build the incident external reference URL)
+    reference: "src/external_import_connector/settings.py:39"
+  - name: FLOWTRIQ_API_KEY
+    default: null
+    purpose: Bearer deploy token (required)
+    reference: "src/external_import_connector/settings.py:43"
+  - name: FLOWTRIQ_INCIDENT_STATUS
+    default: resolved
+    purpose: "`status` query filter (active, resolved, false_positive, empty for all)"
+    reference: "src/external_import_connector/settings.py:46"
+  - name: FLOWTRIQ_INCIDENT_SEVERITY
+    default: []
+    purpose: "`severity` query filter; with several values, one paged listing per severity, merged by uuid"
+    reference: "src/external_import_connector/settings.py:50"
+  - name: FLOWTRIQ_CREATE_INDICATOR
+    default: true
+    purpose: Create indicators and based-on relationships
+    reference: "src/external_import_connector/settings.py:54"
+  - name: FLOWTRIQ_TLP_LEVEL
+    default: green
+    purpose: TLP marking of created objects
+    reference: "src/external_import_connector/settings.py:58"
+  - name: FLOWTRIQ_IMPORT_LIMIT
+    default: 100
+    purpose: Maximum number of incidents listed per run (page size is min(limit, 100))
+    reference: "src/external_import_connector/settings.py:62"
+  - name: FLOWTRIQ_MIN_SEVERITY
+    default: ""
+    purpose: Client-side minimum severity threshold
+    reference: "src/external_import_connector/settings.py:66"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/external_import_connector/settings.py:28"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{FLOWTRIQ_API_URL}/api/v1/incidents"
+      parameters:
+        - "limit (min(page size, 100))"
+        - offset
+        - "status (FLOWTRIQ_INCIDENT_STATUS, when not empty)"
+        - "severity (one value of FLOWTRIQ_INCIDENT_SEVERITY)"
+      pagination: offset_limit
+      purpose: List incidents (up to FLOWTRIQ_IMPORT_LIMIT per run), filtered by status and severity
+      access_pattern: incremental_listing
+      called_from: ["src/external_import_connector/client_api.py:58", "src/external_import_connector/client_api.py:99", "src/external_import_connector/connector.py:92"]
+      response:
+        format: json
+        description: |
+          Object with an `incidents` array (the vendor docs also show `ok` and
+          `total`). Paging stops on a missing/empty array or a short page
+          (src/external_import_connector/client_api.py:100-111). Fields read per
+          incident: uuid, severity, started_at, ended_at, family, peak_pps,
+          peak_bps, node.ip, node.name, sp_top_sources[] (ip or string)
+          (src/external_import_connector/converter_to_stix.py:171-180, 300-305;
+          connector.py:121-122, 137).
+        schema: |
+          {"ok": true, "total": int,
+           "incidents": [{"uuid": str, "node": {"uuid": str, "name": str, "ip": str},
+                          "family": str, "severity": "critical|high|medium|low",
+                          "peak_pps": int, "peak_bps": int,
+                          "started_at": str, "ended_at": str, "sp_top_sources": [...]}]}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: "target node.ip (and each sp_top_sources ip) is IPv4"
+          built_at: ["src/external_import_connector/converter_to_stix.py:242", "src/external_import_connector/converter_to_stix.py:361"]
+        - type: ipv6-addr
+          condition: "target node.ip (and each sp_top_sources ip) is IPv6"
+          built_at: ["src/external_import_connector/converter_to_stix.py:236", "src/external_import_connector/converter_to_stix.py:355"]
+        - type: indicator
+          condition: FLOWTRIQ_CREATE_INDICATOR
+          built_at: ["src/external_import_connector/converter_to_stix.py:268", "src/external_import_connector/converter_to_stix.py:376"]
+        - type: relationship
+          condition: "FLOWTRIQ_CREATE_INDICATOR (based-on indicator -> observable)"
+          built_at: ["src/external_import_connector/converter_to_stix.py:287", "src/external_import_connector/converter_to_stix.py:394"]
+    - id: 2
+      method: GET
+      url: "{FLOWTRIQ_API_URL}/api/v1/incidents/{uuid}"
+      parameters: []
+      pagination: none
+      purpose: Fetch one incident with extended data (source IPs, protocol and geographic breakdown); its fields only fill keys missing or null in the listing item
+      access_pattern: lookup_by_id
+      called_from: ["src/external_import_connector/client_api.py:78", "src/external_import_connector/connector.py:139"]
+      response:
+        format: json
+        description: |
+          Object whose `incident` key holds the incident
+          (src/external_import_connector/client_api.py:81). Keys absent or null
+          in the listing item are copied in (connector.py:142-148); the field the
+          converter needs from it is sp_top_sources.
+        schema: |
+          {"incident": {"uuid": str, ..., "sp_top_sources": [{"ip": str} | str]}}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: "sp_top_sources IPv4 entries"
+          built_at: ["src/external_import_connector/converter_to_stix.py:361"]
+        - type: ipv6-addr
+          condition: "sp_top_sources IPv6 entries"
+          built_at: ["src/external_import_connector/converter_to_stix.py:355"]
+        - type: indicator
+          condition: "FLOWTRIQ_CREATE_INDICATOR, per source IP"
+          built_at: ["src/external_import_connector/converter_to_stix.py:376"]
+        - type: relationship
+          condition: "FLOWTRIQ_CREATE_INDICATOR, based-on per source IP"
+          built_at: ["src/external_import_connector/converter_to_stix.py:394"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest says source IPs are linked "back to the target infrastructure",
+  but no relationship between a source IP and the target observable is built:
+  `target_observable` is passed to _create_source_ip_objects
+  (src/external_import_connector/converter_to_stix.py:309-317, 325) and never
+  used. The only relationships are based-on indicator -> observable.
+  The external references point to "{FLOWTRIQ_API_URL}/incidents/{uuid}"
+  (converter_to_stix.py:218), not an API call.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS" (UTC), "last_incident_time": "<raw started_at of the newest processed incident>"}
+    last_incident_time is set in _collect_intelligence, before the bundle is
+    sent (src/external_import_connector/connector.py:161-165); last_run is set
+    after sending (connector.py:235-245).
+  references: ["src/external_import_connector/connector.py:108-112", "src/external_import_connector/connector.py:164", "src/external_import_connector/connector.py:242"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API has no date filter, but each incident has started_at and the
+      connector already keeps the newest started_at processed. A datetime
+      cursor on started_at reproduces the current client-side filter.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: uuid
+    next_cursor: |
+      max(started_at) of the incidents returned with started_at > cursor
+      (ignoring those dropped by the client-side min severity), or the cursor
+      itself when none.
+  extract:
+    endpoints: [2]
+    description: |
+      GET /api/v1/incidents/{uuid} returns the full incident (with
+      sp_top_sources). To reproduce today's behaviour, the listing item and the
+      detail are merged, the listing values winning.
+  native_data_model: |
+    FlowtriqIncident (to create): uuid, node {uuid, name, ip}, family,
+    severity, peak_pps, peak_bps, started_at, ended_at,
+    sp_top_sources: list[{ip} | str].
+  contract_gaps:
+    - "No server-side date filter: every poll re-lists the first FLOWTRIQ_IMPORT_LIMIT incidents and filters on started_at client side; the sort order of the API is undocumented, so more than IMPORT_LIMIT new incidents between two runs may be missed."
+    - "Incidents are deduplicated on started_at only: an active incident updated later (ended_at, sources) is never re-imported."
+    - "extract needs the listing item too (merge of listing and detail), unless the detail alone carries every field."
+
+documentation:
+  urls:
+    - url: https://flowtriq.com
+      found_in: "README.md:3"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://flowtriq.com/docs?section=api"
+      found_in: "vendor page https://flowtriq.com"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The API reference documents limit (1-100, default 50), offset, status,
+    severity and node filters on GET /api/v1/incidents, no date filter and no
+    sort order; GET /api/v1/incidents/{uuid} returns "full incident detail
+    including protocol breakdown, geographic origin data, and AI summary"
+    without an example. The documented listing example shows node {uuid, name}
+    without `ip`.
+
+open_questions:
+  - "Does the listing item carry node.ip? The vendor example shows node {uuid, name} only; since the detail merge never overwrites an existing `node` key (src/external_import_connector/connector.py:142-148), a missing node.ip would make every incident skipped (converter_to_stix.py:182-187)."
+  - "What is the sort order of GET /api/v1/incidents (newest first?) and is there an undocumented date filter? Without them, incidents beyond FLOWTRIQ_IMPORT_LIMIT per run are lost."
+  - "Field names of GET /api/v1/incidents/{uuid} (sp_top_sources, started_at...) are not documented."
+  - "Creating indicators for DDoS target (victim) IPs (converter_to_stix.py:250-284) flags the user's own infrastructure as malicious: is that intended?"
+  - "last_incident_time is saved before the bundle is sent (connector.py:161-165, 219): if sending fails, those incidents are never retried."
+  - Rate limits of the Flowtriq API are not stated in the docs page.

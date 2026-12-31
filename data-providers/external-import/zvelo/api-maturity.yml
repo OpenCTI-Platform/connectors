@@ -1,0 +1,173 @@
+schema_version: 1
+connector:
+  name: zvelo
+  path: external-import/zvelo
+  data_source: zvelo zveloCTI API (api.zvelo.io)
+datasource_hint: data-providers/external-import/zvelo/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: phish
+    main_artefact: indicator
+    stream_signal: "ZVELO_COLLECTIONS contains phish, separate endpoint /v1/phish, src/connector/client_api.py:29-33"
+    enabled_by: ZVELO_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zvelo.io/v1/phish"
+        role: listing
+        ref: "src/connector/client_api.py:92"
+    enrich_endpoints:
+      - method: POST
+        url: "https://oauth.zvelo.io/oauth/token"
+        purpose: OAuth bearer token
+        ref: "src/connector/client_api.py:48"
+    record_mutability: unknown
+    mutability_evidence:
+      - "No updated/modified field read in the code (url, confidence_level, discovered_date, brand, ip_info); docs not readable"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered on created_date_start (client_api.py:84); mutability
+        unknown so graded as mutable: the created filter does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        https://docs.zvelo.io/ only showed the title "Zvelo API" (JS-rendered); available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: malicious
+    main_artefact: indicator
+    stream_signal: "ZVELO_COLLECTIONS contains malicious, separate endpoint /v1/malicious, src/connector/client_api.py:29-33"
+    enabled_by: ZVELO_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zvelo.io/v1/malicious"
+        role: listing
+        ref: "src/connector/client_api.py:92"
+    enrich_endpoints:
+      - method: POST
+        url: "https://oauth.zvelo.io/oauth/token"
+        purpose: OAuth bearer token
+        ref: "src/connector/client_api.py:48"
+    record_mutability: unknown
+    mutability_evidence:
+      - "No updated/modified field read in the code (url, confidence_level, discovered_date, ip_info); docs not readable"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered on created_date_start (client_api.py:84); mutability
+        unknown so graded as mutable: the created filter does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Documentation not readable; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: threat
+    main_artefact: indicator
+    stream_signal: "ZVELO_COLLECTIONS contains threat, separate endpoint /v1/threat, src/connector/client_api.py:29-33"
+    enabled_by: ZVELO_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.zvelo.io/v1/threat"
+        role: listing
+        ref: "src/connector/client_api.py:92"
+    enrich_endpoints:
+      - method: POST
+        url: "https://oauth.zvelo.io/oauth/token"
+        purpose: OAuth bearer token
+        ref: "src/connector/client_api.py:48"
+    record_mutability: unknown
+    mutability_evidence:
+      - "No updated/modified field read in the code (ioc, ioc_type, threat_type, malware_family, confidence_level, discovered_date, ip_info); docs not readable"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered on created_date_start (client_api.py:84); mutability
+        unknown so graded as mutable: the created filter does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/connector/client_api.py:84"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Documentation not readable; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.zvelo.io/
+    found_in: "README.md:35"
+    reachable: true
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Are zvelo IOC records mutable, and does the API offer an updated-date filter (for example updated_date_start)?
+  - Is there a lookup of one IOC by id, or an ids-only listing? docs.zvelo.io could not be read.
+  - Format, inclusivity and timezone of created_date_start, and any result cap or lookback limit.

@@ -1,0 +1,494 @@
+schema_version: 4
+connector:
+  name: ctm360-hackerview-feed
+  path: external-import/ctm360-hackerview-feed
+  data_source: CTM360 HackerView (hackerview.ctm360.com), External Attack Surface Management platform
+  provider_class: Ctm360HackerviewFeedStixDataProvider
+  summary: >-
+    Pulls the customer's attack-surface data from the CTM360 HackerView REST API
+    v2: security issues (filtered by first_seen) and resolved issues (filtered by
+    from_date) become case incidents, vulnerabilities, system identities, notes,
+    attack patterns (CWE) and software; domain, host and IP assets are re-read in
+    full every run as system identities. A background thread polls each issue by
+    id to update the status label of its case.
+
+manifest:
+  title: CTM360 HackerView Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Attack Surface Management]
+  declared_data_types:
+    # The manifest names data categories, not STIX types; the mapping below is
+    # the closest STIX/OpenCTI type for each category.
+    - type: case-incident
+      as_stated: security issues
+    - type: note
+      as_stated: resolved issues
+    - type: identity
+      as_stated: domain assets, hostname assets, and IP address assets
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/ctm360_hv_client/api_client.py:174"
+  refresh: |
+    The three asset listings (/api/v2/assets/domain, /host, /ip_address) have no
+    filter and are re-read in full (paged, size=100) at every run, every
+    CONNECTOR_DURATION_PERIOD (default 24 h, src/connector/settings.py:25-28,
+    src/connector/connector.py:54-57,133-181). No ETag, Last-Modified or version
+    check; deduplication relies on the deterministic identity ids
+    (src/connector/converter_to_stix.py:608,626,646). Payload size unknown
+    (depends on the customer's attack surface).
+  rationale: |
+    The main data (issues and resolved issues) come from paged JSON listings
+    (page/size, src/ctm360_hv_client/api_client.py:95-131) filtered on the
+    server by first_seen=<last_run> (src/ctm360_hv_client/api_client.py:137-146,
+    src/connector/connector.py:103) and from_date=<last_run>
+    (src/ctm360_hv_client/api_client.py:148-160, src/connector/connector.py:119),
+    returning full records read directly by the converter: incremental_listing.
+    The asset listings take no filter and are re-read entirely each run:
+    flat_file (paged). GET /api/v2/issues/{ticket_id}
+    (src/ctm360_hv_client/api_client.py:174-186) returns one issue; it is used
+    only by the background CaseStatusTracker to refresh the status of issues
+    already imported (src/connector/case_status_tracker.py:129).
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/ctm360_hv_client/api_client.py:14"
+  retries: |
+    Up to 3 attempts (src/ctm360_hv_client/api_client.py:21,42) with linear
+    backoff 5 s x attempt on HTTP 5xx, connection errors and timeouts
+    (src/ctm360_hv_client/api_client.py:65-84); HTTP 429 consumes one of the 3
+    attempts (src/ctm360_hv_client/api_client.py:51-61).
+  timeouts: "60 s per request, src/ctm360_hv_client/api_client.py:48"
+  rate_limiting: |
+    Reactive only: on HTTP 429 sleeps for Retry-After (seconds) or the linear
+    backoff (src/ctm360_hv_client/api_client.py:24-37,51-61).
+  proxy: "none (requests honours the standard HTTP(S)_PROXY environment variables, nothing configured in code)"
+  ssl_verification: "always on, hard-coded, src/ctm360_hv_client/api_client.py:20"
+  references:
+    - "src/ctm360_hv_client/api_client.py:18-19"
+    - "src/ctm360_hv_client/api_client.py:48"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `api-key: <CTM360_HACKERVIEW_FEED_API_KEY>` set on the requests session (src/ctm360_hv_client/api_client.py:19)."
+  secret_settings: [CTM360_HACKERVIEW_FEED_API_KEY]
+  references:
+    - "src/ctm360_hv_client/api_client.py:19"
+    - "src/connector/settings.py:36-38"
+    - "src/connector/connector.py:19"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CTM360 HackerView (EASM platform) customer account; plan names and prices not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: "subscription_link is null"
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: "A valid CTM360 HackerView API key is required."
+      reference: "README.md:68"
+    - source: readme
+      statement: "HackerView monitors an organisation's internet-facing attack surface (the data is about the customer's own assets)"
+      reference: "README.md:13-17"
+    - source: settings
+      statement: "CTM360_HACKERVIEW_FEED_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:36-38"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the README requires a
+    HackerView API key; the data are the findings of a commercial EASM service
+    about the customer's own attack surface. No free tier is mentioned. No
+    vendor pricing or terms page is linked from the connector, hence medium
+    confidence.
+
+settings:
+  - name: CTM360_HACKERVIEW_FEED_API_BASE_URL
+    default: https://hackerview.ctm360.com
+    purpose: Base URL of the HackerView API
+    reference: "src/connector/settings.py:32-35"
+  - name: CTM360_HACKERVIEW_FEED_API_KEY
+    default: null
+    purpose: API key sent in the api-key header (secret)
+    reference: "src/connector/settings.py:36-38"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Period of helper.schedule_process
+    reference: "src/connector/settings.py:25-28, src/connector/connector.py:23,54-57"
+  - name: CTM360_HACKERVIEW_FEED_IMPORT_ISSUES
+    default: true
+    purpose: Enables endpoint 1 (issues)
+    reference: "src/connector/settings.py:39-42, src/connector/connector.py:100"
+  - name: CTM360_HACKERVIEW_FEED_IMPORT_RESOLVED_ISSUES
+    default: true
+    purpose: Enables endpoint 2 (resolved issues)
+    reference: "src/connector/settings.py:43-46, src/connector/connector.py:116"
+  - name: CTM360_HACKERVIEW_FEED_IMPORT_DOMAIN_ASSETS
+    default: true
+    purpose: Enables endpoint 3 (domain assets)
+    reference: "src/connector/settings.py:47-50, src/connector/connector.py:133"
+  - name: CTM360_HACKERVIEW_FEED_IMPORT_HOST_ASSETS
+    default: true
+    purpose: Enables endpoint 4 (host assets)
+    reference: "src/connector/settings.py:51-54, src/connector/connector.py:150"
+  - name: CTM360_HACKERVIEW_FEED_IMPORT_IP_ASSETS
+    default: true
+    purpose: Enables endpoint 5 (IP assets)
+    reference: "src/connector/settings.py:55-58, src/connector/connector.py:167"
+  - name: CTM360_HACKERVIEW_FEED_ENABLE_STATUS_TRACKING
+    default: true
+    purpose: Starts the background thread polling endpoint 6 for each tracked issue
+    reference: "src/connector/settings.py:63-66, src/connector/connector.py:37-46"
+  - name: CTM360_HACKERVIEW_FEED_STATUS_POLL_INTERVAL
+    default: PT1H
+    purpose: Wait between two status polling cycles of the tracker
+    reference: "src/connector/settings.py:59-62, src/connector/connector.py:41-43"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/issues"
+      parameters:
+        - "first_seen=<state.last_run, %Y-%m-%dT%H:%M:%SZ> (omitted on the first run)"
+        - "size=100"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List active security issues first seen since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:137-146"
+        - "src/connector/connector.py:103"
+      response:
+        format: json
+        description: |
+          Object with "issues" (array) and "count" (src/ctm360_hv_client/api_client.py:89-90,114);
+          HTTP 204 is treated as empty (src/ctm360_hv_client/api_client.py:49-50).
+          Many fields are nested in "meta" and flattened by the converter
+          (src/connector/converter_to_stix.py:58-93). Fields read: ticket_id,
+          issue_name, severity, cve_id, cwe (list of {cwe_id, cwe_detail}),
+          issue_category, issue_type, potential_attack_type, potential_impact,
+          status, progress_status, domain, host, asset, asset_type, resolved_ip,
+          technologies, environments, brand, discovery_source, hackerview_link,
+          first_seen, last_updated (src/connector/converter_to_stix.py:143-196,411).
+          Issues without ticket_id are skipped (src/connector/converter_to_stix.py:169-174).
+        schema: |
+          {"issues": [{"ticket_id": "str", "issue_name": "str", "severity": "str",
+            "cve_id": "str", "cwe": [{"cwe_id": "CWE-79", "cwe_detail": "str"}],
+            "issue_category": ["str"], "issue_type": "str|list",
+            "potential_attack_type": ["str"], "potential_impact": ["str"],
+            "status": "str", "progress_status": "str", "hackerview_link": "url",
+            "last_updated": "str",
+            "meta": {"domain": "str", "host": "str", "resolved_ip": "str",
+                     "asset": "str", "asset_type": "str", "technologies": ["str"],
+                     "environments": ["str"], "first_seen": "str", "brand": "str",
+                     "discovery_source": "str"}}],
+           "count": 0}
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: CTM360_HACKERVIEW_FEED_IMPORT_ISSUES and cve_id present
+          built_at: ["src/connector/converter_to_stix.py:241"]
+        - type: identity
+          condition: "identity_class system, when host, domain, asset or resolved_ip is present"
+          built_at: ["src/connector/converter_to_stix.py:268"]
+        - type: note
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:308"]
+        - type: attack-pattern
+          condition: one per CWE id in cwe (list)
+          built_at: ["src/connector/converter_to_stix.py:343"]
+        - type: software
+          condition: one per technology
+          built_at: ["src/connector/converter_to_stix.py:383"]
+        - type: relationship
+          condition: "identity has vulnerability; vulnerability related-to attack-pattern; identity related-to software"
+          built_at:
+            - "src/connector/converter_to_stix.py:282"
+            - "src/connector/converter_to_stix.py:362"
+            - "src/connector/converter_to_stix.py:390"
+        - type: case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:451-467"]
+    - id: 2
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/resolved_issues"
+      parameters:
+        - "from_date=<state.last_run> (omitted on the first run)"
+        - "size=100"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List issues resolved since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:148-160"
+        - "src/connector/connector.py:119"
+      response:
+        format: json
+        description: |
+          Same structure as endpoint 1 ("issues" or "data" array, "count").
+          Fields read: ticket_id, issue_name, severity, cve_id, domain, host,
+          resolved_ip, hackerview_link, first_seen, last_updated
+          (src/connector/converter_to_stix.py:493-503).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: CTM360_HACKERVIEW_FEED_IMPORT_RESOLVED_ISSUES and cve_id present (label "resolved")
+          built_at: ["src/connector/converter_to_stix.py:520"]
+        - type: identity
+          condition: "identity_class system, when host, domain or resolved_ip is present"
+          built_at: ["src/connector/converter_to_stix.py:551"]
+        - type: relationship
+          condition: "identity has vulnerability"
+          built_at: ["src/connector/converter_to_stix.py:561"]
+        - type: note
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:584"]
+    - id: 3
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/domain"
+      parameters: ["size=100", "page=1..n"]
+      pagination: page_number
+      purpose: List all genuine domain assets of the organisation
+      access_pattern: flat_file
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:162-164"
+        - "src/connector/connector.py:136"
+      response:
+        format: json
+        description: |
+          "issues" or "data" array (src/ctm360_hv_client/api_client.py:87-93);
+          each item is a dict with "domain" or a bare string
+          (src/connector/converter_to_stix.py:605).
+        schema: |
+          {"data": [{"domain": "example.com"}], "count": 0}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: "CTM360_HACKERVIEW_FEED_IMPORT_DOMAIN_ASSETS; identity_class system"
+          built_at: ["src/connector/converter_to_stix.py:609"]
+    - id: 4
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/host"
+      parameters: ["size=100", "page=1..n"]
+      pagination: page_number
+      purpose: List all genuine hostname assets of the organisation
+      access_pattern: flat_file
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:166-168"
+        - "src/connector/connector.py:153"
+      response:
+        format: json
+        description: |
+          "issues" or "data" array; each item is a dict with "host" or a bare
+          string (src/connector/converter_to_stix.py:623).
+        schema: |
+          {"data": [{"host": "www.example.com"}], "count": 0}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: "CTM360_HACKERVIEW_FEED_IMPORT_HOST_ASSETS; identity_class system"
+          built_at: ["src/connector/converter_to_stix.py:627"]
+    - id: 5
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/ip_address"
+      parameters: ["size=100", "page=1..n"]
+      pagination: page_number
+      purpose: List all IP address assets of the organisation
+      access_pattern: flat_file
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:170-172"
+        - "src/connector/connector.py:170"
+      response:
+        format: json
+        description: |
+          "issues" or "data" array; each item is a dict with "ip_address" or a
+          bare string (src/connector/converter_to_stix.py:641-643).
+        schema: |
+          {"data": [{"ip_address": "192.0.2.1"}], "count": 0}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: "CTM360_HACKERVIEW_FEED_IMPORT_IP_ASSETS; identity_class system"
+          built_at: ["src/connector/converter_to_stix.py:647"]
+    - id: 6
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/issues/{ticket_id}"
+      parameters: ["ticket_id (path, URL-quoted)"]
+      pagination: none
+      purpose: Read one issue to follow its status and progress_status (background CaseStatusTracker)
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:174-186"
+        - "src/connector/case_status_tracker.py:129"
+      response:
+        format: json
+        description: |
+          The issue as the first item of "issues", or under "data", or the issue
+          object itself (src/ctm360_hv_client/api_client.py:179-186). Only status
+          and progress_status are read (src/connector/case_status_tracker.py:134-135).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 7
+      method: GET
+      url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/issues"
+      parameters: ["size=1"]
+      pagination: none
+      purpose: Connectivity check at the start of each run (the run is skipped on failure)
+      access_pattern: auxiliary
+      called_from:
+        - "src/ctm360_hv_client/api_client.py:133-135"
+        - "src/connector/connector.py:66"
+      response:
+        format: json
+        description: Response ignored.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4, 5]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest only names data categories ("security issues, resolved issues,
+  domain assets, hostname assets, and IP address assets",
+  __metadata__/connector_manifest.json:4-5); the declared types above are the
+  closest mapping. Assets are modelled as identity objects of class "system"
+  (src/connector/converter_to_stix.py:601-655), not as domain-name / ipv4-addr
+  observables, as the README states (README.md:36). vulnerability,
+  attack-pattern (one per CWE, with a CWE id used as x_mitre_id,
+  src/connector/converter_to_stix.py:340-342), software and relationship are
+  produced but not named in the manifest (the README lists them, README.md:33-42).
+  The case-incident is a pycti CustomObjectCaseIncident shipped in the bundle
+  (src/connector/converter_to_stix.py:467); the status tracker later edits its
+  "status:" label through the OpenCTI API (src/connector/case_status_tracker.py:171-197).
+  Resolved issues produce no case-incident, and their note references only the
+  author (src/connector/converter_to_stix.py:591).
+  Objects are not deduplicated by id before bundling (src/connector/connector.py:190-202):
+  a CVE, system or CWE shared by several issues, or present in both issues and
+  resolved issues, appears several times with different content.
+  The author identity (src/connector/converter_to_stix.py:12-20) is excluded.
+
+state:
+  stored: |
+    {"last_run": "2026-01-01T00:00:00Z" (start time of the last successful
+    cycle, %Y-%m-%dT%H:%M:%SZ), "tracked_cases": {"<ticket_id>":
+    {"case_incident_id": "case-incident--<uuid>" (deterministic STIX id),
+    "last_known_status": "<status>[:<progress_status>]", "registered_at":
+    "<timestamp>"}}}. Written under a shared lock; tracked entries are removed
+    when the status becomes terminal (resolved, closed, completed, fixed,
+    false_positive).
+  references:
+    - "src/connector/connector.py:86-88"
+    - "src/connector/connector.py:227-230"
+    - "src/connector/case_status_tracker.py:69-94"
+    - "src/connector/case_status_tracker.py:158-169"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (issues: first_seen cursor, resolved_issues: from_date cursor)"
+    rationale: |
+      Both issue listings take a server-side date filter, so datetime cursors
+      fit; one per listing avoids losing a window when only one of them fails
+      (today a single last_run is advanced even on partial failure,
+      src/connector/connector.py:218-230). The asset listings have no filter and
+      need no cursor (full re-read, or a set of already-seen asset values if
+      only new assets are wanted).
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5]
+    id_field: |
+      ticket_id for issues and resolved issues (prefixed with the category, since
+      a ticket appears in both); the asset value (domain, host, ip_address) for
+      assets.
+    next_cursor: |
+      Start time of the poll, per issue listing, set only when that listing
+      succeeded completely (or the highest first_seen / resolution date seen,
+      if the API exposes it).
+  extract:
+    endpoints: [6]
+    description: |
+      For issues, GET /api/v2/issues/{ticket_id} (endpoint 6) returns one issue
+      and can serve extract; the listing already returns full records, so the
+      cached record can be used instead. Resolved issues and assets have no
+      per-id endpoint in the code: extract returns the cached record (an asset
+      is just its value).
+  native_data_model: |
+    HackerViewIssue (ticket_id, issue_name, severity, cve_id, cwe: list[Cwe],
+    issue_category, issue_type, potential_attack_type, potential_impact,
+    status, progress_status, hackerview_link, first_seen, last_updated, meta:
+    IssueMeta(domain, host, resolved_ip, asset, asset_type, technologies,
+    environments, brand, discovery_source, ...)), a resolved flag or a
+    separate HackerViewResolvedIssue, and HackerViewAsset(kind: domain | host |
+    ip_address, value). No model exists in the code (plain dicts).
+  contract_gaps:
+    - The CaseStatusTracker background thread polls endpoint 6 for every tracked issue and edits labels on existing case incidents through the OpenCTI API (src/connector/case_status_tracker.py:96-197); it re-reads already imported elements and has no place in poll_new_ids / extract.
+    - The three asset listings are re-read in full every run with no server-side filter.
+    - Issues are filtered on first_seen, so later status changes of an issue never come back through the listing; only the tracker follows them.
+    - Several independent streams share one last_run today, and the state also holds the tracker's tracked_cases map.
+    - Resolved issues and assets have no lookup by id.
+
+documentation:
+  urls:
+    - url: https://hackerview.ctm360.com
+      found_in: "README.md:4"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The only URL is the platform / API base URL (also the default of
+    CTM360_HACKERVIEW_FEED_API_BASE_URL), so it was not fetched. No public API
+    documentation link is present in the connector. The CWE URLs built for
+    attack patterns (src/connector/converter_to_stix.py:352) are external
+    references, not called endpoints.
+
+open_questions:
+  - Where is the HackerView API v2 documentation (first_seen and from_date semantics and accepted date format, page numbering, response keys, sort order, a lookup by id for resolved issues)?
+  - "Bug: last_run is advanced when only some categories failed (src/connector/connector.py:218-230), so the failed issue listing loses that time window."
+  - "On the first run no first_seen / from_date is sent (src/ctm360_hv_client/api_client.py:143-146,155-159), so the whole history is fetched; is this intended?"
+  - "Bug: objects are not deduplicated by id before bundling (src/connector/connector.py:190-202); the same vulnerability, system identity or attack pattern can appear several times in one bundle with different descriptions and scores (e.g. a CVE both in an active and a resolved issue)."
+  - "Bug: when first_seen is missing or unparseable, normalize_timestamp falls back to the current time (src/connector/utils.py), so CaseIncident.generate_id(name, created=first_seen) (src/connector/converter_to_stix.py:451) yields a new case-incident id on each import of the issue."
+  - "The tracker passes the deterministic STIX id (case-incident--...) to stix_domain_object.add_label / remove_label (src/connector/case_status_tracker.py:179-188); does the platform resolve standard ids there, and what happens if the bundle was not yet ingested when the tracker runs?"
+  - Is there any trial or free tier of the HackerView API, and what are the terms of use of the exported data?

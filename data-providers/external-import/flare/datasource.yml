@@ -1,0 +1,350 @@
+schema_version: 4
+connector:
+  name: flare
+  path: external-import/flare
+  data_source: Flare (flare.io) Firework API
+  provider_class: FlareStixDataProvider
+  summary: >-
+    Lists Flare events of a tenant (or of one identifier group) imported since
+    the last run, fetches each event's activity detail by uid, and imports it as
+    a STIX incident with related observables (emails, user accounts, IPs,
+    domains, URLs) and the stealer malware family.
+
+manifest:
+  title: Flare
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: Each event is imported as a STIX Incident
+    - type: email-addr
+      as_stated: EmailAddress
+    - type: user-account
+      as_stated: UserAccount
+    - type: ipv4-addr
+      as_stated: IPv4Address
+    - type: domain-name
+      as_stated: DomainName
+    - type: url
+      as_stated: URL
+    - type: relationship
+      as_stated: linked to its relevant observables via `related-to` relationships
+    - type: malware
+      as_stated: stealer logs from infected devices (with associated malware family)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/flare_client/api_client.py:83-85"
+  refresh: null
+  rationale: |
+    `POST /firework/v4/events/tenant/_search` (or
+    `/firework/v4/events/identifier_groups/{id}/_search`) is filtered on the
+    server by `imported_after`, `type` and `severity` and paged with an opaque
+    `from`/`next` token through flareio's `scroll`
+    (src/flare_client/api_client.py:26-30,42-68). Its items only carry metadata
+    (uid, severity, matched_at, tenant metadata); the full event is then
+    fetched by uid with `GET /firework/v2/activities/{uid}`
+    (src/flare_client/api_client.py:83-92). The listing + lookup pair maps
+    directly onto poll_new_ids + extract.
+
+client:
+  library: flareio
+  library_version: "flareio==1.2.7 (src/requirements.txt:1), requests-based"
+  wrapper: "src/flare_client/api_client.py:11"
+  retries: |
+    Activity detail: 3 attempts with a 1 s sleep on any exception
+    (src/flare_client/api_client.py:72-73,127-137); after 3 failures the event
+    is silently dropped. Search: none in the connector (flareio internals
+    unknown).
+  timeouts: "none set in the connector (flareio defaults unknown)"
+  rate_limiting: "0.25 s sleep after each search page (src/flare_client/api_client.py:57); none between detail calls"
+  proxy: "none in the connector (requests environment variables may apply through flareio)"
+  ssl_verification: "default, not configurable"
+  references:
+    - "src/flare_client/api_client.py:21-25"
+    - "src/flare_client/api_client.py:52-56"
+    - "src/flare_client/api_client.py:83-85"
+
+authentication:
+  mechanism: other
+  details: |
+    The API key (and optional tenant id) is given to flareio.FlareApiClient
+    (src/flare_client/api_client.py:21-25), which handles authentication
+    itself; the connector code does not show the exchange. flareio is known to
+    exchange the API key for a short-lived bearer token (POST /tokens/generate)
+    and send it as `Authorization: Bearer`; to confirm against flareio 1.2.7.
+  secret_settings: [FLARE_API_KEY]
+  references: ["src/connector/settings.py:36-38", "src/flare_client/api_client.py:21-25"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Flare platform subscription (tenant with monitored identifiers)
+  data_terms: "Flare Platform Terms of Service (content not reviewed)"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: Flare API Key."
+      reference: "README.md:22"
+    - source: settings
+      statement: "Mandatory FLARE_API_KEY; FLARE_TENANT_ID / FLARE_IDENTIFIER_GROUP_ID refer to a customer tenant."
+      reference: "src/connector/settings.py:36-57"
+    - source: vendor_page
+      statement: "Commercial platform offering a free trial and demos; no pricing page or free tier; links a Terms of Service page."
+      reference: https://flare.io
+  pricing_url: null
+  terms_url: https://flare.io/learn/resources/blog/legal-document/flare-platform-terms-of-services/
+  rationale: |
+    The manifest says Commercial, the API is tenant-based, and the vendor site
+    only offers a time-limited free trial (not a free tier). Confidence medium
+    because no pricing page states it explicitly.
+
+settings:
+  - name: FLARE_API_KEY
+    default: null
+    purpose: API key given to flareio
+    reference: "src/connector/settings.py:36"
+  - name: FLARE_API_DOMAIN
+    default: api.flare.io
+    purpose: API domain (FLARE_API_BASE_URL is deprecated in its favour)
+    reference: "src/connector/settings.py:40-49"
+  - name: FLARE_TENANT_ID
+    default: null
+    purpose: Tenant id given to flareio
+    reference: "src/connector/settings.py:50"
+  - name: FLARE_IDENTIFIER_GROUP_ID
+    default: null
+    purpose: When set, search the identifier group feed instead of the tenant feed
+    reference: "src/connector/settings.py:54"
+  - name: FLARE_EVENT_TYPES
+    default: stealer_log,domain,ransomleak,leak
+    purpose: Sent as filters.type
+    reference: "src/connector/settings.py:58"
+  - name: FLARE_EVENT_ACTIONS
+    default: "[]"
+    purpose: Client-side filter on ignored / remediated events after the detail call
+    reference: "src/connector/settings.py:62"
+  - name: FLARE_SEVERITIES
+    default: "[]"
+    purpose: Sent as filters.severity (list)
+    reference: "src/connector/settings.py:66"
+  - name: FLARE_LOOKBACK_DAYS
+    default: "30"
+    purpose: imported_after on the first run
+    reference: "src/connector/settings.py:70"
+  - name: FLARE_TLP_LEVEL
+    default: white
+    purpose: Marking of the objects (transform only)
+    reference: "src/connector/settings.py:74"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:29"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "https://{FLARE_API_DOMAIN}/tokens/generate (inside flareio, not in the connector code)"
+      parameters: ["tenant_id (optional)"]
+      pagination: none
+      purpose: Exchange the API key for a bearer token (assumed flareio behaviour)
+      access_pattern: auxiliary
+      called_from: ["src/flare_client/api_client.py:21-25"]
+      response:
+        format: json
+        description: Token handled by flareio; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "https://{FLARE_API_DOMAIN}/firework/v4/events/tenant/_search, or /firework/v4/events/identifier_groups/{FLARE_IDENTIFIER_GROUP_ID}/_search"
+      parameters:
+        - "from: opaque cursor (null on the first page, then `next`)"
+        - "filters.type: FLARE_EVENT_TYPES"
+        - "filters.severity: FLARE_SEVERITIES (list)"
+        - "filters.imported_after: last_run or now - FLARE_LOOKBACK_DAYS (%Y-%m-%dT%H:%M:%S.%fZ)"
+      pagination: cursor_token
+      purpose: List events imported since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/flare_client/api_client.py:52-56", "src/connector/connector.py:58-63"]
+      response:
+        format: json
+        description: |
+          {"items": [...], "next": "<token>"}. Per item, the connector reads
+          metadata.uid, and copies `metadata` (severity, matched_at) and
+          `tenant_metadata` (severity original/override, notes) onto the
+          detail payload (src/flare_client/api_client.py:59-71,92-95).
+        schema: |
+          {"items": [{"metadata": {"uid": "...", "severity": "high", "matched_at": "..."},
+                      "tenant_metadata": {"severity": {"original": "...", "override": null}, "notes": "..."}}],
+           "next": "..."}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://{FLARE_API_DOMAIN}/firework/v2/activities/{uid}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the full activity of one event
+      access_pattern: lookup_by_id
+      called_from: ["src/flare_client/api_client.py:83-85"]
+      response:
+        format: json
+        description: |
+          {"activity": {...}}. Fields read: header.remediated_at,
+          header.ignored_at (action filter), data.uid, data.index (event type),
+          data.metadata.flare_url, data.metadata.estimated_created_at; by type:
+          stealer_log/bot data.features.emails/usernames/ip_addresses and
+          data.malware_information.malware_family; leak/leaked_credential
+          data.id and data.identity_name; domain/lookalike
+          data.identifier_domain[0] and data.name; ransomleak/document data.url
+          or data.response_url, data.docmeta.title, data.victim_metadata.
+        schema: |
+          {"activity": {"header": {"remediated_at": null, "ignored_at": null},
+                        "data": {"uid": "...", "index": "stealer_log",
+                                 "metadata": {"flare_url": "...", "estimated_created_at": "..."},
+                                 "features": {"emails": [], "usernames": [], "ip_addresses": []},
+                                 "malware_information": {"malware_family": "..."}}}}
+        existing_model: "src/connector/events.py:14-129 (dataclasses BaseEvent, StealerLogEvent, RansomleakEvent, LookalikeDomainEvent, LeakedCredentialEvent)"
+      data_types:
+        - type: incident
+          condition: "supported event types only (leak, leaked_credential, stealer_log, bot, domain, lookalike, ransomleak, document)"
+          built_at: ["src/connector/converter_to_stix.py:84-112"]
+        - type: email-addr
+          condition: "stealer_log/bot emails; leak when the identity looks like an email"
+          built_at: ["src/connector/converter_to_stix.py:150", "src/connector/converter_to_stix.py:183"]
+        - type: user-account
+          condition: "stealer_log/bot usernames; leak when the identity is not an email"
+          built_at: ["src/connector/converter_to_stix.py:157", "src/connector/converter_to_stix.py:185"]
+        - type: ipv4-addr
+          condition: stealer_log/bot ip_addresses
+          built_at: ["src/connector/converter_to_stix.py:54"]
+        - type: ipv6-addr
+          condition: stealer_log/bot ip_addresses
+          built_at: ["src/connector/converter_to_stix.py:56"]
+        - type: malware
+          condition: stealer_log/bot with malware_family
+          built_at: ["src/connector/converter_to_stix.py:171-175"]
+        - type: domain-name
+          condition: domain/lookalike
+          built_at: ["src/connector/converter_to_stix.py:190", "src/connector/converter_to_stix.py:194"]
+        - type: url
+          condition: ransomleak/document with url
+          built_at: ["src/connector/converter_to_stix.py:199"]
+        - type: relationship
+          condition: "one related-to per observable (and malware) to the incident"
+          built_at: ["src/connector/converter_to_stix.py:204-214"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  ipv6-addr is built (src/connector/converter_to_stix.py:56) but not declared.
+  malware is only implied by the manifest ("with associated malware family").
+  The search items (endpoint 2) contribute severity, matched_at and notes to
+  the incident but build nothing on their own. The Flare author identity
+  (src/main.py:24-30) and the TLP marking are left out. Other Flare event types
+  raise UnsupportedEventTypeError and are skipped (src/connector/events.py:144-147).
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 datetime, UTC>"}: datetime.now() at the end of a
+    successful run (src/connector/connector.py:66); on the first run,
+    imported_after = now - FLARE_LOOKBACK_DAYS (src/connector/connector.py:41-49).
+  references: ["src/connector/connector.py:40-66"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing filters on `imported_after`, and the connector already stores
+      a datetime. It should be the time the poll started (not the end of the
+      run) to avoid missing events imported during the run. The opaque `next`
+      token could be an alternative if Flare keeps it valid across runs (unknown).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: metadata.uid
+    next_cursor: |
+      The time at which the search was started (UTC), or the max imported_at of
+      the listed items if the API returns it (the code does not read it).
+  extract:
+    endpoints: [1, 3]
+    description: |
+      `GET /firework/v2/activities/{uid}`, then merge the search item's
+      `metadata` and `tenant_metadata` (severity, matched_at, notes), which are
+      not in the detail payload. The ignored/remediated filter is applied on the
+      detail header.
+  native_data_model: |
+    FlareEvent: activity detail (header, data) plus the search item's
+    metadata / tenant_metadata, parsed into the existing per-type dataclasses
+    (src/connector/events.py: StealerLogEvent, LeakedCredentialEvent,
+    LookalikeDomainEvent, RansomleakEvent).
+  contract_gaps:
+    - "extract needs data only present in the listing item (severity, matched_at, tenant notes): poll_new_ids must pass them along or extract must re-query."
+    - "The event_actions filter needs the detail payload, so it cannot be applied in poll_new_ids."
+
+documentation:
+  urls:
+    - url: https://flare.io
+      found_in: "__metadata__/connector_manifest.json:4"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: "No API documentation link in the connector; the vendor home page links none either."
+
+open_questions:
+  - "Bug: the cursor is set to now at the END of the run (src/connector/connector.py:66), so events imported into Flare while the run was paging are skipped on the next run."
+  - "Bug: an event whose detail fails 3 times is silently dropped (src/flare_client/api_client.py:127-137) while the cursor moves on."
+  - "Bug: with FLARE_EVENT_ACTIONS=ignored,remediated, the elif chain (src/flare_client/api_client.py:112-123) keeps only ignored events, instead of ignored OR remediated (or AND)."
+  - "Bug: when estimated_created_at is missing or unparsable, parse_timestamp falls back to now (src/connector/converter_to_stix.py:122-130), so the incident id (Incident.generate_id(name, created)) changes on every import and creates duplicates."
+  - "Empty usernames are not filtered for stealer logs (src/connector/converter_to_stix.py:155-159), unlike emails and IPs."
+  - "Confirm how flareio 1.2.7 authenticates (token endpoint, renewal) and whether it retries or sets timeouts."
+  - "Does the search item expose an imported_at timestamp usable as a precise cursor, and does the `next` token stay valid across runs?"
+  - "Public API documentation URL for the Firework v4 search and v2 activities endpoints."

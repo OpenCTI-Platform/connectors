@@ -1,0 +1,359 @@
+schema_version: 4
+connector:
+  name: cofense-threathq
+  path: external-import/cofense-threathq
+  data_source: Cofense ThreatHQ (Cofense Intelligence API, www.threathq.com/apiv1)
+  provider_class: CofenseThreathqStixDataProvider
+  summary: >-
+    Reads the ThreatHQ threat changelog (threat/updates) from a server-side position
+    token, then fetches each threat's malware details (and optionally its PDF) and
+    converts them into a STIX report with URL, domain, IPv4, email-addr, file,
+    email-message observables and sector identities.
+
+manifest:
+  title: Cofense ThreatHQ
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Email Security, Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: phishing campaign reports / intelligence reports
+    - type: url
+      as_stated: URLs
+    - type: domain-name
+      as_stated: Domain Names
+    - type: ipv4-addr
+      as_stated: IPv4 Addresses
+    - type: file
+      as_stated: Files (with MD5, SHA-1, SHA-256, SHA-512 hashes)
+    - type: email-message
+      as_stated: Email Messages (subjects)
+    - type: identity
+      as_stated: Targeted sectors (NAICS codes)
+    - type: indicator
+      as_stated: malware indicators
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/services/client_api.py:99"
+  refresh: null
+  rationale: |
+    POST threat/updates (src/connector/services/client_api.py:74-97) is filtered on the
+    server by `timestamp` on the first run and by the opaque `position` token afterwards;
+    it returns a changelog of threat ids plus `nextPosition`
+    (src/connector/connector.py:171-173). Each threatId is then fetched with
+    GET threat/malware/{threatId} (src/connector/services/client_api.py:99-102), a
+    lookup by id, called from src/connector/connector.py:220. The PDF
+    (t3/malware/{threatId}/pdf) is an auxiliary enrichment of the same threat
+    (src/connector/services/client_api.py:104-122).
+
+client:
+  library: aiohttp
+  library_version: "~=3.14.1"
+  wrapper: "src/connector/services/client_api.py:8"
+  retries: "tenacity, stop_after_attempt(COFENSE_THREATHQ_API_RETRY, default 5), wait_exponential_jitter(initial=1, max=COFENSE_THREATHQ_API_BACKOFF, exp_base=2, jitter=1), src/connector/services/client_api.py:53-58"
+  timeouts: "none set, aiohttp default ClientTimeout (300 s total), src/connector/services/client_api.py:60"
+  rate_limiting: "leaky bucket `limiter.Limiter(rate=COFENSE_THREATHQ_API_LEAKY_BUCKET_RATE, capacity=COFENSE_THREATHQ_API_LEAKY_BUCKET_CAPACITY)`, src/connector/services/client_api.py:24-28 and 71"
+  proxy: "environment variables (HTTP_PROXY/HTTPS_PROXY) via ClientSession(trust_env=True), src/connector/services/client_api.py:60-62"
+  ssl_verification: "default (verified), not configurable, src/connector/services/client_api.py:60"
+  references:
+    - "src/connector/services/client_api.py:44-72"
+    - "src/connector/services/client_api.py:74"
+    - "src/connector/services/client_api.py:99"
+    - "src/connector/services/client_api.py:104"
+
+authentication:
+  mechanism: basic
+  details: "HTTP Basic auth with the token user as login and the token password as password (aiohttp.BasicAuth), on every request."
+  secret_settings: [COFENSE_THREATHQ_TOKEN_USER, COFENSE_THREATHQ_TOKEN_PASSWORD]
+  references: ["src/connector/services/client_api.py:20-23", "src/connector/settings.py:43-48"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Cofense ThreatHQ / Cofense Intelligence subscription with API access"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"Cofense ThreatHQ subscription with API access" listed in requirements'
+      reference: "README.md:46"
+    - source: readme
+      statement: '"Subscription Required: Cofense ThreatHQ requires a paid subscription for API access"; API docs "for existing customers"'
+      reference: "README.md:239-240"
+    - source: settings
+      statement: "Mandatory COFENSE_THREATHQ_TOKEN_USER / COFENSE_THREATHQ_TOKEN_PASSWORD credentials, no default"
+      reference: "src/connector/settings.py:43-48"
+    - source: vendor_page
+      statement: "Home page offers only 'Get a Demo' / 'Request A Demo', no public pricing or free trial"
+      reference: "https://cofense.com/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial) and README (paid subscription required) agree; the API needs
+    customer credentials and the vendor site exposes no free tier. Data terms are not
+    stated in the connector; the default TLP is AMBER+STRICT (src/connector/settings.py:81-84).
+
+settings:
+  - name: COFENSE_THREATHQ_API_BASE_URL
+    default: https://www.threathq.com/apiv1/
+    purpose: API base URL, endpoint paths are appended to it
+    reference: "src/connector/settings.py:53-56"
+  - name: COFENSE_THREATHQ_TOKEN_USER
+    default: null
+    purpose: Basic auth login
+    reference: "src/connector/settings.py:43-45"
+  - name: COFENSE_THREATHQ_TOKEN_PASSWORD
+    default: null
+    purpose: Basic auth password
+    reference: "src/connector/settings.py:46-48"
+  - name: COFENSE_THREATHQ_IMPORT_START_DATE
+    default: P30D
+    purpose: "Start date, sent as `timestamp` (epoch seconds) to threat/updates when there is no stored position"
+    reference: "src/connector/settings.py:49-52"
+  - name: COFENSE_THREATHQ_API_LEAKY_BUCKET_RATE
+    default: "10"
+    purpose: Requests per second of the leaky bucket
+    reference: "src/connector/settings.py:57-60"
+  - name: COFENSE_THREATHQ_API_LEAKY_BUCKET_CAPACITY
+    default: "10"
+    purpose: Leaky bucket capacity
+    reference: "src/connector/settings.py:61-64"
+  - name: COFENSE_THREATHQ_API_RETRY
+    default: "5"
+    purpose: Maximum retry attempts
+    reference: "src/connector/settings.py:65-68"
+  - name: COFENSE_THREATHQ_API_BACKOFF
+    default: PT30S
+    purpose: Maximum exponential backoff between retries
+    reference: "src/connector/settings.py:69-72"
+  - name: COFENSE_THREATHQ_IMPORT_REPORT_PDF
+    default: "true"
+    purpose: Download the PDF of each threat (endpoint 3)
+    reference: "src/connector/settings.py:77-80"
+  - name: COFENSE_THREATHQ_IMPACT_TO_EXCLUDE
+    default: "[]"
+    purpose: "Client-side filter: skip blockSet items by `impact` and executableSet items by `severityLevel`"
+    reference: "src/connector/settings.py:73-76"
+  - name: COFENSE_THREATHQ_PROMOTE_OBSERVABLES_AS_INDICATORS
+    default: "true"
+    purpose: Sets x_opencti_create_indicator on observables (transform only)
+    reference: "src/connector/settings.py:85-88"
+  - name: COFENSE_THREATHQ_TLP_LEVEL
+    default: amber+strict
+    purpose: Marking applied to all objects (transform only)
+    reference: "src/connector/settings.py:81-84"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:32-35"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{COFENSE_THREATHQ_API_BASE_URL}threat/updates"
+      parameters:
+        - "timestamp (query, epoch seconds of COFENSE_THREATHQ_IMPORT_START_DATE, only when no position is known)"
+        - "position (query, opaque token from the previous nextPosition)"
+      pagination: cursor_token
+      purpose: List the threats changed since the last position (changelog)
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:187-192"]
+      response:
+        format: json
+        description: |
+          JSON object whose `data` holds `changelog` (list of change entries) and
+          `nextPosition` (token). The connector reads only `threatId` and `occurredOn`
+          of each entry: it sorts by occurredOn descending and keeps one entry per
+          threatId (src/connector/connector.py:205-214). Only one page is read per run.
+        schema: |
+          {"data": {"nextPosition": "string",
+                    "changelog": [{"threatId": 123, "occurredOn": 1700000000000, "...": "..."}]}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{COFENSE_THREATHQ_API_BASE_URL}threat/malware/{threatId}"
+      parameters: []
+      pagination: none
+      purpose: Full details of one threat (malware / phishing campaign)
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/connector.py:218-221"]
+      response:
+        format: json
+        description: |
+          `data` object read at src/connector/connector.py:174-175. Fields used: id, label,
+          executiveSummary, threatDetailURL, firstPublished/lastPublished (epoch ms),
+          naicsCodes[].label, subjectSet[].subject, malwareFamilySet[].familyName,
+          deliveryMechanisms[].mechanismName, executableSet[] (fileName, md5Hex, sha1Hex,
+          sha256Hex, sha512Hex, severityLevel, type, malwareFamily, deliveryMechanisms),
+          blockSet[] (blockType, data, impact, role, roleDescription, malwareFamily,
+          deliveryMechanism), campaignBrandSet[].brand.text,
+          campaignLanguageSet[].languageDefinition.name, secureEmailGatewaySet[].segName.
+        schema: |
+          {"data": {"id": 1, "label": "...", "executiveSummary": "...",
+                    "firstPublished": 0, "lastPublished": 0, "threatDetailURL": "...",
+                    "naicsCodes": [{"label": "..."}], "subjectSet": [{"subject": "..."}],
+                    "executableSet": [{"fileName": "...", "md5Hex": "...", "severityLevel": "..."}],
+                    "blockSet": [{"blockType": "URL|Email|IPv4 Address|Domain Name", "data": "...", "impact": "..."}]}}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/connector/connector.py:542-551", "src/connector/services/converter_to_stix.py:280-327"]
+        - type: identity
+          condition: "naicsCodes present (sector, identity_class class)"
+          built_at: ["src/connector/connector.py:336-340", "src/connector/services/converter_to_stix.py:329-338"]
+        - type: email-message
+          condition: "subjectSet present"
+          built_at: ["src/connector/connector.py:355-364", "src/connector/services/converter_to_stix.py:189-208"]
+        - type: file
+          condition: "executableSet present, severityLevel not in COFENSE_THREATHQ_IMPACT_TO_EXCLUDE"
+          built_at: ["src/connector/connector.py:387-393", "src/connector/services/converter_to_stix.py:138-168"]
+        - type: url
+          condition: "blockSet blockType URL, impact not excluded"
+          built_at: ["src/connector/connector.py:397", "src/connector/services/converter_to_stix.py:119-136"]
+        - type: email-addr
+          condition: "blockSet blockType Email, impact not excluded"
+          built_at: ["src/connector/connector.py:398", "src/connector/services/converter_to_stix.py:170-187"]
+        - type: ipv4-addr
+          condition: "blockSet blockType 'IPv4 Address', impact not excluded"
+          built_at: ["src/connector/connector.py:399-401", "src/connector/services/converter_to_stix.py:210-227"]
+        - type: domain-name
+          condition: "blockSet blockType 'Domain Name', impact not excluded"
+          built_at: ["src/connector/connector.py:402-404", "src/connector/services/converter_to_stix.py:229-246"]
+    - id: 3
+      method: GET
+      url: "{COFENSE_THREATHQ_API_BASE_URL}t3/malware/{threatId}/pdf"
+      parameters: []
+      pagination: none
+      purpose: PDF of one threat report, attached to the report as x_opencti_files
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:222-224"]
+      response:
+        format: binary
+        description: |
+          Raw PDF bytes, base64-encoded into {name, mime_type, data, no_trigger_import}
+          (src/connector/services/client_api.py:109-120). Skipped when
+          COFENSE_THREATHQ_IMPORT_REPORT_PDF is false.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: email-message
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  - indicator: declared ("malware indicators"), never built by the connector; observables
+    carry x_opencti_create_indicator=COFENSE_THREATHQ_PROMOTE_OBSERVABLES_AS_INDICATORS
+    and the platform creates the indicators (src/connector/services/converter_to_stix.py:134).
+  - email-addr: built from blockSet "Email" (src/connector/connector.py:398) and listed in
+    the README mapping (README.md:172) but not in the manifest description.
+  - The PDF (endpoint 3) is not a STIX object: it is attached to the report via x_opencti_files.
+  - make_relationship, make_autonomous_system and make_vulnerability are defined
+    (src/connector/services/converter_to_stix.py:90,248,264) but never called.
+
+state:
+  stored: |
+    {"last_run_start_datetime": ISO str, "next_position": opaque str (from nextPosition),
+     "current_position": str (previous position), "last_run_end_datetime_with_ingested_data": ISO str}
+  references: ["src/connector/connector.py:589-603", "src/connector/connector.py:643-660"]
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The API pages the changelog with an opaque `position` token (nextPosition); the
+      start date is only used when no position exists. The cursor is that token
+      (None on the first run, falling back to COFENSE_THREATHQ_IMPORT_START_DATE).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: threatId
+    next_cursor: |
+      `nextPosition` of the last threat/updates response; loop on it until the
+      changelog is empty (today only one page per run is read). Deduplicate threatIds
+      within the poll.
+  extract:
+    endpoints: [2, 3]
+    description: |
+      GET threat/malware/{threatId} for the details, plus GET t3/malware/{threatId}/pdf
+      when COFENSE_THREATHQ_IMPORT_REPORT_PDF is true.
+  native_data_model: |
+    CofenseThreat (pydantic) mirroring the `data` object of threat/malware/{id}
+    (id, label, executiveSummary, firstPublished, lastPublished, threatDetailURL,
+    naicsCodes, subjectSet, malwareFamilySet, deliveryMechanisms, executableSet,
+    blockSet, campaignBrandSet, campaignLanguageSet, secureEmailGatewaySet) plus an
+    optional pdf: bytes.
+  contract_gaps:
+    - "The cursor is an opaque position token, not a datetime; the start date is only used to seed the first request."
+    - "Changelog entries may describe updates or removals of a threat; only threatId is used, so a removed threat would be re-fetched (behaviour unknown)."
+    - "Client-side filter COFENSE_THREATHQ_IMPACT_TO_EXCLUDE drops observables after extract; belongs to the transform step."
+
+documentation:
+  urls:
+    - url: https://www.threathq.com/docs/
+      found_in: "README.md:239"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://cofense.com/
+      found_in: "README.md:244"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API documentation is reserved for customers (HTTP 403 without login). Endpoint
+    semantics (changelog entry fields, nextPosition expiry) cannot be checked publicly.
+
+open_questions:
+  - "Bug: only one page of threat/updates is read per run (src/connector/connector.py:186-198); a backlog larger than a page takes several runs (one per CONNECTOR_DURATION_PERIOD) to catch up."
+  - "Bug: when threat/malware/{id} fails after retries, report_malware_details is empty and make_report concatenates str(None) + ' - ' + None (src/connector/services/converter_to_stix.py:290-294), raising TypeError; the whole run fails before set_state, so the same page is retried forever while the error persists."
+  - "Bug: if threat/updates fails, next_position stays None and the next call reuses current_position; but a failed listing also keeps the previous next_position in state, so no data loss, just a silent skip of the run."
+  - "What fields a changelog entry holds besides threatId and occurredOn (e.g. deleted flag, threatType) and whether removals must be handled."
+  - "How long a nextPosition token stays valid."
+  - "Terms of use of the Cofense data (redistribution limits) are not stated."

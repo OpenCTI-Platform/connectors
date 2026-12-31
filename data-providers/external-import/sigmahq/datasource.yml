@@ -1,0 +1,251 @@
+schema_version: 4
+connector:
+  name: sigmahq
+  path: external-import/sigmahq
+  data_source: SigmaHQ Sigma rules (GitHub releases of SigmaHQ/sigma)
+  provider_class: SigmahqStixDataProvider
+  summary: >-
+    Checks the latest GitHub release of the SigmaHQ/sigma repository and, when its tag differs from
+    the last ingested one, downloads the configured rule package ZIP and imports every Sigma rule
+    as a sigma-pattern indicator, with the ATT&CK techniques and CVEs referenced in its tags.
+
+manifest:
+  title: SigmaHQ
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: Sigma detection rules ... into OpenCTI as indicators
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The connector runs every CONNECTOR_DURATION_PERIOD (default 1 day, settings.py:23-26) and first
+    reads the latest release metadata (endpoint 1). The release tag_name is the change signal: the
+    ZIP is downloaded only when the lowercased tag differs from the stored rule_package_version
+    (connector.py:162-169). Each release asset is a full snapshot of the rule package (3000+ YAML
+    rules for sigma_all_rules, README.md:11); the whole package is re-imported on every new release.
+    Payload size not stated in the code beyond "several megabytes" (api_client.py:12-13).
+  rationale: |
+    The data comes from one ZIP asset of the latest release (api_client.py:90), holding the whole
+    rule set, re-downloaded in full when a new release appears; what is new is not filtered on the
+    server, so it is a flat_file whose version is given by the release tag. The connector never
+    computes the URL of a given release: it always asks for /releases/latest (api_client.py:37) and
+    takes browser_download_url from the asset list (connector.py:68-76), so older releases are
+    skipped if several are published between two runs (acceptable since each is a full snapshot).
+    The release metadata call is a version check (auxiliary). No per-rule fetch exists.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/sigmahq_client/api_client.py:30"
+  retries: none
+  timeouts: "(5 s connect, 120 s read) on every call, api_client.py:14, 54, 90"
+  rate_limiting: "none in code; unauthenticated GitHub REST API (60 requests/hour per IP on GitHub's side)"
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/sigmahq_client/api_client.py:43-44"
+    - "src/sigmahq_client/api_client.py:54"
+    - "src/sigmahq_client/api_client.py:90"
+
+authentication:
+  mechanism: none
+  details: "No token; only Accept, X-GitHub-Api-Version and User-Agent headers (api_client.py:23-27)."
+  secret_settings: []
+  references: ["src/sigmahq_client/api_client.py:23-27"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "Detection Rule License (DRL) 1.1: commercial and private use, modification and distribution allowed; attribution of the rule author required, including in outputs showing matches."
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link "https://sigmahq.io"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Community-maintained detection rules from the official Sigma main rule repository; no account or key mentioned."
+      reference: "README.md:9-19"
+    - source: code
+      statement: "Unauthenticated calls to the public GitHub API and release asset download."
+      reference: "src/sigmahq_client/api_client.py:23-44"
+    - source: vendor_page
+      statement: "Sigma rules are released under the Detection Rule License (DRL) 1.1."
+      reference: "https://github.com/SigmaHQ/sigma/blob/master/LICENSE"
+    - source: vendor_page
+      statement: "DRL 1.1 permits commercial use, distribution and modification; requires crediting the rule author when rules are reproduced and in match outputs."
+      reference: "https://github.com/SigmaHQ/Detection-Rule-License"
+  pricing_url: null
+  terms_url: https://github.com/SigmaHQ/Detection-Rule-License
+  rationale: |
+    All sources agree: the rules are public on GitHub, fetched without credentials, and the manifest
+    says Free. Use is constrained by DRL 1.1 attribution terms.
+
+settings:
+  - name: SIGMAHQ_RULE_PACKAGE
+    default: sigma_all_rules
+    purpose: "Release asset to download, matched as <rule_package>.zip (sigma_all_rules, sigma_core++, sigma_core+, sigma_core, sigma_emerging_threats_addon)"
+    reference: "src/connector/settings.py:37"
+  - name: SIGMAHQ_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of the imported objects (transform only)
+    reference: "src/connector/settings.py:47"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between two release checks
+    reference: "src/connector/settings.py:23"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.github.com/repos/SigmaHQ/sigma/releases/latest"
+      parameters: []
+      pagination: none
+      purpose: Read the latest release metadata (tag and assets) to decide whether to import
+      access_pattern: auxiliary
+      called_from: ["src/sigmahq_client/api_client.py:46-74", "src/connector/connector.py:145"]
+      response:
+        format: json
+        description: |
+          GitHub release object; the connector keeps tag_name, name, url, published_at and assets
+          (api_client.py:57-63), then uses tag (version check) and assets[].name /
+          assets[].browser_download_url.
+        schema: |
+          {"tag_name": "r2025-01-01", "name": "str", "url": "str", "published_at": "datetime",
+           "assets": [{"name": "sigma_all_rules.zip", "browser_download_url": "https://github.com/..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{assets[name == SIGMAHQ_RULE_PACKAGE + '.zip'].browser_download_url}"
+      parameters: []
+      pagination: none
+      purpose: Download the rule package ZIP of the latest release
+      access_pattern: flat_file
+      called_from: ["src/sigmahq_client/api_client.py:76-134", "src/connector/connector.py:68-76"]
+      response:
+        format: compressed
+        description: |
+          ZIP archive of Sigma rule YAML files. Every *.yml entry is decoded as UTF-8 and returned as
+          {"filename", "rule_content"} (api_client.py:94-127). Each rule is parsed with pySigma
+          SigmaRule.from_yaml (converter_to_stix.py:149); title, description and tags (namespace
+          "attack" technique ids, namespace "cve") are read.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:200"]
+        - type: attack-pattern
+          condition: "rule has an attack.tNNNN tag (is_valid_technique_id)"
+          built_at: ["src/connector/converter_to_stix.py:162"]
+        - type: vulnerability
+          condition: "rule has a cve.* tag"
+          built_at: ["src/connector/converter_to_stix.py:188"]
+        - type: relationship
+          condition: "indicates, indicator -> attack-pattern / vulnerability"
+          built_at: ["src/connector/converter_to_stix.py:224", "src/connector/converter_to_stix.py:243"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest only declares indicators. The connector also builds attack-pattern (from ATT&CK
+  technique tags, with the technique id as name, converter_to_stix.py:156-168), vulnerability (from
+  cve tags) and "indicates" relationships between them. The manifest mentions correlation with
+  malware and threat actors, but no malware or threat-actor object is built. ATT&CK tactic tags and
+  other tag namespaces are ignored.
+
+state:
+  stored: |
+    {"rule_package_version": "<lowercased release tag_name>"} (string), written after the bundle is
+    sent (connector.py:213-218).
+  references:
+    - "src/connector/connector.py:116-120"
+    - "src/connector/connector.py:213-218"
+
+stix_data_provider:
+  cursor:
+    type: string
+    rationale: |
+      The release tag is the only change signal; a string cursor holding the last ingested tag
+      matches the current state key rule_package_version.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: filename
+    next_cursor: |
+      The tag_name of the latest release (lowercased). When it equals the cursor, return no ids and
+      the same cursor. Otherwise download the ZIP (endpoint 2) and return the rule file names (or
+      the rule "id" UUID from the YAML) as ids, with the new tag as cursor.
+  extract:
+    endpoints: []
+    description: |
+      No per-rule endpoint is used: extract reads the rule from the ZIP downloaded during
+      poll_new_ids (cached for the run). A per-rule fetch would be possible from
+      raw.githubusercontent.com/SigmaHQ/sigma/<tag>/<path>, which the code does not use.
+  native_data_model: |
+    SigmaRuleFile {filename: str, rule_content: str} (the dict built at api_client.py:122-125),
+    optionally with the parsed pySigma SigmaRule; plus the release tag.
+  contract_gaps:
+    - "The whole ZIP must be downloaded in poll_new_ids to list ids; extract can only read from that cached archive."
+    - "Every new release re-imports all rules (3000+), not only the changed ones; the ids are not new, only the snapshot is."
+    - "Indicator id is derived from the full rule text (converter_to_stix.py:201): a modified rule gets a new indicator and the old one is never revoked."
+    - "valid_from is set to the import time (converter_to_stix.py:210), not to the rule date."
+
+documentation:
+  urls:
+    - url: https://sigmahq.io
+      found_in: "__metadata__/connector_manifest.json:4"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.github.com/en/rest/overview/resources-in-the-rest-api
+      found_in: "src/sigmahq_client/api_client.py:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/SigmaHQ/sigma/blob/master/LICENSE
+      found_in: "vendor page (license), not in the connector"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/SigmaHQ/Detection-Rule-License
+      found_in: "linked from the SigmaHQ LICENSE page"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The GitHub REST API doc link is generic (headers and versioning), not specific to the releases
+    endpoint.
+
+open_questions:
+  - "DRL 1.1 requires crediting the rule author, also in match outputs; the indicator built at converter_to_stix.py:200-212 does not carry the rule author or a reference to the rule, so is the import compliant?"
+  - "Should the rewrite use the rule UUID (Sigma 'id' field) as the provider id instead of the file name, so renamed files are not seen as new?"
+  - "Should rules removed or changed between releases revoke the previous indicators?"
+  - "Unauthenticated GitHub calls share the 60 requests/hour per-IP limit; is a GitHub token setting needed in shared deployments?"

@@ -1,0 +1,112 @@
+schema_version: 1
+connector:
+  name: tenable-vuln-management
+  path: external-import/tenable-vuln-management
+  data_source: Tenable Vulnerability Management (cloud.tenable.com)
+datasource_hint: data-providers/external-import/tenable-vuln-management/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: vulnerability-findings
+    main_artefact: vulnerability
+    stream_signal: "single feed: one vulnerability export per run, src/tenable_vuln_management/connector.py:215"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export"
+        role: listing
+        ref: "src/tenable_vuln_management/client_api.py:188"
+      - method: GET
+        url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export/{export_uuid}/chunks/{chunk_id}"
+        role: listing
+        ref: "src/tenable_vuln_management/connector.py:215"
+    enrich_endpoints:
+      - method: GET
+        url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export/{export_uuid}/status"
+        purpose: export status polling and chunk ids
+        ref: "src/tenable_vuln_management/connector.py:215"
+      - method: POST
+        url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/api/v3/findings/vulnerabilities/host/search"
+        purpose: Tenable finding ids (id only) joined to export items for an external reference URL
+        ref: "src/tenable_vuln_management/client_api.py:269"
+    record_mutability: mutable
+    mutability_evidence:
+      - "findings carry state, last_found, last_fixed, indexed (src/tenable_vuln_management/models/tenable.py:330); fixed findings get a stop_time on the relationship (datasource.yml, converter_to_stix.py:432)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/tenable_vuln_management/client_api.py:188"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The export is requested with since (findings last observed in any
+        state after the cursor, client_api.py:188-193) and returns full
+        finding records in chunks. The since filter covers observed and fixed
+        findings, so updates are not missed. No lookup by id is called.
+        The v3 search returns ids with a filter (client_api.py:269) but is
+        auxiliary and there is no fetch by id: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: "https://developer.tenable.com/reference/exports-vulns-request-export"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://developer.tenable.com/reference/exports-vulns-request-export"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The export docs list since, last_found, last_fixed, indexed_at filters
+        and no filter or route to fetch one finding by id. The v3 findings
+        search can restrict fields to ids with a date filter (used in code),
+        but no retrieval of one finding by id was found in the docs read, so
+        level 3 is not shown.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "chunks of num_assets (default 500 assets) per chunk; chunks expire 24 hours after creation, https://developer.tenable.com/reference/exports-vulns-download-chunk"
+      max_lookback: "none stated in the export docs read (default window without time filter is 30 days), https://developer.tenable.com/reference/exports-vulns-request-export"
+
+documentation:
+  - url: https://developer.tenable.com/reference/exports-vulns-request-export
+    found_in: "README.md:200 (sibling page exports-vulns-download-chunk)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://developer.tenable.com/reference/exports-vulns-download-chunk
+    found_in: "README.md:200"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Is there a Tenable route to read one finding by id (v3 findings API), which with the ids-only v3 search would give level 3?"
+  - "Does the export since filter have a maximum lookback beyond the 24 hour chunk expiry?"
+  - "connector.py:145-149 resets metadata every other chunk, so finding ids may be missing; does this affect completeness of references only?"

@@ -1,0 +1,222 @@
+schema_version: 4
+connector:
+  name: criminalip-c2-daily-feed
+  path: external-import/criminalip-c2-daily-feed
+  data_source: Criminal IP C2-Daily-Feed (GitHub repository criminalip/C2-Daily-Feed)
+  provider_class: CriminalipC2DailyFeedStixDataProvider
+  summary: >-
+    Downloads the daily CSV of 50 C2 IP addresses published by Criminal IP on GitHub
+    and imports each IP as an IPv4 observable, an indicator, and a located-at link to
+    its country.
+
+manifest:
+  title: Criminalip C2 Daily Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: daily C2 malicious IP addresses ... as STIX indicators
+    - type: ipv4-addr
+      as_stated: malicious IP addresses
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    One CSV per UTC day, named {CRIMINALIP_CSV_URL}/YYYY-MM-DD.csv, computed from the
+    current date (src/main.py:81-83, 51-52). Only today's file is fetched, once every
+    CRIMINALIP_INTERVAL days (src/main.py:76-78); a non-200 answer (file not yet
+    published) is retried every 60 s (src/main.py:88-93). No ETag / Last-Modified is
+    used: the date in the file name is the version. Payload: about 50 rows per file
+    (README.md:30, 223).
+  rationale: |
+    The connector computes a dated file name and downloads it (src/main.py:51-52,
+    src/main.py:83-86): a series of files, one per day, each meant to be fetched once.
+    There is no API and no way to ask for one IP; each row has no id other than the IP.
+
+client:
+  library: requests
+  library_version: "2.33.0"
+  wrapper: null
+  retries: "none; a non-200 answer or an exception makes the loop sleep 60 s and try again (src/main.py:88-93, 195-197)"
+  timeouts: "none, requests.get without timeout, src/main.py:86"
+  rate_limiting: none
+  proxy: "none in the code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable, src/main.py:86"
+  references: ["src/main.py:86"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "The daily file is a 50-IP sample of a larger dataset; the full dataset and API access are offered by Criminal IP on contact (no price stated)."
+  data_terms: 'The repository README says the data is "under the C2_TI license"; the text of that license was not found (no LICENSE file in the repository listing).'
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link "https://github.com/criminalip/C2-Daily-Feed"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Free Feed: the Criminal IP C2 Daily Feed is publicly available on GitHub; a daily sample of 50 malicious IP addresses"
+      reference: "README.md:222, README.md:30"
+    - source: settings
+      statement: "No API key or credential setting; only the CSV base URL, a score and an interval"
+      reference: "src/main.py:27-38"
+    - source: vendor_page
+      statement: 'Public repository, daily CSV of 50 IPs described as a subset of a larger dataset, data "under the C2_TI license"; full dataset and API on contact with Criminal IP'
+      reference: "https://github.com/criminalip/C2-Daily-Feed"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Everything the connector imports (the public daily sample on GitHub) is free and
+    needs no account, which the manifest, the README and the repository agree on. The
+    commercial Criminal IP offer (full dataset, API) exists but is not used by this
+    connector, so the model is free rather than freemium.
+
+settings:
+  - name: CRIMINALIP_CSV_URL
+    default: "none in code (README and samples: https://raw.githubusercontent.com/criminalip/C2-Daily-Feed/refs/heads/main)"
+    purpose: Base URL of the daily CSV files; trailing slash stripped
+    reference: "src/main.py:36-40"
+  - name: CRIMINALIP_INTERVAL
+    default: null
+    purpose: Interval in days between two downloads
+    reference: "src/main.py:27-29"
+  - name: CRIMINALIP_CONFIDENCE_SCORE
+    default: null
+    purpose: Confidence and x_opencti_score of the created objects (not a call parameter)
+    reference: "src/main.py:30-35"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{CRIMINALIP_CSV_URL}/{YYYY-MM-DD}.csv"
+      parameters: []
+      pagination: none
+      purpose: Download the CSV of the current UTC day
+      access_pattern: partitioned_files
+      called_from: ["src/main.py:83-86"]
+      response:
+        format: csv
+        description: |
+          CSV with a header line, read with csv.DictReader (src/main.py:95-96). Columns
+          read: IP (rows without it are skipped), "Target C2" (e.g. c2_cobalt-strike, the
+          part after the first "_" becomes the label), Country (ISO alpha-2), OpenPorts
+          (only put in the description) (src/main.py:100-107). The repository README
+          also lists Score and Scan Time columns, not read by the connector.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/main.py:109-123"]
+        - type: ipv4-addr
+          condition: null
+          built_at: ["src/main.py:124-133"]
+        - type: relationship
+          condition: "based-on always; located-at when Country is set and the location exists or is created"
+          built_at: ["src/main.py:134-142", "src/main.py:158-167"]
+        - type: location
+          condition: "Country column set; created directly through the OpenCTI API, not in the bundle"
+          built_at: ["src/main.py:149-154"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  The manifest declares indicators of malicious IP addresses; the code also builds the
+  ipv4-addr observables, based-on relationships (indicator -> observable) and located-at
+  relationships (observable -> country), none named in the manifest (the README does
+  list them, README.md:168-189). The country location is not put in the bundle: it is
+  created with helper.api.location.create (src/main.py:149-154), an OpenCTI API call
+  in the middle of the transform, which the pure transform step must replace by a STIX
+  Location object. The author identity "Criminal IP C2 Daily Feed" is also created
+  through the OpenCTI API at start-up (src/main.py:42-46), without any endpoint.
+
+state:
+  stored: "last_run: int, Unix timestamp (seconds) of the end of the last successful import, e.g. {\"last_run\": 1764720000}"
+  references: ["src/main.py:63-74", "src/main.py:179"]
+
+stix_data_provider:
+  cursor:
+    type: date
+    rationale: |
+      Files are partitioned by UTC day; the cursor is the date of the last file
+      imported, so that the days between it and today can be fetched one by one
+      (today the connector only fetches the current day and silently skips the others).
+  poll_new_ids:
+    endpoints: []
+    id_field: "file date YYYY-MM-DD"
+    next_cursor: |
+      Without any network call, list the dates from cursor + 1 day (or today on the
+      first run) to today (UTC). The next cursor is the last date whose file was
+      actually found; a date whose file is not published yet stays for the next poll.
+  extract:
+    endpoints: [1]
+    description: |
+      GET {CRIMINALIP_CSV_URL}/{date}.csv and parse the rows. A 404 for today means
+      the file is not published yet.
+  native_data_model: |
+    CriminalIpC2DailyFile: date (date), rows (list of CriminalIpC2Row: ip (str),
+    target_c2 (str), country (str | None), open_ports (str | None), score (str | None),
+    scan_time (str | None)).
+  contract_gaps:
+    - "The id is a file (a day), not a single indicator: one extract returns about 50 rows."
+    - "poll_new_ids cannot know whether a dated file exists without fetching it; a missing file must not advance the cursor."
+    - "Older daily files seem to be moved into monthly folders of the repository (seen on the repository page), so the URL of a past date may differ from {base}/{date}.csv."
+
+documentation:
+  urls:
+    - url: https://github.com/criminalip/C2-Daily-Feed
+      found_in: "README.md:32"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://www.criminalip.io/
+      found_in: "__metadata__/connector_manifest.json:4"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The GitHub repository page documents the feed (columns, daily sample of 50 IPs,
+    selection criteria). The raw.githubusercontent.com files were not fetched.
+
+open_questions:
+  - "Only the current UTC day's file is fetched (src/main.py:81-86): days missed while the connector was stopped, or when CRIMINALIP_INTERVAL > 1, are never imported. To confirm whether backfill is wanted."
+  - "Where past files live: the repository page shows monthly folders (2024-07 ... 2026-11) and only the last days at the root; the URL rule for older dates must be confirmed."
+  - "Terms of the C2_TI license mentioned in the repository README (attribution, commercial use, redistribution) are unknown."
+  - "get_country_name may return None for an unknown code (src/main.py:54-56), and location.create is then called with name None (src/main.py:149-154)."
+  - "No timeout on requests.get (src/main.py:86)."
+  - "last_run is set at the end of the run (src/main.py:179), so the daily schedule drifts by the run duration plus the 60 s loop sleep."

@@ -1,0 +1,106 @@
+schema_version: 1
+connector:
+  name: threatfox
+  path: external-import/threatfox
+  data_source: abuse.ch ThreatFox
+datasource_hint: data-providers/external-import/threatfox/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: recent-iocs
+    main_artefact: indicator
+    stream_signal: "single feed: one export URL (src/models/configs/threatfox_configs.py:7-9, 95-104) downloaded by download_csv (src/__main__.py:205, 298-349); one state cursor last_processed_entry (src/__main__.py:210, 289-294)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://threatfox-api.abuse.ch/v2/files/exports/{THREATFOX_AUTH_KEY}/recent.csv (or {THREATFOX_CSV_URL})"
+        role: file_download
+        ref: "src/__main__.py:313-317"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "each row carries last_seen (column 8), read at src/__main__.py:617-622, which moves while the IOC stays active; the connector compares it with the run time (src/__main__.py:258-261)"
+      - "IOCs expire after 6 months and are then no longer exposed on the API and exports (https://threatfox.abuse.ch/api/)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole rolling "recent" CSV export (last 7 days, README.md:219) is
+        downloaded on every run with a plain GET (src/__main__.py:313-317). There
+        is no server-side filter: rows are filtered client-side on first_seen
+        against the stored last_processed_entry (src/__main__.py:249), i.e. on the
+        creation date of mutable records, and updates of IOCs already seen
+        (last_seen, confidence, tags) are skipped. No call fetches one IOC by id.
+        Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://threatfox.abuse.ch/api/ (query: ioc, id)"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://threatfox.abuse.ch/api/ (query: get_iocs, days 1-7, based on first_seen)"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The JSON API (POST https://threatfox-api.abuse.ch/api/v1/, Auth-Key header)
+        offers get_iocs with a days window (1-7) based on first_seen: a creation
+        filter on mutable records, not complete, so it does not count for level 2.
+        The ioc query returns one IOC by its id: level 1. No listing on an update
+        date and no ids-only listing are documented. The full export (all known
+        IOCs) is bulk data.
+    gap: |
+      The ThreatFox API query "ioc" (by id) would let the connector re-fetch one
+      IOC by its ThreatFox id (level 1); no documented API lists IOCs changed after
+      a date, so updates of already-seen IOCs remain invisible without a full
+      re-download.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "recent export limited to the last 7 days (README.md:219); get_iocs limited to 7 days (https://threatfox.abuse.ch/api/)"
+      max_lookback: "7 days for get_iocs and the recent export (https://threatfox.abuse.ch/api/, README.md:219); expired IOCs (older than 6 months) not exposed"
+
+documentation:
+  - url: https://threatfox.abuse.ch/api/
+    found_in: "data-providers/external-import/threatfox/datasource.yml:350 (linked from https://threatfox.abuse.ch/)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://threatfox.abuse.ch/
+    found_in: "README.md:221"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://auth.abuse.ch
+    found_in: "src/models/configs/threatfox_configs.py:22"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [recent-iocs]
+
+open_questions:
+  - "Does the recent.csv export server return ETag / Last-Modified headers allowing a conditional download? The connector sends none (src/__main__.py:313-317)."
+  - "Which IOC fields change after publication (last_seen, confidence_level, tags, malware) and does ThreatFox offer any listing by update date? The API docs only describe a first_seen-based window."
+  - "The API docs mark the id parameter of the ioc query as optional: confirm that it returns exactly one IOC by its ThreatFox id."

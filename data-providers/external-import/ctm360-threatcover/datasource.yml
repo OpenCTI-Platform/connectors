@@ -1,0 +1,335 @@
+schema_version: 4
+connector:
+  name: ctm360-threatcover
+  path: external-import/ctm360-threatcover
+  data_source: CTM360 ThreatCover (TAXII 2.1 server, tenant specific)
+  provider_class: Ctm360ThreatcoverStixDataProvider
+  summary: >-
+    Polls one collection of the CTM360 ThreatCover TAXII 2.1 server (the
+    "Observables" collection) with the added_after filter, and forwards the
+    returned STIX 2.1 objects, adding a TLP marking and a CTM360 author to SDOs.
+
+manifest:
+  title: CTM360 ThreatCover
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "ThreatCover exposes its indicators and observables through a TAXII 2.1 collection"
+    - type: unknown
+      as_stated: "observables (no SCO type named); imports the returned STIX 2.1 objects"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The main data comes from the TAXII 2.1 "Get Objects" route of one collection
+    (src/ctm360_threatcover_client/api_client.py:149), filtered on the server by
+    added_after (api_client.py:143-145) and paged with more/next
+    (api_client.py:155-174). It returns full STIX objects, which is an
+    incremental_listing. Discovery, API root and collection listing calls
+    (api_client.py:69, :109, :110) are auxiliary. TAXII 2.1 defines
+    GET {api_root}/collections/{id}/objects/{object_id}/ (taxii2-client
+    Collection.get_object), but the connector never calls it.
+
+client:
+  library: taxii2-client
+  library_version: "2.3.0 (requests ~=2.33.0 underneath)"
+  wrapper: "src/ctm360_threatcover_client/api_client.py:36"
+  retries: "none in the connector; a failed run does not advance the state, so the next scheduled run retries (src/connector/connector.py:96-102)"
+  timeouts: none (taxii2-client defaults, no timeout passed)
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable, CTM360_THREATCOVER_VERIFY_SSL, src/connector/settings.py:84 (passed at api_client.py:72); optional client certificate CTM360_THREATCOVER_CERT_PATH, settings.py:80 (api_client.py:73)"
+  references:
+    - "src/ctm360_threatcover_client/api_client.py:68-74"
+    - "src/ctm360_threatcover_client/api_client.py:106-119"
+    - "src/ctm360_threatcover_client/api_client.py:130-175"
+
+authentication:
+  mechanism: bearer
+  details: |
+    Three exclusive modes chosen in this order (api_client.py:88-104):
+    1. CTM360_THREATCOVER_USE_TOKEN (default true): taxii2-client TokenAuth,
+       "Authorization: Bearer <token>" (api_client.py:88-93).
+    2. CTM360_THREATCOVER_USE_APIKEY: custom header named by
+       CTM360_THREATCOVER_APIKEY_KEY with value CTM360_THREATCOVER_APIKEY_VALUE
+       (api_client.py:24-33, :94-99).
+    3. Otherwise HTTP basic with CTM360_THREATCOVER_USERNAME / PASSWORD
+       (api_client.py:100-104).
+    Optional mutual TLS client certificate (CTM360_THREATCOVER_CERT_PATH).
+  secret_settings:
+    - CTM360_THREATCOVER_TOKEN
+    - CTM360_THREATCOVER_APIKEY_VALUE
+    - CTM360_THREATCOVER_PASSWORD
+  references:
+    - "src/ctm360_threatcover_client/api_client.py:77-104"
+    - "src/connector/settings.py:52-83"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CTM360 ThreatCover module (CTM360 Threat Intelligence Platform), tenant-specific TAXII endpoint
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a CTM360 ThreatCover TAXII 2.1 endpoint, API token and collection id; ThreatCover is CTM360's Threat Intelligence Platform module"
+      reference: "README.md:36-46"
+    - source: settings
+      statement: "Tenant-specific discovery URL (https://<tenant>.ctm360.com/taxii2/) and mandatory credentials"
+      reference: "src/connector/settings.py:42-79"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, and the README and settings require a
+    tenant-specific endpoint and credentials of a CTM360 ThreatCover customer.
+    No public pricing or free tier is mentioned, hence subscription with medium
+    confidence (no vendor page consulted).
+
+settings:
+  - name: CTM360_THREATCOVER_DISCOVERY_URL
+    default: null (mandatory)
+    purpose: TAXII discovery URL of the tenant (e.g. https://<tenant>.ctm360.com/taxii2/)
+    reference: "src/connector/settings.py:42"
+  - name: CTM360_THREATCOVER_COLLECTION
+    default: null (mandatory)
+    purpose: Collection id or title to poll (matched at api_client.py:111-114)
+    reference: "src/connector/settings.py:45"
+  - name: CTM360_THREATCOVER_V21
+    default: "true"
+    purpose: TAXII 2.1 (true) or 2.0 (false) server class
+    reference: "src/connector/settings.py:48"
+  - name: CTM360_THREATCOVER_USE_TOKEN
+    default: "true"
+    purpose: Use bearer token authentication
+    reference: "src/connector/settings.py:52"
+  - name: CTM360_THREATCOVER_TOKEN
+    default: null
+    purpose: API token (secret)
+    reference: "src/connector/settings.py:56"
+  - name: CTM360_THREATCOVER_USE_APIKEY
+    default: "false"
+    purpose: Use a custom API-key header instead of a token
+    reference: "src/connector/settings.py:60"
+  - name: CTM360_THREATCOVER_APIKEY_KEY
+    default: null
+    purpose: Header name of the API key
+    reference: "src/connector/settings.py:64"
+  - name: CTM360_THREATCOVER_APIKEY_VALUE
+    default: null
+    purpose: Header value of the API key (secret)
+    reference: "src/connector/settings.py:68"
+  - name: CTM360_THREATCOVER_USERNAME
+    default: null
+    purpose: HTTP basic username
+    reference: "src/connector/settings.py:72"
+  - name: CTM360_THREATCOVER_PASSWORD
+    default: null
+    purpose: HTTP basic password (secret)
+    reference: "src/connector/settings.py:76"
+  - name: CTM360_THREATCOVER_CERT_PATH
+    default: null
+    purpose: Client certificate for mutual TLS
+    reference: "src/connector/settings.py:80"
+  - name: CTM360_THREATCOVER_VERIFY_SSL
+    default: "true"
+    purpose: TLS certificate verification
+    reference: "src/connector/settings.py:84"
+  - name: CTM360_THREATCOVER_TLP_LEVEL
+    default: amber
+    purpose: TLP marking added to every non-passthrough object
+    reference: "src/connector/settings.py:88"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two polls
+    reference: "src/connector/settings.py:23"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{CTM360_THREATCOVER_DISCOVERY_URL}"
+      parameters: []
+      pagination: none
+      purpose: TAXII server discovery (list of API roots), done lazily by taxii2-client Server
+      access_pattern: auxiliary
+      called_from: ["src/ctm360_threatcover_client/api_client.py:69", "src/ctm360_threatcover_client/api_client.py:109"]
+      response:
+        format: json
+        description: |
+          TAXII discovery resource; taxii2-client reads api_roots from it.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{api_root}/"
+      parameters: []
+      pagination: none
+      purpose: API root information, fetched by taxii2-client when iterating api_roots / collections
+      access_pattern: auxiliary
+      called_from: ["src/ctm360_threatcover_client/api_client.py:109"]
+      response:
+        format: json
+        description: |
+          TAXII API root resource (title, versions, max_content_length). Not read
+          by the connector itself.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{api_root}/collections/"
+      parameters: []
+      pagination: none
+      purpose: List collections to resolve CTM360_THREATCOVER_COLLECTION by id or title (cached per process)
+      access_pattern: auxiliary
+      called_from: ["src/ctm360_threatcover_client/api_client.py:110"]
+      response:
+        format: json
+        description: |
+          TAXII collections resource; the connector compares collection.id and
+          collection.title to the configured value (api_client.py:111-114).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{api_root}/collections/{collection_id}/objects/"
+      parameters: [added_after, next]
+      pagination: cursor_token
+      purpose: Poll the STIX objects added to the collection since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/ctm360_threatcover_client/api_client.py:149", "src/ctm360_threatcover_client/api_client.py:170"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 2.1 envelope {more, next, objects[]}. The connector concatenates
+          objects[] of every page (api_client.py:156), follows next while more is
+          true, and raises when more=true without next (api_client.py:157-167).
+          Objects are forwarded as is; for types other than identity,
+          marking-definition, relationship, sighting and extension-definition,
+          the TLP marking is appended to object_marking_refs and SDOs (objects
+          with "created") without created_by_ref get the CTM360 author
+          (converter_to_stix.py:75-97). Objects without type or id are dropped
+          (converter_to_stix.py:76-80).
+        schema: |
+          {"more": bool, "next": "string", "objects": [ {<STIX 2.1 object>} ]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects of the collection forwarded as is; the code does not filter on type (expected: indicators and observables)"
+          built_at: ["src/connector/converter_to_stix.py:81-97"]
+        - type: relationship
+          condition: when present in the collection (passed untouched)
+          built_at: ["src/connector/converter_to_stix.py:16-22", "src/connector/converter_to_stix.py:81-83"]
+        - type: sighting
+          condition: when present in the collection (passed untouched)
+          built_at: ["src/connector/converter_to_stix.py:16-22", "src/connector/converter_to_stix.py:81-83"]
+        - type: identity
+          condition: when present in the collection (passed untouched)
+          built_at: ["src/connector/converter_to_stix.py:16-22", "src/connector/converter_to_stix.py:81-83"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: unknown
+    endpoints: [4]
+  - type: unknown
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [4]
+data_types_notes: |
+  The payload is STIX forwarded as is: the code never builds an object of its
+  own type from the response, so the produced types depend on the content of the
+  collection. The manifest names "indicators and observables" without SCO types.
+  The code only names identity, marking-definition, relationship, sighting and
+  extension-definition, as passthrough types (converter_to_stix.py:16-22).
+  The author identity (converter_to_stix.py:56-64) and the TLP marking
+  (converter_to_stix.py:39-44) are added to every non-empty bundle
+  (connector.py:47-49) and are left out here.
+
+state:
+  stored: |
+    {"added_after": "<RFC3339 UTC timestamp, ms, Z>", "last_run": "<same value>"}.
+    Both are the time the run started, taken from the connector clock before
+    polling (connector.py:65), written only on success (connector.py:79-81).
+  references: ["src/connector/connector.py:63-81"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source filters on added_after, a timestamp. Today the cursor is the
+      local run start time; a better choice is the X-TAXII-Date-Added-Last header
+      (or the max date_added) returned by the server, which avoids clock skew
+      between the connector and the TAXII server.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: id (STIX id of each object)
+    next_cursor: |
+      Max of the date_added of the polled objects (X-TAXII-Date-Added-Last) or,
+      as today, the run start time captured before polling. Unchanged when the
+      poll fails.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns the full STIX objects; extract returns the
+      object cached by poll_new_ids. A per-id call would be
+      GET {api_root}/collections/{id}/objects/{object_id}/ (TAXII 2.1), which
+      the code does not use.
+  native_data_model: |
+    A STIX 2.1 object dict (or a thin Pydantic model with type, id, created,
+    object_marking_refs, created_by_ref and extra fields allowed).
+  contract_gaps:
+    - The listing returns full objects; a per-id extract would either re-query each object (TAXII get_object, not used today) or read from a cache filled by poll_new_ids.
+    - "STIX objects are forwarded as is and the object types are not known in advance, so the transform is only marking and author enrichment."
+    - All pages are held in memory before one bundle is sent (api_client.py:147-175).
+
+documentation:
+  urls:
+    - url: https://www.ctm360.com/
+      found_in: "README.md:36"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/ctm360-threatcover
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No CTM360 ThreatCover API documentation is linked. The protocol is standard
+    TAXII 2.1 (OASIS specification).
+
+open_questions:
+  - Which STIX types the ThreatCover "Observables" collection actually contains (indicators only, SCOs, relationships?).
+  - "Does the server return X-TAXII-Date-Added-Last, so that the cursor can come from the server rather than the connector clock (connector.py:65)?"
+  - "With CTM360_THREATCOVER_V21=false (TAXII 2.0), the code still pages with more/next (api_client.py:155-170), which TAXII 2.0 does not use (it pages with Range headers): only the first page would be read. Is TAXII 2.0 still needed?"
+  - Page size and server limits are not set by the code (no limit parameter); what does CTM360 apply?
+  - Pricing and terms of use of the ThreatCover data (redistribution, attribution) are not stated.

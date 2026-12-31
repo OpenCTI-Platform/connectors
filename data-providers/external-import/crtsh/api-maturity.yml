@@ -1,0 +1,98 @@
+schema_version: 1
+connector:
+  name: crtsh
+  path: external-import/crtsh
+  data_source: crt.sh certificate transparency search
+datasource_hint: data-providers/external-import/crtsh/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: certificates
+    main_artefact: x509-certificate
+    stream_signal: "single feed: one search of the configured domain per run, src/main.py:58 -> src/crtsh/core/crtsh.py:266"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://crt.sh/?q={CRTSH_DOMAIN}&output=json[&exclude=expired]"
+        role: file_download
+        ref: "src/crtsh/core/crtsh.py:59"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Certificate Transparency logs are append-only and a logged certificate never changes (README.md:27); the fields read (issuer_name, common_name, serial_number, not_before, not_after, name_value, src/crtsh/core/crtsh.py:77-85) are fixed by the certificate itself and no update or version field is returned (tests/tests_crtsh/tests_core/fixtures/example.com.json)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run downloads in full the result set of one search
+        (src/crtsh/core/crtsh.py:19, 34-36, 59-63), not paged and with no
+        server-side date or id filter; exclude=expired is a content filter,
+        not a cursor. New certificates are picked client side by comparing the
+        crt.sh id with last_cert_id kept in the connector state
+        (src/crtsh/core/crtsh.py:276-285, src/main.py:50, 77): the source
+        itself is never asked "what changed after D". No certificate is
+        fetched by its id. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation of crt.sh is referenced by the connector (only
+        the site home https://crt.sh/, README.md:27, which hosts the data
+        endpoint and was not fetched). The repository
+        https://github.com/crtsh/certwatch_db only says "Database schema" and
+        documents no query parameter. Without documentation, available equals
+        used. crt.sh is known to show a certificate by its id (?id=, ?d=) and
+        to offer direct SQL access to its database, which could allow a
+        lookup by id (level 1) or a listing of ids above a cursor on
+        immutable records (level 3), but none of it is documented in a page
+        that could be read: see open questions.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://crt.sh/
+    found_in: "README.md:27"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/crtsh/certwatch_db
+    found_in: "searched (crt.sh source repository)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.opencti.io/latest/deployment/connectors/
+    found_in: "README.md:43"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is there an official crt.sh API documentation? Can one certificate be fetched by its crt.sh id in JSON (?id= or ?d= with output=json), which would make the source level 1?
+  - Can the search be restricted server side to entries after a crt.sh id or an entry timestamp (for example through the public SQL access to the crt.sh database), and are crt.sh ids strictly increasing with ingestion as src/crtsh/core/crtsh.py:248-251 assumes?
+  - Does crt.sh cap or time out large result sets for popular domains, and does it send ETag or Last-Modified on the search response?

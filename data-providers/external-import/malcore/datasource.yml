@@ -1,0 +1,303 @@
+schema_version: 4
+connector:
+  name: malcore
+  path: external-import/malcore
+  data_source: Malcore (api.malcore.io feed API)
+  provider_class: MalcoreStixDataProvider
+  summary: >-
+    Pulls three Malcore feeds (ioc, threat, hash) from the same POST endpoint every
+    run and turns them into file observables, SHA-256 indicators, malware entities
+    and indicates relationships.
+
+manifest:
+  title: Malcore
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: file
+      as_stated: File observables (MD5, SHA-1, and SHA-256)
+    - type: indicator
+      as_stated: StixFile indicators (SHA-256)
+    - type: malware
+      as_stated: Malware
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The three feeds are re-downloaded in full every CONNECTOR_DURATION_PERIOD
+    (default 12 hours, src/malcore/settings.py:31-34; check at
+    src/malcore/connector.py:279). No request parameter restricts the result to
+    new items (only feed_type is sent, src/malcore/connector.py:63,130,219), and
+    the code reads no ETag, Last-Modified or version field. Change detection
+    would have to be done client side (set of seen hashes). Payload size unknown;
+    the unused MALCORE_LIMIT setting (default 10000) hints at up to ~10000
+    entries per feed.
+  rationale: |
+    Each run POSTs {"feed_type": <ioc|threat|hash>} to MALCORE_API_URL and gets
+    back the whole current feed as one JSON document (data.data list), with no
+    since/offset/cursor parameter and no paging (src/malcore/connector.py:58-68,
+    125-135, 214-224). Everything returned is converted again each run, so the
+    feeds behave as rolling flat files. No endpoint fetching one element by id
+    appears in the code.
+
+client:
+  library: urllib
+  library_version: unknown
+  wrapper: null
+  retries: "none on the request; on any exception the main loop sleeps 60 s and retries the whole cycle (src/malcore/connector.py:301-303). Errors inside a feed are only logged (src/malcore/connector.py:112-113, 201-202, 260-261)."
+  timeouts: "none (urlopen without timeout, src/malcore/connector.py:64, 131, 220)"
+  rate_limiting: none
+  proxy: "none explicit; urllib honours the standard HTTP(S)_PROXY environment variables"
+  ssl_verification: "always on, ssl.create_default_context() (src/malcore/connector.py:65, 132, 221)"
+  references:
+    - "src/malcore/connector.py:58-68"
+    - "src/malcore/connector.py:125-135"
+    - "src/malcore/connector.py:214-224"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `apikey: <MALCORE_API_KEY>`, plus `Accept: application/json` and `User-Agent: Malcore/OpenCTI`."
+  secret_settings: [MALCORE_API_KEY]
+  references:
+    - "src/malcore/connector.py:59"
+    - "src/malcore/settings.py:46-48"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: unknown
+  data_terms: unknown
+  confidence: low
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Only links to https://malcore.io/; says nothing about plans or pricing.
+      reference: "README.md:11"
+    - source: settings
+      statement: MALCORE_API_KEY is mandatory (no default), so an account is needed.
+      reference: "src/malcore/settings.py:46-48"
+    - source: vendor_page
+      statement: "https://malcore.io/ could not be fetched (TLS error: self signed certificate in chain); pricing not verified."
+      reference: https://malcore.io/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the API requires a key. Nothing in the
+    connector says whether a free Malcore account can access the feed API, and the
+    vendor site could not be reached, so subscription is chosen on the manifest
+    alone with low confidence. Malcore is known to offer free accounts for file
+    analysis, so freemium is possible: see open questions.
+
+settings:
+  - name: MALCORE_API_URL
+    default: https://api.malcore.io/api/feed
+    purpose: Feed endpoint, POSTed once per feed type
+    reference: "src/malcore/settings.py:42-45"
+  - name: MALCORE_API_KEY
+    default: null
+    purpose: API key sent in the apikey header (required)
+    reference: "src/malcore/settings.py:46-48"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT12H
+    purpose: Interval between two runs (all three feeds)
+    reference: "src/malcore/settings.py:31-34"
+  - name: MALCORE_SCORE
+    default: 100
+    purpose: Deprecated, read but never used (src/malcore/connector.py:32)
+    reference: "src/malcore/settings.py:49-53"
+  - name: MALCORE_LIMIT
+    default: 10000
+    purpose: Deprecated, read but never used, not sent to the API (src/malcore/connector.py:33)
+    reference: "src/malcore/settings.py:54-58"
+  - name: MALCORE_INTERVAL
+    default: null
+    purpose: Deprecated, hours, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/malcore/settings.py:59-65"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{MALCORE_API_URL}"
+      parameters:
+        - "feed_type=ioc (form-urlencoded body)"
+      pagination: none
+      purpose: Download the IOC feed (analysed files with metadata)
+      access_pattern: flat_file
+      called_from: ["src/malcore/connector.py:58-68"]
+      response:
+        format: json
+        description: |
+          {"data": {"data": [ {<key>: {...}}, ... ]}}. Each list item is a dict with a
+          single key whose value is read (src/malcore/connector.py:75-77). Only items
+          holding file_exif_data are used; fields read: hashes.md5/sha1/sha256,
+          upload_time, file_exif_data.file_information.file_extension,
+          file_exif_data.mime_type, file_sizes.raw_byte_size
+          (src/malcore/connector.py:78-98).
+        schema: |
+          {"data": {"data": [{"<key>": {
+            "hashes": {"md5": "...", "sha1": "...", "sha256": "..."},
+            "upload_time": "...",
+            "file_exif_data": {"mime_type": "...",
+                               "file_information": {"file_extension": "..."}},
+            "file_sizes": {"raw_byte_size": 0}}}]}}
+        existing_model: null
+      data_types:
+        - type: file
+          condition: item contains file_exif_data
+          built_at: ["src/malcore/connector.py:89"]
+    - id: 2
+      method: POST
+      url: "{MALCORE_API_URL}"
+      parameters:
+        - "feed_type=threat (form-urlencoded body)"
+      pagination: none
+      purpose: Download the threat feed (scored SHA-256 hashes)
+      access_pattern: flat_file
+      called_from: ["src/malcore/connector.py:125-135"]
+      response:
+        format: json
+        description: |
+          {"data": {"data": [{"hash": <sha256>, "score": <int>}, ...]}}. Reads hash
+          and score (src/malcore/connector.py:150-152); score becomes the confidence
+          of the malware and relationship.
+        schema: |
+          {"data": {"data": [{"hash": "<sha256>", "score": 0}]}}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/malcore/connector.py:154"]
+        - type: malware
+          condition: null
+          built_at: ["src/malcore/connector.py:167"]
+        - type: relationship
+          condition: "indicates, indicator -> malware"
+          built_at: ["src/malcore/connector.py:177"]
+    - id: 3
+      method: POST
+      url: "{MALCORE_API_URL}"
+      parameters:
+        - "feed_type=hash (form-urlencoded body)"
+      pagination: none
+      purpose: Download the hash feed (SHA-256 hashes)
+      access_pattern: flat_file
+      called_from: ["src/malcore/connector.py:214-224"]
+      response:
+        format: json
+        description: |
+          {"data": {"data": [{"hash": <sha256>}, ...]}}. Only hash is read
+          (src/malcore/connector.py:236-238).
+        schema: |
+          {"data": {"data": [{"hash": "<sha256>"}]}}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/malcore/connector.py:239"]
+
+data_types:
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  All declared types are built. The indicates relationship (indicator -> malware)
+  built from the threat feed is not declared in the manifest. The manifest calls
+  the malware entities "Malware"; they are one Malware per hash named
+  "Malware: <sha256>" with is_family=False (src/malcore/connector.py:167-175),
+  not families. No relationship links the file observables (ioc feed) to the
+  indicators. Bug: the hash feed builds indicator ids with
+  Indicator.generate_id(hash_value) (src/malcore/connector.py:240) instead of the
+  pattern as the threat feed does (src/malcore/connector.py:155), so the same
+  SHA-256 yields two different indicators and the hash-feed ids do not follow the
+  pycti deterministic id convention. The hash-feed indicators also have no name
+  (src/malcore/connector.py:239-247). The file observable name is
+  upload_time + file_extension (src/malcore/connector.py:90), not the real file
+  name.
+
+state:
+  stored: '{"last_run": <unix timestamp int>}, written after each successful feed (e.g. {"last_run": 1733212800}); used only to schedule the next run, not to filter data'
+  references:
+    - "src/malcore/connector.py:110"
+    - "src/malcore/connector.py:199"
+    - "src/malcore/connector.py:258"
+    - "src/malcore/connector.py:267-279"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, list[str]]: per feed_type, the SHA-256 hashes already emitted"
+    rationale: |
+      The API has no since filter and no item date usable as a watermark
+      (upload_time exists only in the ioc feed and its format is unknown), so the
+      only way to return "new ids" is to diff each downloaded feed against the
+      hashes already seen. A datetime cursor would only reproduce today's
+      scheduling and re-emit everything each run.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: "<feed_type>:<sha256> (hashes.sha256 for ioc, hash for threat and hash feeds)"
+    next_cursor: |
+      Union of the previous seen sets and the hashes of the three downloaded
+      feeds (optionally bounded to the last N to keep the state small).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint. extract must return the item kept in memory from the
+      feed download done by poll_new_ids (cache keyed by feed_type:sha256), or
+      re-download the whole feed and pick the item.
+  native_data_model: |
+    MalcoreIocItem(sha256, sha1, md5, upload_time, file_extension, mime_type,
+    raw_byte_size); MalcoreThreatItem(hash, score); MalcoreHashItem(hash).
+    A union tagged by feed_type.
+  contract_gaps:
+    - Three bulk feeds re-downloaded in full every run, no server-side since filter.
+    - No lookup by id; extract depends on a cache filled by poll_new_ids.
+    - The ioc feed items are wrapped in a dict with an unknown single key (src/malcore/connector.py:76).
+    - Seen-hash cursor grows unbounded unless pruned.
+
+documentation:
+  urls:
+    - url: https://malcore.io/
+      found_in: "README.md:11"
+      reachable: false
+      access: unknown
+      is_api_documentation: false
+    - url: https://app.malcore.io/
+      found_in: "src/malcore/connector.py:143"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. https://malcore.io/ failed with a
+    TLS error (self signed certificate in chain) when fetched.
+
+open_questions:
+  - Does a free Malcore account have access to the /api/feed endpoint, and with which quota? Which plan is required?
+  - Terms of use of the Malcore feed data (redistribution, attribution).
+  - What is the single key wrapping each ioc feed item, and what is the format of upload_time?
+  - How many items does each feed return, and is it a rolling window (time span)?
+  - Does the API accept a limit, since or page parameter (the deprecated MALCORE_LIMIT suggests one was planned)?
+  - Should the hash-feed indicator id bug (Indicator.generate_id(hash_value) at src/malcore/connector.py:240) be fixed in the rewrite, which changes existing ids?

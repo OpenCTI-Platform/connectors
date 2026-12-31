@@ -1,0 +1,143 @@
+schema_version: 4
+connector: crowdstrike
+stream: actor
+eligible: true
+eligibility_reason: "build report checks passed (install, import, type_check, unit_tests)"
+status: done
+connector_code:
+  - "src/crowdstrike_feeds_connector/actor/importer.py"
+  - "src/crowdstrike_feeds_connector/actor/builder.py"
+  - "src/crowdstrike_feeds_services/utils/__init__.py"
+  - "src/crowdstrike_feeds_connector/connector.py (author name, used as external reference source_name)"
+mapping:
+  # Intrusion set (builder.py:106, utils:513)
+  - {connector: "builder.py:121 name", stix: "intrusion-set.name"}
+  - {connector: "builder.py:135 description / remove_html_tags(rich_text_description) / short_description", stix: "intrusion-set.description"}
+  - {connector: "builder.py:153 aliases (name without spaces + known_as, minus name)", stix: "intrusion-set.aliases"}
+  - {connector: "builder.py:80-94 first_activity_date (normalized)", stix: "intrusion-set.first_seen"}
+  - {connector: "builder.py:80-94 last_activity_date (normalized)", stix: "intrusion-set.last_seen"}
+  - {connector: "builder.py:176 motivations -> CS_MOTIVATION_TO_STIX_MOTIVATION[0]", stix: "intrusion-set.primary_motivation"}
+  - {connector: "builder.py:176 motivations -> CS_MOTIVATION_TO_STIX_MOTIVATION[1:]", stix: "intrusion-set.secondary_motivations"}
+  - {connector: "utils:437 extract_actor_intrusion_set_labels (motivation value|slug, actor_type)", stix: "intrusion-set.labels"}
+  - {connector: "builder.py:96 external reference (author name, str(id), url)", stix: "intrusion-set.external_references[CrowdStrike]"}
+  # Origins (builder.py:213, utils:1063)
+  - {connector: "utils:669 create_region (origins, slug longer than 2) x_opencti_location_type Region", stix: "location.region (region-ov when the slug or name matches, else the slug)"}
+  - {connector: "utils:688 create_country (origins, 2-letter slug) x_opencti_location_type Country", stix: "location.country (ISO 3166-1 alpha-2, upper case)"}
+  - {connector: "builder.py:344-353 originates-from (no start/stop time)", stix: "relationship originates-from intrusion-set -> location"}
+  # Targeted locations (builder.py:222)
+  - {connector: "utils:1063 target_countries regions and countries", stix: "location (same rules as origins; one location per slug, origins and targets together)"}
+  - {connector: "builder.py:361-370 targets (start_time first_seen, stop_time last_seen)", stix: "relationship targets intrusion-set -> location"}
+  # Sectors (builder.py:236, utils:610)
+  - {connector: "utils:610 create_sector (target_industries value, identity_class class)", stix: "identity(identity_class=class).name, sectors=[industry-sector-ov] when the name matches"}
+  - {connector: "builder.py:377 targets (start_time first_seen, stop_time last_seen)", stix: "relationship targets intrusion-set -> identity"}
+  # Attack patterns (importer.py:278, utils:410)
+  - {connector: "importer.py:303-314 technique id from <actor>_<tactic>_<technique>", stix: "attack-pattern.name"}
+  - {connector: "utils:422 x_mitre_id", stix: "attack-pattern.external_references[mitre-attack].external_id"}
+  - {connector: "builder.py:388 uses (start_time first_seen, stop_time last_seen)", stix: "relationship uses intrusion-set -> attack-pattern"}
+  # Malware (importer.py:216, utils:367)
+  - {connector: "importer.py:228-258 uses_threats + develops_threats family_name, is_family True", stix: "malware.name, malware.is_family"}
+  - {connector: "builder.py:402-406 uses (start_time first_seen, stop_time last_seen)", stix: "relationship uses intrusion-set -> malware (uses_threats)"}
+  - {connector: "builder.py:409-413 authored-by (no start/stop time)", stix: "relationship authored-by malware -> intrusion-set (develops_threats)"}
+left_to_connector:                        # {what, connector_code}
+  - {what: "created_by_ref, author identity (CrowdStrike organization)", connector_code: "builder.py:96, connector.py"}
+  - {what: "object_marking_refs, TLP marking definition", connector_code: "builder.py"}
+  - {what: "confidence", connector_code: "builder.py"}
+  - {what: "pycti ids (IntrusionSet, Location, Identity, AttackPattern, Malware, StixCoreRelationship generate_id)", connector_code: "utils/__init__.py"}
+discrepancies: []
+dropped:
+  - {connector: "utils:695 x_opencti_aliases [country code]", reason: "the code is already the location's country property"}
+  - {connector: "builder.py:197 unsupported motivation value", reason: "logged and skipped, as the connector does"}
+  - {connector: "utils:1072 entity with slug or value None, slug 'unknown'", reason: "skipped, as the connector does"}
+  - {connector: "utils:619 sector with empty value", reason: "skipped, as the connector does"}
+  - {connector: "importer.py:305-314 ttp id not a string, or third part not starting with T", reason: "skipped, as the connector does"}
+  - {connector: "duplicate location / relationship to the same target", reason: "the connector's deterministic ids merge them; here each object is built once per actor, and one relationship per native entry"}
+object_creators:
+  - name: IntrusionSetCreator
+    stix_type: intrusion-set
+    native_fields: [all intrusion set fields]
+    connector_code: "builder.py:106, utils:513"
+    criticality: compulsory
+  - name: LocationsCreator
+    stix_type: location
+    native_fields: [origins, target_countries]
+    connector_code: "builder.py:213, builder.py:222, utils:669, utils:688, utils:1063"
+    criticality: compulsory
+  - name: SectorsCreator
+    stix_type: identity
+    native_fields: [target_industries]
+    connector_code: "builder.py:236, utils:610"
+    criticality: compulsory
+  - name: AttackPatternsCreator
+    stix_type: attack-pattern
+    native_fields: [ttp_ids]
+    connector_code: "importer.py:278, utils:410"
+    criticality: compulsory
+  - name: MalwareCreator
+    stix_type: malware
+    native_fields: [uses_threats, develops_threats]
+    connector_code: "importer.py:216, utils:367"
+    criticality: nice_to_have
+links:                                    # called by provider.add_relationships
+  - name: link_locations_to_intrusion_set
+    relationships:
+      - type: originates-from
+        source: intrusion-set
+        target: location
+        decided_by: [origins]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=location", "country or region derived from the slug"]
+        connector_code: "builder.py:344-353"
+      - type: targets
+        source: intrusion-set
+        target: location
+        decided_by: [target_countries]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=location", "country or region derived from the slug"]
+        connector_code: "builder.py:361-370"
+  - name: link_sectors_to_intrusion_set
+    relationships:
+      - type: targets
+        source: intrusion-set
+        target: identity
+        decided_by: [target_industries]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=identity", "identity_class=class", "name"]
+        connector_code: "builder.py:377"
+  - name: link_attack_patterns_to_intrusion_set
+    relationships:
+      - type: uses
+        source: intrusion-set
+        target: attack-pattern
+        decided_by: [ttp_ids]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=attack-pattern", "name (technique id)"]
+        connector_code: "builder.py:388"
+  - name: link_malware_to_intrusion_set
+    relationships:
+      - type: uses
+        source: intrusion-set
+        target: malware
+        decided_by: [uses_threats]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=malware", "name"]
+        connector_code: "builder.py:402-406"
+      - type: authored-by
+        source: malware
+        target: intrusion-set
+        decided_by: [develops_threats]
+        source_found_by: ["type=malware", "name"]
+        target_found_by: ["type=intrusion-set"]
+        connector_code: "builder.py:409-413"
+native_model_gaps: []
+checks:
+  install:    {result: passed}
+  type_check: {result: passed}
+  unit_tests: {result: passed, detail: "80 passed, 2 deselected (integration)"}
+attempts: 1
+open_questions:
+  - "The connector does not date its objects (stix2 sets created/modified to now). Here created is created_date (or last_modified_date when absent, or when later than it) and modified is last_modified_date, for the intrusion set and every object built from it."
+  - "State-Sponsored maps to 'geopolitical', the connector's value, which is not in attack-motivation-ov (open vocabulary: allowed, the validator does not flag it in default mode)."
+  - "CrowdStrike region slugs were never seen: a region whose slug or name is not a region-ov value (e.g. middle-east) keeps its slug as the region value, as the open vocabulary allows; the connector sets region to the display name."
+  - "industry-sector-ov is only set when the CrowdStrike industry name matches a vocabulary value exactly (after lowercasing and hyphenating); other sectors carry only their name."
+  - "known_as or url absent: the connector would raise (None.split, KeyError); the transform treats them as no alias / no external reference."
+  - "Malware and attack patterns get the actor's dates although they are shared entities; the connector leaves them undated."

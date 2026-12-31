@@ -1,0 +1,549 @@
+schema_version: 4
+connector:
+  name: thehive
+  path: external-import/thehive
+  data_source: TheHive 5.2+ (StrangeBee), the user's own instance
+  provider_class: TheHiveStixDataProvider
+  summary: >-
+    Imports the cases (with their observables, tasks, comments and optionally
+    attachments) and the alerts created or updated since the last watermark in
+    the user's TheHive 5 instance, as Case-Incidents, Incidents, Tasks, Notes,
+    observables and sightings.
+
+manifest:
+  title: TheHive
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Incident Response & Case Management]
+  declared_data_types:
+    - type: case-incident
+      as_stated: "TheHive's cases"
+    - type: incident
+      as_stated: "alerts"
+    - type: task
+      as_stated: "tasks"
+    - type: ipv4-addr
+      as_stated: "observables (types not listed in the manifest)"
+    - type: ipv6-addr
+      as_stated: "observables (types not listed in the manifest)"
+    - type: domain-name
+      as_stated: "observables (types not listed in the manifest)"
+    - type: file
+      as_stated: "observables (types not listed in the manifest)"
+    - type: url
+      as_stated: "observables (types not listed in the manifest)"
+    - type: email-addr
+      as_stated: "observables (types not listed in the manifest)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Cases and alerts are listed with TheHive's query API through thehive4py
+    (case.find / alert.find, src/connector/connector.py:410-424), filtered on
+    the server by _updatedAt > watermark OR _createdAt > watermark (plus an
+    optional tag whitelist for cases, connector.py:84-104), sorted ascending on
+    _updatedAt and limited to the first 100 results per run
+    (Paginate(start=0, end=100)). The records come back in full. Per case, the
+    observables, tasks, comments and attachments are read by case id
+    (connector.py:500, 565, 608, 655) and attachments are downloaded by id
+    (connector.py:681-690): these are sub-resources of a case already polled,
+    hence auxiliary. No call reads a case or an alert by its id (thehive4py
+    offers case.get / alert.get, but the connector never uses them).
+
+client:
+  library: "thehive4py (TheHiveApi) for the query API; requests for attachment downloads"
+  library_version: "thehive4py~=2.0 (src/requirements.txt:3); requests unpinned (transitive)"
+  wrapper: null
+  retries: "none in the connector code (thehive4py defaults; unknown whether it retries)"
+  timeouts: "none: no timeout passed to TheHiveApi (connector.py:80-82) nor to requests.get (connector.py:686-690)"
+  rate_limiting: none
+  proxy: "none in the connector code (requests honors HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable with THEHIVE_CHECK_SSL, src/connector/settings.py:50, used at connector.py:81 and 689"
+  references:
+    - "src/connector/connector.py:80-82"
+    - "src/connector/connector.py:686-690"
+
+authentication:
+  mechanism: bearer
+  details: |
+    THEHIVE_API_KEY is given to TheHiveApi (connector.py:80-82), which sends it
+    as "Authorization: Bearer <key>" (thehive4py behavior); the attachment
+    download sends the same header explicitly (connector.py:688). The key needs
+    read access to cases, alerts and their sub-resources (README.md:36).
+  secret_settings: [THEHIVE_API_KEY]
+  references:
+    - "src/connector/settings.py:47"
+    - "src/connector/connector.py:80-82"
+    - "src/connector/connector.py:688"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "TheHive 5 is a StrangeBee product with commercial licenses (manifest: Commercial); the edition required for API access is not stated in the connector"
+  data_terms: "the user's own case and alert data; no third-party data terms"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: '"TheHive 5.2+ instance" and "TheHive API key with read access"; reference link to TheHive Project'
+      reference: "README.md:34-36"
+    - source: settings
+      statement: "THEHIVE_URL points to the user's own instance (e.g. https://thehive.example.com); THEHIVE_API_KEY is a key of an account on it"
+      reference: "src/connector/settings.py:44-49"
+    - source: vendor_page
+      statement: "https://thehive-project.org/ redirects (301) to https://strangebee.com/; the StrangeBee page could not be read in this session"
+      reference: "https://thehive-project.org/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The connector reads the user's own TheHive instance (URL and API key are the
+    user's, settings.py:44-49) and imports the user's own cases and alerts; no
+    data vendor license is involved. The manifest's "Commercial" reflects that
+    TheHive 5 is a commercial StrangeBee product (licensed editions), not a data
+    subscription. self_hosted fits, as for other on-premises products; whether
+    TheHive's free/community edition exposes the needed API is left open.
+
+settings:
+  - name: THEHIVE_URL
+    default: null
+    purpose: Base URL of the TheHive instance (required, trailing / stripped)
+    reference: "src/connector/settings.py:44"
+  - name: THEHIVE_API_KEY
+    default: null
+    purpose: API key (secret, required)
+    reference: "src/connector/settings.py:47"
+  - name: THEHIVE_CHECK_SSL
+    default: true
+    purpose: TLS certificate verification
+    reference: "src/connector/settings.py:50"
+  - name: THEHIVE_ORGANIZATION_NAME
+    default: null
+    purpose: "Name of the author organization identity (not sent to TheHive)"
+    reference: "src/connector/settings.py:54"
+  - name: THEHIVE_IMPORT_FROM_DATE
+    default: null
+    purpose: "Initial watermark (ISO-8601 or duration); defaults to the connector start time (connector.py:49-54)"
+    reference: "src/connector/settings.py:57"
+  - name: THEHIVE_IMPORT_ONLY_TLP
+    default: "0,1,2,3,4"
+    purpose: "TLP levels imported; filtered on the client side (connector.py:380)"
+    reference: "src/connector/settings.py:61"
+  - name: THEHIVE_IMPORT_ALERTS
+    default: true
+    purpose: Also list alerts
+    reference: "src/connector/settings.py:65"
+  - name: THEHIVE_IMPORT_ATTACHMENTS
+    default: false
+    purpose: List and download case attachments
+    reference: "src/connector/settings.py:69"
+  - name: THEHIVE_CASE_TAG_WHITELIST
+    default: "[]"
+    purpose: "Only cases with one of these tags (server-side In('tags', ...) filter, connector.py:90-94)"
+    reference: "src/connector/settings.py:81"
+  - name: THEHIVE_SEVERITY_MAPPING
+    default: "1:01 - low,2:02 - medium,3:03 - high,4:04 - critical"
+    purpose: Severity mapping (transform only)
+    reference: "src/connector/settings.py:73"
+  - name: THEHIVE_CASE_STATUS_MAPPING
+    default: "[]"
+    purpose: Case status to OpenCTI workflow id (transform only)
+    reference: "src/connector/settings.py:77"
+  - name: THEHIVE_TASK_STATUS_MAPPING
+    default: "[]"
+    purpose: Task status to OpenCTI workflow id (transform only)
+    reference: "src/connector/settings.py:85"
+  - name: THEHIVE_ALERT_STATUS_MAPPING
+    default: "[]"
+    purpose: "Alert status mapping; read (connector.py:64) but never used"
+    reference: "src/connector/settings.py:89"
+  - name: THEHIVE_USER_MAPPING
+    default: "[]"
+    purpose: TheHive assignee to OpenCTI user id (transform only)
+    reference: "src/connector/settings.py:93"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: "Interval between two runs (deprecated alias THEHIVE_INTERVAL in minutes, settings.py:97-103)"
+    reference: "src/connector/settings.py:33"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py case.find, listCase query)"
+      parameters:
+        - "filter: (_updatedAt > watermark_ms OR _createdAt > watermark_ms) [AND tags IN THEHIVE_CASE_TAG_WHITELIST]"
+        - "sort: _updatedAt ascending"
+        - "page: from 0 to 100"
+      pagination: offset_limit
+      purpose: List the cases created or updated since the watermark (first 100 only)
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:410-418"]
+      response:
+        format: json
+        description: |
+          JSON array of OutputCase objects (thehive4py TypedDict). Read fields:
+          _id, title, description, _createdAt, _updatedAt (epoch ms), tags,
+          severity, status, owner, tlp, pap. A non-list payload is treated as
+          an error (connector.py:417-418, 346-352).
+        schema: null
+        existing_model: "thehive4py.types.case.OutputCase (library TypedDict, imported at src/connector/connector.py:36)"
+      data_types:
+        - type: case-incident
+          condition: "when the case TLP is in THEHIVE_IMPORT_ONLY_TLP"
+          built_at: ["src/connector/connector.py:468-486", "src/connector/connector.py:253"]
+    - id: 2
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py alert.find, listAlert query)"
+      parameters:
+        - "filter: _updatedAt > watermark_ms OR _createdAt > watermark_ms"
+        - "sort: _updatedAt ascending"
+        - "page: from 0 to 100"
+      pagination: offset_limit
+      purpose: "List the alerts created or updated since the watermark (first 100 only), when THEHIVE_IMPORT_ALERTS"
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:420-426"]
+      response:
+        format: json
+        description: |
+          JSON array of OutputAlert objects. Read fields: title, description,
+          _createdAt, _updatedAt, tags, source, severity, tlp, pap and
+          "artifacts" (connector.py:126-184). Whether TheHive 5 list results
+          contain an "artifacts" field is doubtful (see open questions).
+        schema: null
+        existing_model: "thehive4py.types.alert.OutputAlert (library TypedDict, imported at src/connector/connector.py:35)"
+      data_types:
+        - type: incident
+          condition: "THEHIVE_IMPORT_ALERTS and alert TLP in THEHIVE_IMPORT_ONLY_TLP"
+          built_at: ["src/connector/connector.py:126-145"]
+        - type: relationship
+          condition: "related-to observable -> incident, per alert artifact"
+          built_at: ["src/connector/connector.py:540-550"]
+        - type: ipv4-addr
+          condition: "per alert artifact, same mapping as endpoint 3"
+          built_at: ["src/connector/connector.py:175-184", "src/connector/hive_observable_transform.py:209"]
+    - id: 3
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py case.find_observables: getCase {case_id} -> observables)"
+      parameters: ["case_id"]
+      pagination: none
+      purpose: Read the observables of one case
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:500"]
+      response:
+        format: json
+        description: |
+          JSON array of observables. Read fields: dataType, data, message, tags,
+          ioc, sighted, startDate, attachment.hashes / names
+          (hive_observable_transform.py:40-288, connector.py:292-312).
+          dataType values without a handler are skipped
+          (hive_observable_transform.py:287-288).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: "dataType ip / ipv4 with an IPv4 value"
+          built_at: ["src/connector/hive_observable_transform.py:209-214"]
+        - type: ipv6-addr
+          condition: "dataType ip / ipv6 with an IPv6 value"
+          built_at: ["src/connector/hive_observable_transform.py:216-221"]
+        - type: domain-name
+          condition: "dataType fqdn / domain"
+          built_at: ["src/connector/hive_observable_transform.py:133-138"]
+        - type: url
+          condition: "dataType url / uri_path"
+          built_at: ["src/connector/hive_observable_transform.py:280-285"]
+        - type: email-addr
+          condition: "dataType mail / email_address"
+          built_at: ["src/connector/hive_observable_transform.py:140-146"]
+        - type: email-message
+          condition: "dataType mail_subject / email_subject / mail-subject"
+          built_at: ["src/connector/hive_observable_transform.py:230-237"]
+        - type: file
+          condition: "dataType hash (md5/sha1/sha256), file, filename"
+          built_at: ["src/connector/hive_observable_transform.py:148-171"]
+        - type: autonomous-system
+          condition: "dataType autonomous-system"
+          built_at: ["src/connector/hive_observable_transform.py:113-118"]
+        - type: windows-registry-key
+          condition: "dataType registry / registry_key"
+          built_at: ["src/connector/hive_observable_transform.py:273-278"]
+        - type: text
+          condition: "dataType other / regexp (pycti CustomObservableText)"
+          built_at: ["src/connector/hive_observable_transform.py:259-264"]
+        - type: user-agent
+          condition: "dataType user-agent / user_agent (pycti CustomObservableUserAgent)"
+          built_at: ["src/connector/hive_observable_transform.py:266-271"]
+        - type: vulnerability
+          condition: "dataType cve"
+          built_at: ["src/connector/hive_observable_transform.py:120-131"]
+        - type: identity
+          condition: "dataType identity / risk_object_identity (individual), supplier / vendor / organisation / organization (organization), asset / system / hostname / risk_object_asset (system)"
+          built_at: ["src/connector/hive_observable_transform.py:173-207", "src/connector/hive_observable_transform.py:239-257"]
+        - type: sighting
+          condition: "when the observable is sighted"
+          built_at: ["src/connector/connector.py:292-312"]
+    - id: 4
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py case.find_tasks)"
+      parameters: ["case_id"]
+      pagination: none
+      purpose: Read the tasks of one case
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:565"]
+      response:
+        format: json
+        description: |
+          JSON array of tasks. Read fields: title, description, _createdAt,
+          dueDate, status, assignee.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: task
+          condition: null
+          built_at: ["src/connector/connector.py:586-601"]
+    - id: 5
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py case.find_comments)"
+      parameters: ["case_id", "sort _createdAt ascending", "page 0-10"]
+      pagination: offset_limit
+      purpose: "Read the first 10 comments of one case (fails on TheHive 4, tolerated)"
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:608-612"]
+      response:
+        format: json
+        description: |
+          JSON array of comments. Read fields: _id, message, _createdAt.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: null
+          built_at: ["src/connector/connector.py:640-648"]
+    - id: 6
+      method: POST
+      url: "{THEHIVE_URL}/api/v1/query (thehive4py case.find_attachments)"
+      parameters: ["case_id"]
+      pagination: none
+      purpose: "List the attachments of one case, when THEHIVE_IMPORT_ATTACHMENTS"
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:655"]
+      response:
+        format: json
+        description: |
+          JSON array of attachments. Read fields: _id, name, contentType.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 7
+      method: GET
+      url: "{THEHIVE_URL}/api/v1/attachment/{file_id}/download"
+      parameters: []
+      pagination: none
+      purpose: "Download one case attachment, when THEHIVE_IMPORT_ATTACHMENTS"
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:681-690"]
+      response:
+        format: binary
+        description: |
+          Raw file content, base64-encoded into a STIX Artifact and into the
+          case's x_opencti_files (connector.py:698-729). No size limit.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: artifact
+          condition: THEHIVE_IMPORT_ATTACHMENTS
+          built_at: ["src/connector/connector.py:701-706"]
+        - type: relationship
+          condition: "related-to artifact -> case, THEHIVE_IMPORT_ATTACHMENTS"
+          built_at: ["src/connector/connector.py:708-717"]
+
+data_types:
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: task
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: windows-registry-key
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: text
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: user-agent
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: artifact
+    declared: false
+    produced: true
+    endpoints: [7]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+data_types_notes: |
+  The manifest declares cases, alerts, tasks and "observables" without listing
+  the observable types; the declared observable types above come from the
+  README entity mapping (README.md:163-172) and are an interpretation. Built
+  but not declared: comments as notes (a raw dict, connector.py:640-648),
+  attachments as artifacts, sightings of sighted observables (with a fake
+  sighting_of_ref and x_opencti_sighting_of_ref, connector.py:306-309),
+  vulnerabilities from "cve" observables, identities (individual /
+  organization / system) from identity-like observables, and the custom
+  text / user-agent observables. Alert artifacts go through the same
+  observable mapping as case observables (connector.py:175-184), so all the
+  observable types listed for endpoint 3 can also come from endpoint 2; only
+  ipv4-addr is listed there for brevity. Case observables are linked through
+  the case's object_refs (no relationship), alert artifacts through related-to
+  relationships. The author organization identity (connector.py:71-78) and the
+  TLP / PAP marking definitions (constants.py:12-65) are added to every bundle
+  and are left out here; PAP markings and TLP:AMBER+STRICT are custom
+  marking-definition objects built by the connector.
+
+state:
+  stored: |
+    {"last_case_date": <epoch seconds, int or float>, "last_alert_date": <epoch seconds>}.
+    Each is the max over the fetched items of int(_updatedAt or _createdAt / 1000) + 1,
+    advanced even for items skipped by the TLP filter, and saved after each type
+    is processed.
+  references:
+    - "src/connector/connector.py:314-326"
+    - "src/connector/connector.py:332-344"
+    - "src/connector/connector.py:369-397"
+    - "src/connector/connector.py:438-442"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one watermark per item type: case, alert)"
+    rationale: |
+      Cases and alerts are listed separately, each with its own
+      _updatedAt / _createdAt watermark (last_case_date, last_alert_date).
+      Two providers (cases, alerts) with a plain datetime cursor each are
+      an alternative.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "_id (case or alert), prefixed with the type"
+    next_cursor: |
+      max(_updatedAt or _createdAt) of the listed items, per type; with the
+      current +1 s rounding replaced by the exact millisecond value and a
+      tie-break, so that items sharing the last timestamp are not skipped.
+      Must page through all results instead of stopping at 100.
+  extract:
+    endpoints: [3, 4, 5, 6, 7]
+    description: |
+      For a case: read the case (a case.get by id would be needed, or the
+      record kept from the listing), then its observables, tasks, comments and,
+      when enabled, attachments with their downloaded content. For an alert:
+      the record from the listing, plus its observables (an alert observables
+      query would be needed, see open questions).
+  native_data_model: |
+    TheHiveCase {case: OutputCase, observables: list[dict], tasks: list[dict],
+    comments: list[dict], attachments: list[{meta: dict, content: bytes}]} and
+    TheHiveAlert {alert: OutputAlert, observables: list[dict]}; no Pydantic
+    model exists in the connector today.
+  contract_gaps:
+    - "No lookup by id is used: extract needs case.get / alert.get (available in thehive4py) or the record cached from poll_new_ids."
+    - "The TLP filter (THEHIVE_IMPORT_ONLY_TLP) is applied on the client side after listing (connector.py:380); it belongs to poll_new_ids or to the transform."
+    - "Two item types with two watermarks in one state; the cursor is not a single datetime."
+    - "Attachments are sent in a separate bundle before the case bundle (connector.py:273-283) and their content is embedded in the case's x_opencti_files: a single extract result must hold binary content."
+
+documentation:
+  urls:
+    - url: https://thehive-project.org/
+      found_in: "README.md:207"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.strangebee.com/thehive/release-notes/release-notes-5.2/
+      found_in: "src/connector/constants.py:11"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:43"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    thehive-project.org redirects (301) to strangebee.com. No link to the
+    TheHive 5 API reference (query API, attachment download) is present in the
+    connector; the API is used through thehive4py 2.x.
+
+open_questions:
+  - "Bug: only the first 100 cases and 100 alerts are fetched per run (Paginate(start=0, end=100), connector.py:413, 423); with the +1 s watermark rounding (connector.py:335, 340), items updated in the same second as the last item of a full page are skipped."
+  - "Bug (likely): alert observables are read from alert['artifacts'] (connector.py:175); TheHive 5 alert list results returned by thehive4py 2.x are not expected to include artifacts (alert.find_observables exists), so alert observables may never be imported. Confirm against TheHive 5."
+  - "Bug (likely): the attachments bundle is sent before the case bundle and contains only the identity and the artifacts/relationships (connector.py:279-283); with cleanup_inconsistent_bundle=True the related-to relationships targeting the not-yet-included case may be dropped."
+  - "Only the first 10 comments of each case are imported (Paginate(start=0, end=10), connector.py:611)."
+  - "THEHIVE_ALERT_STATUS_MAPPING is read (connector.py:64) but never used."
+  - "No timeout on TheHiveApi nor on the attachment requests.get (connector.py:80-82, 686-690); attachments have no size limit."
+  - "Exact query names / routes used by thehive4py 2.x for case.find, alert.find, find_observables, find_tasks, find_comments and find_attachments should be confirmed."
+  - "Licensing: which TheHive 5 editions (community vs licensed) expose the API used; StrangeBee's licensing page could not be checked."
+  - "Alert incident ids are generated from title + created only (connector.py:129): two alerts with the same title and creation second collide."

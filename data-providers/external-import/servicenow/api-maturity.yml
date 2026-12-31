@@ -1,0 +1,118 @@
+schema_version: 1
+connector:
+  name: servicenow
+  path: external-import/servicenow
+  data_source: ServiceNow Security Incident Response (customer instance, Table API)
+datasource_hint: data-providers/external-import/servicenow/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: security-incident
+    main_artefact: case-incident
+    stream_signal: "Single feed: sn_si_incident listing with tasks and observables as children, src/connector/connector.py:351-364"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_si_incident?sysparm_query=sys_updated_on>{last_run}"
+        role: listing
+        ref: "src/connector/services/client_api.py:237-269"
+    enrich_endpoints:
+      - method: GET
+        url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_si_task?sysparm_query=parent={sys_id}"
+        purpose: tasks of the incident
+        ref: "src/connector/services/client_api.py:309-348"
+      - method: GET
+        url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_ti_m2m_task_observable?sysparm_query=task={sys_id}"
+        purpose: observables linked to the incident or a task
+        ref: "src/connector/services/client_api.py:271-307"
+      - method: GET
+        url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sys_choice"
+        purpose: reference table to translate state/severity/priority exclusion labels
+        ref: "src/connector/services/client_api.py:119-182"
+    record_mutability: mutable
+    mutability_evidence:
+      - "sys_updated_on, state and comments_and_work_notes requested, src/connector/services/client_api.py:208-231"
+      - "Connector filters on sys_updated_on to re-read updated incidents, src/connector/services/client_api.py:239"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/services/client_api.py:237-240"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Incidents are listed with a server-side sys_updated_on > last run filter
+        (client_api.py:239) returning full records (client_api.py:208-232). The
+        record URL /table/{table}/{sys_id} is only built as an external reference
+        (converter_to_stix.py:101), never requested, so no lookup by id (not level
+        3). The lower bound on the first run is SERVICENOW_IMPORT_START_DATE,
+        configurable. Qualifiers: no sysparm_limit/offset is sent (default cap
+        applies), and the cursor is the run start time (connector.py:1094-1104).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://www.servicenow.com/docs/r/xanadu/api-reference/rest-apis/c_TableAPI.html"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://www.servicenow.com/docs/r/xanadu/api-reference/rest-apis/c_TableAPI.html"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://www.servicenow.com/docs/r/xanadu/api-reference/rest-apis/c_TableAPI.html"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The Table API documents GET /now/table/{tableName}/{sys_id} (lookup by
+        id), GET /now/table/{tableName} with sysparm_query encoded filters and
+        sysparm_fields limiting returned columns (so a listing of sys_id only with
+        sys_updated_on> is possible), and sysparm_limit/sysparm_offset paging. The
+        docs page does not itself state that sys_updated_on moves on update; this
+        is the standard ServiceNow system field.
+    gap: |
+      List only sys_id (sysparm_fields=sys_id,sys_updated_on, ORDERBYsys_updated_on,
+      paged with sysparm_limit/offset) with the sys_updated_on filter already used,
+      then GET /table/sn_si_incident/{sys_id} for each incident (level 3).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "Default sysparm_limit 10000 (https://www.servicenow.com/docs/r/xanadu/api-reference/rest-apis/c_TableAPI.html); the connector sends no limit or offset (client_api.py:251-267)"
+      max_lookback: none
+
+documentation:
+  - url: https://www.servicenow.com/docs/r/xanadu/api-reference/rest-apis/c_TableAPI.html
+    found_in: "not in the connector; vendor developer page (code comments refer to the instance REST API Explorer, src/connector/services/client_api.py:207)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://developer.servicenow.com/dev.do#!/reference/api/xanadu/rest/c_TableAPI
+    found_in: "vendor developer page"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [security-incident]
+
+open_questions:
+  - "Does the date format used in the sys_updated_on> query (ISO string with T and +00:00, not URL-encoded) filter correctly on target instances (utils.py:55, client_api.py:239)?"
+  - "Does the 10000-row default cap truncate on large instances, given no paging is used and the cursor is the run start time?"
+  - "Does the vendor documentation state that sys_updated_on changes on every update of sn_si_incident?"

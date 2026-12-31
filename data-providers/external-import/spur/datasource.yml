@@ -1,0 +1,288 @@
+schema_version: 4
+connector:
+  name: spur
+  path: external-import/spur
+  data_source: Spur (spur.us) Data Feeds - anonymous and residential proxy IP Context feeds
+  provider_class: SpurStixDataProvider
+  summary: >-
+    Streams Spur's daily gzipped NDJSON IP Context feeds (anonymous, residential) and
+    imports each IP as an IPv4/IPv6 observable with score, labels and description,
+    plus optional autonomous system, location and indicator objects.
+
+manifest:
+  title: Spur
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Fraud, Financial Crime & Cryptocurrency Monitoring", Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed, Enrichment & Reputation, Network Security]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: IPv4/IPv6 STIX observables
+    - type: ipv6-addr
+      as_stated: IPv4/IPv6 STIX observables
+    - type: autonomous-system
+      as_stated: Each IP is enriched with ASN
+    - type: location
+      as_stated: Each IP is enriched with ... location
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every configured feed URL is re-downloaded in full at every run, every
+    CONNECTOR_DURATION_PERIOD (default 24h, src/connector/settings.py:21-24).
+    Spur publishes a complete daily snapshot, typically by 05:00 UTC
+    (README.md:102, README.md:161; https://docs.spur.us/feeds). The code reads
+    no ETag / Last-Modified and does no client-side diff: every record is resent
+    (src/spur_client/api_client.py:23-44, src/connector/connector.py:39-56).
+    Size: "over 90 million Context API records" (README.md:161), gzipped NDJSON
+    streamed line by line.
+  rationale: |
+    Each feed URL is a single gzipped NDJSON file holding the whole current
+    snapshot (src/spur_client/api_client.py:17-44). No server-side "since"
+    filter, no paging. The connector does not use the per-IP Context API
+    (README.md:40, README.md:155-157). Spur documents historical feeds on
+    feeds.spur.us (https://docs.spur.us/feeds), which could make this
+    partitioned_files, but the connector only uses fixed "latest" URLs.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/spur_client/api_client.py:11"
+  retries: "none; RequestException is logged and the generator returns empty (src/spur_client/api_client.py:25-30)"
+  timeouts: "300 s (src/spur_client/api_client.py:23)"
+  rate_limiting: none
+  proxy: "none explicit; requests honours the http(s)_proxy environment variables"
+  ssl_verification: "default requests verification, not configurable"
+  references: ["src/spur_client/api_client.py:14-15", "src/spur_client/api_client.py:23", "src/connector/connector.py:43"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `Token: <SPUR_API_KEY>` set on the requests Session (src/spur_client/api_client.py:15)"
+  secret_settings: [SPUR_API_KEY]
+  references: ["src/spur_client/api_client.py:15", "src/connector/settings.py:28"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Spur Data Feed tiers: Anonymous, Anonymous Residential (superset), also Service Metrics and Datacenter/Hosting feeds (https://docs.spur.us/feeds)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link "https://spur.us"'
+      reference: "__metadata__/connector_manifest.json:16"
+    - source: readme
+      statement: '"A Spur account with feed access" and "A Spur API key"; "Ensure your Spur license covers feed access"; 401/403 when the "feed not included in your Spur subscription"'
+      reference: "README.md:40-41"
+    - source: settings
+      statement: SPUR_API_KEY is required (no default)
+      reference: "src/connector/settings.py:28"
+    - source: vendor_page
+      statement: Customers subscribe to a Data Feed tier (Anonymous or Anonymous Residential); feeds served by feeds.spur.us as NDJSON, refreshed at least daily by 05:00 UTC
+      reference: "https://docs.spur.us/feeds"
+    - source: vendor_page
+      statement: "Pricing page returned HTTP 429, not read"
+      reference: "https://spur.us/pricing"
+  pricing_url: https://spur.us/pricing
+  terms_url: null
+  rationale: |
+    Manifest (Commercial), README (license / subscription covering feed access)
+    and vendor docs (subscription to a Data Feed tier) agree. No free tier for
+    the bulk feeds is mentioned anywhere.
+
+settings:
+  - name: SPUR_API_KEY
+    default: null
+    purpose: Spur API token, sent in the Token header
+    reference: "src/connector/settings.py:28"
+  - name: SPUR_FEED_URLS
+    default: "https://feeds.spur.us/v2/anonymous/feed.json.gz,https://feeds.spur.us/v2/residential/feed.json.gz"
+    purpose: Feeds to download, one GET per URL, sequentially
+    reference: "src/connector/settings.py:29-35"
+  - name: SPUR_BATCH_SIZE
+    default: 5000
+    purpose: Number of IP records per bundle sent to OpenCTI (no effect on the source calls)
+    reference: "src/connector/settings.py:60-64"
+  - name: SPUR_CREATE_INDICATORS
+    default: true
+    purpose: Build indicator + based-on relationship for IPs with risks or tunnels
+    reference: "src/connector/settings.py:42-45"
+  - name: SPUR_CREATE_ASNS
+    default: true
+    purpose: Build autonomous-system + belongs-to relationship
+    reference: "src/connector/settings.py:46-49"
+  - name: SPUR_CREATE_LOCATIONS
+    default: true
+    purpose: Build location + located-at relationship
+    reference: "src/connector/settings.py:50-53"
+  - name: SPUR_DEFAULT_SCORE
+    default: 70
+    purpose: Base score, + 5 per risk, capped at 100
+    reference: "src/connector/settings.py:54-59"
+  - name: SPUR_TLP_LEVEL
+    default: amber
+    purpose: TLP marking of every object
+    reference: "src/connector/settings.py:36-41"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Interval between runs (full re-download)
+    reference: "src/connector/settings.py:21-24"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{each URL of SPUR_FEED_URLS} (default https://feeds.spur.us/v2/anonymous/feed.json.gz and https://feeds.spur.us/v2/residential/feed.json.gz)"
+      parameters: []
+      pagination: none
+      purpose: Download the full daily snapshot of a Spur feed (one call per configured URL)
+      access_pattern: flat_file
+      called_from: ["src/spur_client/api_client.py:23", "src/connector/connector.py:39-43"]
+      response:
+        format: compressed
+        description: |
+          Gzip-compressed NDJSON, one IP Context object per line, streamed and
+          decompressed on the fly (src/spur_client/api_client.py:33-39).
+          Fields read: ip, as.number, as.organization, organization,
+          location.city/state/country, infrastructure, services, risks,
+          tunnels[].type/operator, client.types/count/countries, ai.operator/types
+          (src/connector/converter_to_stix.py:77-188, 226-262).
+        schema: |
+          {"ip": "1.2.3.4",
+           "as": {"number": 12345, "organization": "..."},
+           "organization": "...",
+           "location": {"city": "...", "state": "...", "country": "US"},
+           "infrastructure": "DATACENTER",
+           "services": ["OPENVPN"],
+           "risks": ["TUNNEL", "LOGIN_BRUTEFORCE"],
+           "tunnels": [{"type": "VPN", "operator": "NORD_VPN", "anonymous": true}],
+           "client": {"types": ["DESKTOP"], "count": 10, "countries": 3},
+           "ai": {"operator": "...", "types": ["CRAWLER"]}}
+        existing_model: "__metadata__/ip-context.schema.json:1 (JSON Schema of the IP Context object, not used by the code)"
+      data_types:
+        - type: ipv4-addr
+          condition: ip is an IPv4 address
+          built_at: ["src/connector/converter_to_stix.py:207"]
+        - type: ipv6-addr
+          condition: ip is an IPv6 address
+          built_at: ["src/connector/converter_to_stix.py:201"]
+        - type: autonomous-system
+          condition: SPUR_CREATE_ASNS and record has "as"
+          built_at: ["src/connector/converter_to_stix.py:228"]
+        - type: location
+          condition: SPUR_CREATE_LOCATIONS and location has city or country
+          built_at: ["src/connector/converter_to_stix.py:244"]
+        - type: indicator
+          condition: SPUR_CREATE_INDICATORS and record has risks or tunnels
+          built_at: ["src/connector/converter_to_stix.py:264"]
+        - type: relationship
+          condition: "belongs-to (ASN), located-at (location), based-on (indicator), with the same conditions"
+          built_at: ["src/connector/converter_to_stix.py:66", "src/connector/converter_to_stix.py:234", "src/connector/converter_to_stix.py:255", "src/connector/converter_to_stix.py:275"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: autonomous-system
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest declares IPv4/IPv6 observables enriched with ASN and location.
+  indicator objects (and the based-on relationships) are built
+  (src/connector/converter_to_stix.py:107-109) but only declared in the README
+  (README.md:29, README.md:113), not in the manifest. relationship objects
+  (belongs-to, located-at, based-on) are not declared in the manifest.
+  Infrastructure type, risks and tunnel operators become labels, not objects.
+
+state:
+  stored: '{"last_run": "<ISO-8601 UTC datetime of the run start>"} - only logged, never used to filter'
+  references: ["src/connector/connector.py:69-76", "src/connector/connector.py:85-86"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (per feed URL: date of the last imported snapshot, or a hash / Last-Modified of the file)"
+    rationale: |
+      Each feed is a full daily snapshot with no server-side filter. The cursor
+      can only tell whether a new snapshot has been published since the last
+      run (snapshot date, Last-Modified/ETag if the server sends one, or a hash)
+      to avoid re-importing the same snapshot.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "ip (one id per IP Context record), or one id per feed snapshot"
+    next_cursor: |
+      Snapshot marker of each feed URL after a successful download (date of the
+      run, or Last-Modified/ETag/hash if available).
+  extract:
+    endpoints: []
+    description: |
+      No per-IP call in the connector: the record is taken from the streamed
+      snapshot. Spur has a per-IP Context API (README.md:40, README.md:157) that
+      the connector does not use and that would be prohibitive at 90M records.
+  native_data_model: |
+    SpurIpContext (Pydantic model generated from __metadata__/ip-context.schema.json):
+    ip, as{number, organization}, organization, location{city, state, country},
+    infrastructure, services[], risks[], tunnels[{type, operator}], client{types,
+    count, countries}, ai{operator, types}.
+  contract_gaps:
+    - Full snapshot (90M+ records) re-downloaded and re-imported every run; poll_new_ids returning every ip as an id is impractical, the stream must be consumed in one pass.
+    - No per-id endpoint used; extract can only serve records from the streamed file.
+    - "IPs that disappear from the snapshot are never handled (no removal / revocation)."
+
+documentation:
+  urls:
+    - url: https://spur.us
+      found_in: "README.md:3"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.spur.us/
+      found_in: "not in the connector; vendor documentation root"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.spur.us/feeds
+      found_in: "not in the connector; linked from https://docs.spur.us/"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The connector links no API documentation. https://docs.spur.us/feeds confirms
+    feeds.spur.us serves current and historical NDJSON feeds refreshed at least
+    daily (~05:00 UTC), but does not describe the URL pattern of dated files or
+    the authentication header.
+    Notable bug: a download failure or a stream error is logged and swallowed
+    by the generator (src/spur_client/api_client.py:25-30, 45-49), so the run is
+    marked processed and the state advanced even when nothing (or only part of
+    a feed) was imported (src/connector/connector.py:83-89). On an exception the
+    work is never closed (connector.py:95-99).
+
+open_questions:
+  - What is the URL pattern of dated / historical feed files on feeds.spur.us (would allow partitioned_files with a date cursor)?
+  - Does feeds.spur.us send ETag or Last-Modified headers usable to skip an unchanged snapshot?
+  - What are the redistribution terms of the Spur feed data inside OpenCTI?
+  - Is there any free / trial access to the feeds (pricing page returned HTTP 429)?

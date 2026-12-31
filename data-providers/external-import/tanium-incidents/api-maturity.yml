@@ -1,0 +1,96 @@
+schema_version: 1
+connector:
+  name: tanium-incidents
+  path: external-import/tanium-incidents
+  data_source: Tanium Threat Response (customer Tanium instance, REST API)
+datasource_hint: data-providers/external-import/tanium-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "single feed: alerts listed from /api/v1/alerts and turned into incidents, src/tanium_incidents_connector/connector.py:273-315"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{TANIUM_INCIDENTS_URL}/plugin/products/threat-response/api/v1/alerts?alertedAtFrom=<date>&sort=+alertedAt"
+        role: listing
+        ref: "src/tanium_incidents_connector/client_api.py:47-63"
+    enrich_endpoints:
+      - method: GET
+        url: "{TANIUM_INCIDENTS_URL}/plugin/products/threat-response/api/v1/intels/{intelDocId}"
+        purpose: intel document behind the alert (name, type, MITRE techniques)
+        ref: "src/tanium_incidents_connector/client_api.py:65-76"
+    record_mutability: mutable
+    mutability_evidence:
+      - "alert payload carries a state field (e.g. unresolved, suppressed) read at src/tanium_incidents_connector/utils.py:32-33; alert status changes over time"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/tanium_incidents_connector/client_api.py:53-57"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Alerts are listed with alertedAtFrom (client_api.py:53-57), the date the
+        alert was raised, i.e. a creation date. Alerts are mutable (state field,
+        utils.py:32-33), so updates (e.g. state changes) are missed: the filter is
+        not complete and does not count. No alert-by-id call in the code (the intel
+        lookup is enrichment only). Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/tanium_incidents_connector/client_api.py:53-57"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public Tanium Threat Response API documentation is linked from the
+        connector (README only links the product page, not API docs); the API
+        documentation is in the customer portal. Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; the code assumes pages of 100 without sending a limit, src/tanium_incidents_connector/connector.py:314-315"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.tanium.com/products/tanium-threat-response/
+    found_in: "README.md:228"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is there an alert-by-id endpoint (GET alerts/{id} or guid) and an update-date filter (e.g. updatedAtFrom) on the Threat Response alerts API? Docs are behind the customer portal.
+  - What is the real page size and is there an offset/limit parameter on the alerts endpoint?
+  - Do alerts change after being raised (state changes, resolution) and does alertedAt stay fixed?

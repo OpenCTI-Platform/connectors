@@ -1,0 +1,97 @@
+schema_version: 1
+connector:
+  name: cofense
+  path: external-import/cofense
+  data_source: Cofense Intelligence (ThreatHQ API, through the cofense-intelligence SDK)
+datasource_hint: data-providers/external-import/cofense/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: malware-threat-report
+    main_artefact: incident
+    stream_signal: "Single feed: CFIntelSync run() calling CofenseIntel.process per Malware Threat Report, src/main.py:139, src/main.py:284-293"
+    enabled_by: null
+    extract_endpoints:
+      - method: unknown
+        url: "unknown (ThreatHQ API called inside cofense_intelligence.CFIntelSync.run)"
+        role: listing
+        ref: "src/main.py:284-293"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "No last-modified field is read from the report (fields read: first_published, threat_id, label ..., src/main.py:58-83, src/main.py:164); the SDK payload and the docs are not readable."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/main.py:248-258"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The connector gives the SDK an opaque position read from ./cf_intel.pos or an
+        INIT_DATE 30 days back (src/main.py:248-258) and gets full reports through
+        a callback (src/main.py:139). Neither the code nor readable docs show
+        that the position moves when a report is updated, and records are of
+        unknown mutability: graded as created, so the listing does not count. No
+        lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "https://www.threathq.com/docs/"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The API documentation (https://www.threathq.com/docs/) is customer-only
+        (HTTP 403), so available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "unknown (the connector starts 30 days back without a position, src/main.py:257-258)"
+
+documentation:
+  - url: https://www.threathq.com/docs/
+    found_in: "PyPI page of cofense-intelligence (project homepage), via datasource.yml"
+    reachable: false
+    access: login
+    is_api_documentation: true
+  - url: https://pypi.org/project/cofense-intelligence/5.2.0/
+    found_in: "src/requirements.txt:2"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Which HTTP routes does CFIntelSync call, and does the position token move when a report is updated (then the stream would be updated-based)?"
+  - "Does the ThreatHQ API offer a threat lookup by id and an ids-only updates listing? Docs are customer-only."
+  - "Are Malware Threat Reports revised after publication (mutable) or immutable?"

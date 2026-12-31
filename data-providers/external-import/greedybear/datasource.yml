@@ -1,0 +1,472 @@
+schema_version: 4
+connector:
+  name: greedybear
+  path: external-import/greedybear
+  data_source: GreedyBear (honeypot IoC aggregation platform of The Honeynet Project; any instance, e.g. greedybear.honeynet.org)
+  provider_class: GreedybearStixDataProvider
+  summary: >-
+    Pulls the honeypot IoCs (IPs and domains) seen in the last N days from a
+    GreedyBear instance, plus its aggregated ASN feed, and creates observables,
+    indicators, autonomous systems, countries, MITRE attack patterns and a
+    statistics note per IoC.
+
+manifest:
+  title: GreedyBear
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility, Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: IoCs
+    - type: ipv6-addr
+      as_stated: IoCs
+    - type: domain-name
+      as_stated: IoCs
+    - type: autonomous-system
+      as_stated: autonomous systems
+    - type: location
+      as_stated: countries
+    - type: attack-pattern
+      as_stated: MITRE ATT&CK techniques
+    - type: note
+      as_stated: honeypot statistics
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, flat_file]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/greedybear_client/api_client.py:189"
+  refresh: |
+    Standard feed fallback (endpoint 3): re-downloaded in full at every run
+    (CONNECTOR_DURATION_PERIOD, default PT6H) when the advanced feed is empty or
+    unavailable; no ETag / Last-Modified handling, no change detection; size
+    bounded by the server (the "recent" / "persistent" ... prioritized list).
+  rationale: |
+    The main data come from GET /api/feeds/advanced/ (api_client.py:108), filtered on
+    the server by max_age (days), recomputed from the last run
+    (connector.py:40-57, rounded up, min 1 day), not paginated (paginate=false) and
+    capped by feed_size: an incremental listing with a coarse, day-granular window.
+    The ASN feed (api_client.py:178) uses the same max_age window. Without an API key
+    (or when the advanced feed returns nothing) the public standard feed
+    /api/feeds/<feed_type>/<attack_type>/<prioritize>.json (api_client.py:144-145)
+    is downloaded whole with no "since" filter: flat_file. The optional deep
+    enrichment GET /api/enrichment?query=<value> (api_client.py:189,
+    connector.py:150-151) returns one IoC from its value, so the source does offer a
+    lookup by id (value); today it is only used to complete an already-polled IoC.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/greedybear_client/api_client.py:12"
+  retries: "3 attempts with 2^attempt s sleep (2 s, 4 s) on any RequestException or JSON error, then returns None (src/greedybear_client/api_client.py:8-9, 29-47)"
+  timeouts: "60 s per request (src/greedybear_client/api_client.py:31)"
+  rate_limiting: none
+  proxy: "none in code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/greedybear_client/api_client.py:20"
+    - "src/greedybear_client/api_client.py:31"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Optional Django REST Framework token: header "Authorization: Token <key>"
+    (api_client.py:21-23). Without a key, the advanced, ASN and enrichment feeds are
+    skipped (api_client.py:74-78, 169-171; connector.py:150) and only the public
+    standard feed is used.
+  secret_settings: [GREEDYBEAR_API_KEY]
+  references:
+    - "src/greedybear_client/api_client.py:23"
+    - "src/connector/settings.py:40"
+
+licensing:
+  model: self_hosted
+  requires_account: unknown
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    For the public instance greedybear.honeynet.org: Creative Commons BY-NC-SA 4.0
+    (attribution, non-commercial use only, share-alike), per FEEDS_LICENSE.md of the
+    GreedyBear repository. The API response also carries a "license" field
+    (api_client.py:65, 111) that the connector ignores. For a private instance the
+    terms are the operator's own.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: Requires "A reachable GreedyBear instance"; the API token is optional and only enables the authenticated feeds.
+      reference: "README.md:39-40"
+    - source: settings
+      statement: GREEDYBEAR_API_BASE_URL is mandatory with no default (any instance); GREEDYBEAR_API_KEY optional.
+      reference: "src/connector/settings.py:37-46"
+    - source: code
+      statement: 'Feed response documented as {"iocs": [...], "license": "..."}; the license field is not read.'
+      reference: "src/greedybear_client/api_client.py:65"
+    - source: vendor_page
+      statement: GreedyBear is open-source (MIT) software; a public instance is provided by The Honeynet Project at https://greedybear.honeynet.org.
+      reference: https://github.com/GreedyBear-Project/GreedyBear
+    - source: vendor_page
+      statement: Feed data of greedybear.honeynet.org licensed under Attribution-NonCommercial-ShareAlike 4.0 International.
+      reference: https://github.com/GreedyBear-Project/GreedyBear/blob/main/FEEDS_LICENSE.md
+  pricing_url: null
+  terms_url: https://github.com/GreedyBear-Project/GreedyBear/blob/main/FEEDS_LICENSE.md
+  rationale: |
+    The connector points at any GreedyBear instance (mandatory base URL, no default)
+    and GreedyBear is MIT-licensed software users can run themselves, so no data
+    vendor license is needed: self_hosted. The manifest's "Free" is consistent when
+    the public Honeynet instance is used (free, but its data are CC BY-NC-SA 4.0,
+    i.e. non-commercial only). Whether an account on the public instance is needed
+    for an API token is not stated.
+
+settings:
+  - name: GREEDYBEAR_API_BASE_URL
+    default: null
+    purpose: Base URL of the GreedyBear instance (mandatory)
+    reference: "src/connector/settings.py:37"
+  - name: GREEDYBEAR_API_KEY
+    default: null
+    purpose: Optional DRF token enabling the advanced, ASN and enrichment endpoints
+    reference: "src/connector/settings.py:40"
+  - name: GREEDYBEAR_FEED_TYPE
+    default: all
+    purpose: Honeypot filter (feed_type query parameter on advanced/ASN feeds; path segment of the standard feed, "all" when a list is given)
+    reference: "src/connector/settings.py:72"
+  - name: GREEDYBEAR_ATTACK_TYPE
+    default: all
+    purpose: attack_type filter (scanner, payload_request, all); query parameter or path segment
+    reference: "src/connector/settings.py:79"
+  - name: GREEDYBEAR_IOC_TYPE
+    default: all
+    purpose: ioc_type filter (ip, domain, all), advanced feed only
+    reference: "src/connector/settings.py:83"
+  - name: GREEDYBEAR_PRIORITIZE
+    default: recent
+    purpose: Standard feed ordering path segment (recent, persistent, likely_to_recur, most_expected_hits)
+    reference: "src/connector/settings.py:89"
+  - name: GREEDYBEAR_INCLUDE_MASS_SCANNERS
+    default: "false"
+    purpose: Adds "mass scanner" to exclude_reputation (advanced) or include_mass_scanners=false (standard)
+    reference: "src/connector/settings.py:98"
+  - name: GREEDYBEAR_INCLUDE_TOR_EXIT_NODES
+    default: "true"
+    purpose: Adds "tor exit node" to exclude_reputation (advanced) or include_tor_exit_nodes=false (standard)
+    reference: "src/connector/settings.py:102"
+  - name: GREEDYBEAR_MAX_AGE
+    default: "3"
+    purpose: Maximum age in days of the advanced and ASN feeds; also the cap of the window recomputed from last_run
+    reference: "src/connector/settings.py:108"
+  - name: GREEDYBEAR_FEED_SIZE
+    default: "5000"
+    purpose: feed_size of the advanced feed (max IoCs per run)
+    reference: "src/connector/settings.py:112"
+  - name: GREEDYBEAR_MIN_SCORE
+    default: null
+    purpose: min_score (recurrence probability) filter of the advanced feed
+    reference: "src/connector/settings.py:116"
+  - name: GREEDYBEAR_DEEP_ENRICH
+    default: "false"
+    purpose: One /api/enrichment call per IoC (requires the API key)
+    reference: "src/connector/settings.py:128"
+  - name: GREEDYBEAR_CREATE_INDICATORS
+    default: "true"
+    purpose: Transform-only; create an Indicator per observable
+    reference: "src/connector/settings.py:120"
+  - name: GREEDYBEAR_TLP_LEVEL
+    default: green
+    purpose: Transform-only; TLP marking
+    reference: "src/connector/settings.py:47"
+  - name: GREEDYBEAR_OPERATOR_NAME
+    default: Honeypot Operator
+    purpose: Transform-only; author organization (also GREEDYBEAR_OPERATOR_DESCRIPTION, GREEDYBEAR_OPERATOR_URL)
+    reference: "src/connector/settings.py:55"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT6H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:29"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/asn/"
+      parameters:
+        - "max_age: days since last run, 1..GREEDYBEAR_MAX_AGE"
+        - "feed_type: GREEDYBEAR_FEED_TYPE (omitted when all)"
+        - "attack_type: GREEDYBEAR_ATTACK_TYPE (omitted when all)"
+      pagination: none
+      purpose: Aggregated per-ASN statistics; builds the asn -> as_name cache and emits autonomous systems (API key only)
+      access_pattern: incremental_listing
+      called_from:
+        - "src/greedybear_client/api_client.py:178"
+        - "src/connector/connector.py:74"
+      response:
+        format: json
+        description: |
+          List (or {"results": [...]}) of entries: asn, as_name, ioc_count,
+          total_attack_count, total_interaction_count, total_login_attempts,
+          honeypots, expected_ioc_count, expected_interactions, first_seen,
+          last_seen. Only asn and as_name are read (connector.py:84-88,
+          converter_to_stix.py:554-564).
+        schema: |
+          [{"asn": 13335, "as_name": "CLOUDFLARENET", "ioc_count": 12, "honeypots": ["cowrie"], "first_seen": "...", "last_seen": "..."}]
+        existing_model: null
+      data_types:
+        - type: autonomous-system
+          condition: GREEDYBEAR_API_KEY set
+          built_at: ["src/connector/converter_to_stix.py:237"]
+    - id: 2
+      method: GET
+      url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/advanced/"
+      parameters:
+        - "max_age: days since last run, 1..GREEDYBEAR_MAX_AGE"
+        - "feed_size: GREEDYBEAR_FEED_SIZE"
+        - "verbose=false, paginate=false, format_=json"
+        - "ioc_type / feed_type / attack_type (omitted when all)"
+        - "min_score: GREEDYBEAR_MIN_SCORE (when set)"
+        - "exclude_reputation: ';'-joined list (mass scanner, tor exit node)"
+      pagination: none
+      purpose: Main source; enriched IoCs seen in the last max_age days (API key only)
+      access_pattern: incremental_listing
+      called_from:
+        - "src/greedybear_client/api_client.py:108"
+        - "src/connector/connector.py:95"
+      response:
+        format: json
+        description: |
+          {"iocs": [...], "license": "..."} (or a bare list on old versions). Per IoC:
+          value, feed_type (list), scanner, payload_request, first_seen, last_seen,
+          attack_count, interaction_count, ip_reputation, firehol_categories, asn,
+          destination_port_count, login_attempts, recurrence_probability,
+          expected_interactions, attacker_country, attacker_country_code, tags,
+          sensors. All except expected_interactions and tags are read by the converter.
+        schema: |
+          {"iocs": [{"value": "1.2.3.4", "feed_type": ["cowrie"], "scanner": true, "payload_request": false,
+                     "first_seen": "2024-01-01", "last_seen": "2024-01-03", "attack_count": 3,
+                     "interaction_count": 10, "ip_reputation": "", "asn": 13335,
+                     "recurrence_probability": 0.4, "attacker_country_code": "US",
+                     "sensors": [{"address": "...", "label": "..."}]}],
+           "license": "..."}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: value is IPv4
+          built_at: ["src/connector/converter_to_stix.py:185"]
+        - type: ipv6-addr
+          condition: value is IPv6
+          built_at: ["src/connector/converter_to_stix.py:191"]
+        - type: domain-name
+          condition: value is a domain
+          built_at: ["src/connector/converter_to_stix.py:208"]
+        - type: location
+          condition: attacker_country_code (2 letters) present
+          built_at: ["src/connector/converter_to_stix.py:223"]
+        - type: autonomous-system
+          condition: asn present
+          built_at: ["src/connector/converter_to_stix.py:237"]
+        - type: indicator
+          condition: GREEDYBEAR_CREATE_INDICATORS
+          built_at: ["src/connector/converter_to_stix.py:472"]
+        - type: attack-pattern
+          condition: scanner / payload_request flag (T1595 / T1071)
+          built_at: ["src/connector/converter_to_stix.py:253"]
+        - type: note
+          condition: at least one statistic present
+          built_at: ["src/connector/converter_to_stix.py:336"]
+        - type: relationship
+          condition: "located-at, belongs-to always when targets exist; based-on and indicates with indicators"
+          built_at:
+            - "src/connector/converter_to_stix.py:426"
+            - "src/connector/converter_to_stix.py:439"
+            - "src/connector/converter_to_stix.py:484"
+            - "src/connector/converter_to_stix.py:491"
+    - id: 3
+      method: GET
+      url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/{feed_type}/{attack_type}/{prioritize}.json"
+      parameters:
+        - "include_mass_scanners=false (when GREEDYBEAR_INCLUDE_MASS_SCANNERS is false)"
+        - "include_tor_exit_nodes=false (when GREEDYBEAR_INCLUDE_TOR_EXIT_NODES is false)"
+      pagination: none
+      purpose: Public fallback feed when there is no API key or the advanced feed is empty
+      access_pattern: flat_file
+      called_from:
+        - "src/greedybear_client/api_client.py:145"
+        - "src/connector/connector.py:120"
+      response:
+        format: json
+        description: |
+          {"iocs": [...], "license": "..."}, same IoC fields as the advanced feed
+          (per the docstring, api_client.py:131-132); no AS name.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: value is IPv4
+          built_at: ["src/connector/converter_to_stix.py:185"]
+        - type: ipv6-addr
+          condition: value is IPv6
+          built_at: ["src/connector/converter_to_stix.py:191"]
+        - type: domain-name
+          condition: value is a domain
+          built_at: ["src/connector/converter_to_stix.py:208"]
+        - type: location
+          condition: attacker_country_code present
+          built_at: ["src/connector/converter_to_stix.py:223"]
+        - type: autonomous-system
+          condition: asn present
+          built_at: ["src/connector/converter_to_stix.py:237"]
+        - type: indicator
+          condition: GREEDYBEAR_CREATE_INDICATORS
+          built_at: ["src/connector/converter_to_stix.py:472"]
+        - type: attack-pattern
+          condition: scanner / payload_request flag
+          built_at: ["src/connector/converter_to_stix.py:253"]
+        - type: note
+          condition: at least one statistic present
+          built_at: ["src/connector/converter_to_stix.py:336"]
+        - type: relationship
+          condition: located-at, belongs-to, based-on, indicates
+          built_at: ["src/connector/converter_to_stix.py:139"]
+    - id: 4
+      method: GET
+      url: "{GREEDYBEAR_API_BASE_URL}/api/enrichment"
+      parameters: ["query: IoC value (IP or domain)"]
+      pagination: none
+      purpose: Per-IoC enrichment (destination_ports, sensors, credential_count, firehol_categories, number_of_days_seen); only with GREEDYBEAR_DEEP_ENRICH and an API key
+      access_pattern: auxiliary
+      called_from:
+        - "src/greedybear_client/api_client.py:189"
+        - "src/connector/connector.py:151"
+      response:
+        format: json
+        description: |
+          {"found": bool, "ioc": {...}}; the listed fields of "ioc" are merged into the
+          feed IoC when missing (connector.py:152-162). They feed the Note content and
+          the firehol labels.
+        schema: |
+          {"found": true, "ioc": {"value": "1.2.3.4", "destination_ports": [22], "sensors": [], "credential_count": 0,
+                                  "firehol_categories": [], "number_of_days_seen": 2}}
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: autonomous-system
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3]
+  - type: location
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  All declared types are built. Built but not declared in the manifest: indicator
+  (README.md:30 mentions it; GREEDYBEAR_CREATE_INDICATORS), relationships, and a
+  fixed "GreedyBear" tool (converter_to_stix.py:83) with an operator -uses-> tool
+  relationship (converter_to_stix.py:56) added to every bundle (connector.py:171-175),
+  not from any endpoint. Note that the author is the configured honeypot operator,
+  not GreedyBear. The connector scope lists Infrastructure (settings.py:26) but no
+  infrastructure object is built (honeypots are kept as labels, converter_to_stix.py:444).
+  The enrichment endpoint (4) only completes Note content and labels.
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 UTC datetime>"} written after each successful run
+    (connector.py:223-225); it only drives the max_age (days) of the next run
+    (connector.py:40-57).
+  references:
+    - "src/connector/connector.py:187-189"
+    - "src/connector/connector.py:223-225"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The only server-side filter is max_age in whole days, derived from the
+      previous run time; a datetime cursor (time of the last poll) keeps that
+      behaviour. Since the window overlaps previous runs, already-seen IoCs come back
+      (with updated statistics) and are re-emitted.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: value
+    next_cursor: |
+      Time of the poll (now), as last_run today; the next max_age is
+      ceil((now - cursor) days), clamped to [1, GREEDYBEAR_MAX_AGE].
+  extract:
+    endpoints: [4]
+    description: |
+      The feeds already return full IoC records: extract(value) can return the IoC
+      cached by poll_new_ids (plus the as_name from the ASN cache), and optionally
+      call /api/enrichment?query=<value> (endpoint 4) to complete it, as deep_enrich
+      does today. Endpoint 4 could also serve as a stand-alone lookup when an API key
+      is set.
+  native_data_model: |
+    GreedyBearIoc: value, feed_type (list), scanner, payload_request, first_seen,
+    last_seen, attack_count, interaction_count, ip_reputation, firehol_categories,
+    asn, as_name (from the ASN feed), destination_port_count, login_attempts,
+    recurrence_probability, attacker_country_code, sensors, and the optional
+    enrichment fields destination_ports, credential_count, number_of_days_seen.
+    GreedyBearAsn: asn, as_name (for the ASN-only objects).
+  contract_gaps:
+    - The ASN feed (endpoint 1) yields autonomous systems not tied to any IoC id, and is also a lookup table used to fill as_name: it does not fit per-id extract.
+    - The window is in whole days and overlaps previous runs; the same IoCs come back every run.
+    - Without an API key, the fallback is a flat file re-downloaded in full every run, with no since filter.
+    - feed_size caps the advanced feed with no pagination; IoCs beyond the cap are silently lost.
+
+documentation:
+  urls:
+    - url: https://github.com/GreedyBear-Project/GreedyBear
+      found_in: "README.md:7"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API reference is linked; the GreedyBear README points to the project Wiki.
+    Response fields are documented in docstrings (api_client.py:61-73, 160-168,
+    converter_to_stix.py:350-374). The feeds data license is in FEEDS_LICENSE.md of
+    the repository (CC BY-NC-SA 4.0 for greedybear.honeynet.org).
+
+open_questions:
+  - "When every call fails, _get returns None after retries (api_client.py:47), the run sends nothing yet still advances last_run (connector.py:223-225): the next run's max_age shrinks and IoCs of the failed window can be missed."
+  - "A failed advanced feed with a key silently falls back to the standard feed (connector.py:107-126), which ignores max_age, feed_size, ioc_type and min_score."
+  - Does the standard feed endpoint accept include_mass_scanners / include_tor_exit_nodes as query parameters (api_client.py:135-138)?
+  - Is max_age filtered on last_seen (so updated IoCs reappear) or first_seen?
+  - "Indicators get valid_until = last_seen + 30 days (converter_to_stix.py:461), which can already be in the past for old IoCs within max_age."
+  - Does obtaining an API token on greedybear.honeynet.org require an account, and does the CC BY-NC-SA 4.0 feed license allow the intended use in OpenCTI (non-commercial only)?
+  - The "license" field of feed responses is ignored; should it be stored or checked?

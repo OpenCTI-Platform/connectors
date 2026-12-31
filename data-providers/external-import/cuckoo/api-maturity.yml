@@ -1,0 +1,101 @@
+schema_version: 1
+connector:
+  name: cuckoo
+  path: external-import/cuckoo
+  data_source: Cuckoo Sandbox REST API (user's own instance)
+datasource_hint: data-providers/external-import/cuckoo/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: sandbox-report
+    main_artefact: report
+    stream_signal: "single pipeline: tasks/list then tasks/summary/{id} per reported task, src/main.py:134-149"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CUCKOO_API_URL}/tasks/list"
+        role: listing
+        ref: "src/cuckoo/cuckoo.py:698"
+      - method: GET
+        url: "{CUCKOO_API_URL}/tasks/summary/{task_id}"
+        role: lookup_by_id
+        ref: "src/cuckoo/cuckoo.py:704"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Only tasks with status reported and completed_on set are imported (src/main.py:141-148): finished analyses, which do not change."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/cuckoo/cuckoo.py:704"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        tasks/list is called with no parameter (src/cuckoo/cuckoo.py:698-702) and
+        returns every task each run; new ones are found client side by id above
+        the state (src/main.py:141-148). No server-side filter, so no listing
+        counts. Each task is fetched by id with tasks/summary/{id}
+        (src/cuckoo/cuckoo.py:704, src/main.py:149): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://cuckoo.readthedocs.io/en/latest/usage/api/"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The Cuckoo 2 API page documents tasks/list with only limit and offset,
+        tasks/view/{id} and tasks/summary/{id}. No date or status filter and no
+        ids-only option are documented. Cuckoo3 is not documented here.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "none in code (no limit passed); limit/offset exist, https://cuckoo.readthedocs.io/en/latest/usage/api/"
+      max_lookback: none
+
+documentation:
+  - url: https://cuckoo.readthedocs.io/en/latest/usage/api/
+    found_in: "data-providers/external-import/cuckoo/datasource.yml (notes)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://cuckoosandbox.org/
+    found_in: "README.md:30"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Do newer Cuckoo 2 builds accept undocumented filters on tasks/list (completed_after, status)? Not in the public API page."
+  - "Cuckoo3 has a different API; does it offer a changed-after filter?"
+  - "The cursor is the last task id (src/main.py:172), an id marker not an update marker; running tasks with a lower id than finished ones can be skipped."

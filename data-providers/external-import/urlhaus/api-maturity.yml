@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: urlhaus
+  path: external-import/urlhaus
+  data_source: abuse.ch URLhaus
+datasource_hint: data-providers/external-import/urlhaus/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: urls
+    main_artefact: url
+    stream_signal: "single feed: one download of the recent CSV export per run, src/external_import_connector/client_api.py:71, called from src/external_import_connector/connector.py:82"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://urlhaus-api.abuse.ch/v2/files/exports/{URLHAUS_AUTH_KEY}/recent.csv (or {URLHAUS_CSV_URL})"
+        role: file_download
+        ref: "src/external_import_connector/client_api.py:39"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "CSV columns url_status and last_online (src/external_import_connector/client_api.py:75-76), url_status read for the offline filter at src/external_import_connector/client_api.py:95: the status of a URL goes from online to offline after publication"
+      - "https://urlhaus.abuse.ch/api/ describes time- and state-dependent categories (sites that currently serve a payload; a URL can serve other content once cleaned up)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole 30-day export (about 30 MB) is downloaded on every run with
+        no query parameter (src/external_import_connector/client_api.py:39,
+        :71; params always None, src/external_import_connector/connector.py:82).
+        New rows are picked on the client side by comparing dateadded with the
+        stored last_processed_entry (client_api.py:89-93): this is not a
+        source-side filter, and it is on the creation date of mutable records,
+        so status changes of already imported URLs are ignored. No lookup by
+        id is called or defined: level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://urlhaus-api.abuse.ch/ (POST /v1/urlid/)"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The query API documents POST /v1/urlid/ to fetch one URL entry by its
+        URLhaus id (level 1). GET /v1/urls/recent/ returns the URLs added in
+        the past 3 days (max 1000 entries) with no date parameter, a rolling
+        window on the creation date; no filter on a last-modified date is
+        documented, and records are mutable (url_status, last_online), so no
+        listing counts for level 2. The file exports (full, online, 30-day,
+        regenerated every 5 minutes) are bulk dumps (https://urlhaus.abuse.ch/api/).
+        Part of the dump documentation is behind a login and was not read.
+    gap: |
+      Fetching a single entry by id is possible with POST /v1/urlid/
+      (Auth-Key header), not used today: it would let the connector re-read an
+      already imported URL to catch its status change (level 1). No documented
+      endpoint lists URLs changed after a date, so level 2 is not reachable.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "export holds the URLs added in the last 30 days (https://urlhaus.abuse.ch/api/); /v1/urls/recent/ max 1000 entries (https://urlhaus-api.abuse.ch/)"
+      max_lookback: "no date filter; the recent export covers 30 days, /v1/urls/recent/ covers 3 days (https://urlhaus.abuse.ch/api/, https://urlhaus-api.abuse.ch/)"
+
+documentation:
+  - url: https://urlhaus.abuse.ch/api/
+    found_in: "linked from https://urlhaus.abuse.ch/ (README.md:210)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://urlhaus-api.abuse.ch/
+    found_in: "host of EXPORT_URL_TEMPLATE, src/external_import_connector/settings.py:15"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://urlhaus.abuse.ch/
+    found_in: "README.md:210"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [urls]
+
+open_questions:
+  - "Does the export endpoint send ETag / Last-Modified headers allowing a conditional download? The public docs are silent."
+  - "Does the login-protected dump documentation or the commercial Spamhaus API offer a filter on a last-modified date (status changes) for URL entries?"
+  - "Does POST /v1/urlid/ expect the parameter id or urlid (the docs show both)?"

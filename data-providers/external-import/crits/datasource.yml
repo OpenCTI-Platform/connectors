@@ -1,0 +1,475 @@
+schema_version: 4
+connector:
+  name: crits
+  path: external-import/crits
+  data_source: CRITs (Collaborative Research Into Threats), self-hosted instance, Authenticated API v1
+  provider_class: CritsStixDataProvider
+  summary: >-
+    Migrates the content of a user's CRITs instance into OpenCTI: CRITs Events become
+    Reports containing their related top-level objects, then each top-level object
+    collection (actors, IPs, domains, raw data, campaigns, backdoors, exploits,
+    indicators, signatures, samples, emails, targets) modified since the last run is
+    imported with its related-to relationships.
+
+manifest:
+  title: CRITs
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+  # The manifest only speaks of "threat intelligence data" / "threat data" migrated from
+  # CRITs (__metadata__/connector_manifest.json:4-5) and names no object type. It notes
+  # that CRITs itself is unmaintained since 2022, but does not deprecate the connector.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/crits.py:1156-1163"
+  refresh: null
+  rationale: |
+    Every collection, events included, is listed with a server-side filter
+    c-{CRITS_TIMESTAMP_FIELD}__gt={last_run} and limit/offset paging, and returns full
+    records (src/crits.py:424-429, 562-570, 615-620). For each event, the objects it
+    relates to are fetched one by one with GET /api/v1/{collection}/{id}/
+    (make_api_getobj, src/crits.py:1156-1163, called at src/crits.py:694-906), so the
+    source can return one element from its id. The campaigns named in an event are
+    looked up by name with a filtered listing (src/crits.py:933-936).
+
+client:
+  library: requests
+  library_version: unknown
+  wrapper: null
+  retries: none
+  timeouts: "none, requests.get without timeout, src/crits.py:1148-1153, src/crits.py:1157-1162"
+  rate_limiting: none
+  proxy: "none in the code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable, src/crits.py:1148, src/crits.py:1157"
+  references: ["src/crits.py:1144-1163"]
+
+authentication:
+  mechanism: api_key_query
+  details: "Query parameters username={CRITS_USER} and api_key={CRITS_API_KEY} on every call (src/crits.py:1152, 1161). A startup call GET /api/v1/events/?limit=1 checks the credentials and raises on 401 (src/crits.py:1135-1142)."
+  secret_settings: [CRITS_API_KEY]
+  references: ["src/crits.py:1057-1066", "src/crits.py:1152", "src/crits.py:1161"]
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: "not applicable: the data is the user's own CRITs content, under the terms of its original sources"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; describes CRITs as an open-source threat intelligence platform, unmaintained since 2022, and the connector as a migration path'
+      reference: "__metadata__/connector_manifest.json:4, __metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "CRITs is an open-source malware and threat repository; requires a CRITs instance with API enabled and a CRITs user account with API key"
+      reference: "README.md:30, README.md:38-40"
+    - source: settings
+      statement: "CRITS_URL points to the user's own instance (no default); CRITS_USER and CRITS_API_KEY are accounts of that instance"
+      reference: "src/crits.py:1039-1066"
+    - source: vendor_page
+      statement: "CRITs Authenticated API wiki: the API must be enabled in the instance's Control Panel; username and api_key are passed as parameters"
+      reference: "https://github.com/crits/crits/wiki/Authenticated-API"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    CRITs is an open-source platform the user runs; the account and API key are those
+    of the user's own instance, no vendor license is involved. All sources agree.
+
+settings:
+  - name: CRITS_URL
+    default: null
+    purpose: Base URL of the CRITs instance; trailing "/" stripped; /api/v1/... appended
+    reference: "src/crits.py:1039-1048"
+  - name: CRITS_USER
+    default: null
+    purpose: CRITs username sent as the username query parameter
+    reference: "src/crits.py:1057-1061"
+  - name: CRITS_API_KEY
+    default: null
+    purpose: CRITs API key sent as the api_key query parameter
+    reference: "src/crits.py:1062-1066"
+  - name: CRITS_TIMESTAMP_FIELD
+    default: modified
+    purpose: Field used in the c-{field}__gt filter of every listing
+    reference: "src/crits.py:1087-1093"
+  - name: CRITS_CHUNK_SIZE
+    default: "100"
+    purpose: Page size (limit) of the listings, and offset step
+    reference: "src/crits.py:1094-1100"
+  - name: CRITS_INTERVAL
+    default: null
+    purpose: Minutes to sleep between two runs
+    reference: "src/crits.py:1070-1072, src/crits.py:1257"
+  - name: CRITS_REFERENCE_URL
+    default: "{CRITS_URL}"
+    purpose: Base of the external reference linking back to each CRITs object (not a call)
+    reference: "src/crits.py:1050-1056"
+  - name: CRITS_IMPORT_CAMPAIGN_AS
+    default: IntrusionSet
+    purpose: Map CRITs campaigns to campaign or intrusion-set (not a call)
+    reference: "src/crits.py:1073-1079"
+  - name: CRITS_EVENT_TYPE
+    default: crits-event
+    purpose: report_types of the reports built from events (not a call)
+    reference: "src/crits.py:1067-1069"
+  - name: CRITS_DEFAULT_MARKING
+    default: "TLP:GREEN"
+    purpose: Marking of every object (not a call)
+    reference: "src/crits.py:1109-1133"
+  - name: CRITS_DEFAULT_SCORE
+    default: "50"
+    purpose: x_opencti_score of objects (not a call)
+    reference: "src/crits.py:1101-1107"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: "true"
+    purpose: update flag of send_stix2_bundle (not a call)
+    reference: "src/crits.py:1080-1086"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{CRITS_URL}/api/v1/events/"
+      parameters: ["limit=1", "username", "api_key"]
+      pagination: none
+      purpose: Credential check at start-up (raise_for_status)
+      access_pattern: auxiliary
+      called_from: ["src/crits.py:1138-1139"]
+      response:
+        format: json
+        description: |
+          Same payload as endpoint 2; only the HTTP status is used.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CRITS_URL}/api/v1/events/"
+      parameters:
+        - "c-{CRITS_TIMESTAMP_FIELD}__gt={last_run ISO 8601}"
+        - "limit={CRITS_CHUNK_SIZE}"
+        - "offset (next pages)"
+        - "username, api_key"
+      pagination: offset_limit
+      purpose: List the CRITs Events modified (or created) since the last run; each becomes a report
+      access_pattern: incremental_listing
+      called_from: ["src/crits.py:615-620"]
+      response:
+        format: json
+        description: |
+          Tastypie-style page: meta.total_count, meta.offset, objects[]. Fields read on an
+          event: _id, title, description, created, modified, bucket_list, source[].name,
+          source[].instances[].method / .reference, relationships[] (type, value = related
+          object id, rel_reason), campaign[].name (src/crits.py:641-990, 49-101).
+        schema: |
+          {"meta": {"total_count": 120, "offset": 0, "limit": 100},
+           "objects": [{"_id": "5f...", "title": "...", "description": "...",
+             "created": "...", "modified": "...", "bucket_list": [],
+             "source": [{"name": "src", "instances": [{"method": "...", "reference": "..."}]}],
+             "relationships": [{"type": "IP", "value": "5f...", "rel_reason": "..."}],
+             "campaign": [{"name": "..."}]}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/crits.py:975-990"]
+        - type: identity
+          condition: "one organization per event source"
+          built_at: ["src/crits.py:58-63"]
+        - type: relationship
+          condition: "related-to between two objects of the same event, from the relationships of the objects fetched with endpoint 4"
+          built_at: ["src/crits.py:958-971"]
+    - id: 3
+      method: GET
+      url: "{CRITS_URL}/api/v1/{collection}/"
+      parameters:
+        - "collection in actors, ips, domains, raw_data, campaigns, backdoors, exploits, indicators, signatures, samples, emails, targets (src/crits.py:1222-1236)"
+        - "c-{CRITS_TIMESTAMP_FIELD}__gt={last_run ISO 8601}"
+        - "limit={CRITS_CHUNK_SIZE}"
+        - "offset (next pages)"
+        - "username, api_key"
+      pagination: offset_limit
+      purpose: List the top-level objects of each collection modified since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/crits.py:424-429", "src/crits.py:562-570"]
+      response:
+        format: json
+        description: |
+          Same page structure as endpoint 2 (meta, objects[]). Common fields read: _id,
+          description, bucket_list, aliases, source[], relationships[] (type, value,
+          rel_reason). Per collection: name (actors, campaigns, backdoors, exploits),
+          ip + type (ips), domain (domains), data (raw_data), md5 / sha1 / sha256 /
+          sha512 / ssdeep, size, mimetype, filename, filenames, filedata (base64)
+          (samples), type + value (indicators), title, data, data_type,
+          data_type_max_version (signatures), subject, raw_headers, raw_body,
+          message_id, isodate (emails), email_address, firstname, lastname, title
+          (targets).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: collection actors
+          built_at: ["src/crits.py:111-118"]
+        - type: ipv4-addr
+          condition: "collection ips, type IPv4 Address / IPv4 Subnet"
+          built_at: ["src/crits.py:409-413"]
+        - type: ipv6-addr
+          condition: "collection ips, type IPv6 Address / IPv6 Subnet"
+          built_at: ["src/crits.py:415-419"]
+        - type: domain-name
+          condition: collection domains
+          built_at: ["src/crits.py:190-194"]
+        - type: text
+          condition: "collection raw_data (pycti CustomObservableText)"
+          built_at: ["src/crits.py:200-204"]
+        - type: campaign
+          condition: "collection campaigns and CRITS_IMPORT_CAMPAIGN_AS=Campaign"
+          built_at: ["src/crits.py:168-175"]
+        - type: intrusion-set
+          condition: "collection campaigns and CRITS_IMPORT_CAMPAIGN_AS not Campaign (default)"
+          built_at: ["src/crits.py:177-184"]
+        - type: malware
+          condition: "collections backdoors and exploits (exploit-kit)"
+          built_at: ["src/crits.py:128-136", "src/crits.py:148-157"]
+        - type: indicator
+          condition: "collection indicators when the type is in INDICATOR_MAPPING; collection signatures always"
+          built_at: ["src/crits.py:363-372", "src/crits.py:390-399"]
+        - type: file
+          condition: collection samples
+          built_at: ["src/crits.py:335-340"]
+        - type: artifact
+          condition: "collection samples with filedata; uploaded directly through the OpenCTI API, not in the bundle"
+          built_at: ["src/crits.py:317-332"]
+        - type: email-message
+          condition: collection emails
+          built_at: ["src/crits.py:284-291"]
+        - type: identity
+          condition: "collection targets (individual); and one organization per source of any object"
+          built_at: ["src/crits.py:217-229", "src/crits.py:58-63"]
+        - type: relationship
+          condition: "related-to between two objects of the same collection run, CRITs relationships of type Event excluded"
+          built_at: ["src/crits.py:587-599"]
+    - id: 4
+      method: GET
+      url: "{CRITS_URL}/api/v1/{collection}/{id}/"
+      parameters: ["username, api_key"]
+      pagination: none
+      purpose: Fetch one top-level object related to an event, from its CRITs id
+      access_pattern: lookup_by_id
+      called_from: ["src/crits.py:694-906"]
+      response:
+        format: json
+        description: |
+          One CRITs object, same fields as the objects of endpoint 3 for its collection,
+          plus relationships[] used to link objects of the same event.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: "event relationship of type IP"
+          built_at: ["src/crits.py:699-702"]
+        - type: ipv6-addr
+          condition: "event relationship of type IP"
+          built_at: ["src/crits.py:699-702"]
+        - type: domain-name
+          condition: "type Domain"
+          built_at: ["src/crits.py:719-722"]
+        - type: text
+          condition: "type RawData"
+          built_at: ["src/crits.py:738-741"]
+        - type: file
+          condition: "type Sample"
+          built_at: ["src/crits.py:757-760"]
+        - type: artifact
+          condition: "type Sample with filedata, uploaded through the OpenCTI API"
+          built_at: ["src/crits.py:330"]
+        - type: intrusion-set
+          condition: "type Campaign, default mapping"
+          built_at: ["src/crits.py:778-781"]
+        - type: campaign
+          condition: "type Campaign, CRITS_IMPORT_CAMPAIGN_AS=Campaign"
+          built_at: ["src/crits.py:778-781"]
+        - type: threat-actor
+          condition: "type Actor"
+          built_at: ["src/crits.py:797-800"]
+        - type: malware
+          condition: "types Backdoor and Exploit"
+          built_at: ["src/crits.py:816-819", "src/crits.py:835-838"]
+        - type: indicator
+          condition: "types Indicator and Signature"
+          built_at: ["src/crits.py:854-857", "src/crits.py:873-876"]
+        - type: email-message
+          condition: "type Email"
+          built_at: ["src/crits.py:892-895"]
+        - type: identity
+          condition: "type Target"
+          built_at: ["src/crits.py:911-914"]
+    - id: 5
+      method: GET
+      url: "{CRITS_URL}/api/v1/campaigns/"
+      parameters: ["c-name={campaign name}", "limit=1", "username, api_key"]
+      pagination: none
+      purpose: Resolve a campaign named in the campaign field of an event
+      access_pattern: auxiliary
+      called_from: ["src/crits.py:933-936"]
+      response:
+        format: json
+        description: |
+          Page with meta.total_count and objects[0], a CRITs campaign.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: intrusion-set
+          condition: "default mapping"
+          built_at: ["src/crits.py:945-948"]
+        - type: campaign
+          condition: "CRITS_IMPORT_CAMPAIGN_AS=Campaign"
+          built_at: ["src/crits.py:945-948"]
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: campaign
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: text
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: artifact
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest names no data type ("threat intelligence data"), so every produced type
+  is undeclared; the README entity mapping (README.md:184-199) matches the code. Notes:
+  - text is the pycti CustomObservableText (OpenCTI Text observable), src/crits.py:200.
+  - artifact is not put in the bundle: the sample file data is uploaded with
+    helper.api.stix_cyber_observable.upload_artifact during the transform
+    (src/crits.py:330), and its id referenced in file.contains_refs / report object_refs.
+  - identity covers both the source organizations (author / created_by_ref,
+    src/crits.py:58-63) and CRITs targets as individuals (src/crits.py:217-229).
+  - relationships are all related-to, built from CRITs relationships between two
+    objects processed in the same collection run or the same event.
+  - Indicators of a CRITs type absent from INDICATOR_MAPPING are dropped
+    (src/crits.py:352-374); IPs of another type are dropped (src/crits.py:421).
+  - PCAP, Certificate and Screenshot collections are not imported (README.md:244-248).
+
+state:
+  stored: "last_run: str, ISO 8601 UTC time of the start of the last run, e.g. {\"last_run\": \"2026-12-03T10:00:00.000000+00:00\"}; written after all collections, even when some listing failed"
+  references: ["src/crits.py:1206-1210", "src/crits.py:1239-1243"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Every listing is filtered on c-{CRITS_TIMESTAMP_FIELD}__gt, and the connector
+      already stores the start of the last run. A single datetime cursor serves all 13
+      listings (events + 12 collections), as today; None means a full migration.
+  poll_new_ids:
+    endpoints: [2, 3]
+    id_field: "\"{collection}/{_id}\" (CRITs ObjectId prefixed by its collection, since endpoint 4 needs both)"
+    next_cursor: |
+      The time the poll started (as tmp_thisrun, src/crits.py:1206), or better the max
+      {CRITS_TIMESTAMP_FIELD} of the polled objects, to avoid skipping objects modified
+      during the run.
+  extract:
+    endpoints: [4, 5]
+    description: |
+      GET /api/v1/{collection}/{id}/ returns the object. For an event, extract must also
+      fetch each related object by id (endpoint 4) and each campaign named in it by
+      name (endpoint 5), since the report contains them. Records of endpoint 3 are
+      already complete in the listing, so extract could also serve them from the page.
+  native_data_model: |
+    CritsObject (collection, _id, created, modified, description, bucket_list, aliases,
+    sources: list[CritsSource(name, instances[method, reference])],
+    relationships: list[CritsRelationship(type, value, rel_reason)], plus a
+    collection-specific payload) and CritsEvent(CritsObject + title, campaign names,
+    related: list[CritsObject], campaigns: list[CritsObject]).
+  contract_gaps:
+    - "related-to relationships link two CRITs objects: the transform of one id needs the STIX id of the other, so relationships must be built from ids only (deterministic ids from the other object's data) or in a second pass."
+    - "The sample file data (filedata) is uploaded as an artifact through the OpenCTI API inside the transform (src/crits.py:330): it must become a STIX artifact object to keep the transform pure."
+    - "An event's extract fans out to one call per related object and one search per campaign name."
+    - "13 listings share one cursor; a failure in one collection still advances the cursor for all (src/crits.py:572-578, 1239)."
+
+documentation:
+  urls:
+    - url: https://github.com/crits/crits/wiki/Authenticated-API
+      found_in: "README.md:32"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://crits.github.io/
+      found_in: "README.md:30"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The wiki page documents the URL format /api/v1/<resource>/, the username / api_key
+    parameters, the c-<field>__gt filters and GET /api/v1/<resource>/<id>/. It does not
+    document limit / offset or the meta block, which the code relies on.
+
+open_questions:
+  - "Bug: the next page of events is requested from the ips collection instead of events (src/crits.py:1012-1013): events past the first page are never imported, and ips pages are processed as events."
+  - "Bug: in process_events, crits_obj (the event) is overwritten by each related object fetched (src/crits.py:698, 718, ...), so the campaign loop, the report title, created and modified dates use the last related object instead of the event (src/crits.py:932, 975-990)."
+  - "Bug: the last-page test offset + len(objects) >= total_count - 1 (src/crits.py:555-559, 1005-1009) stops one object early when exactly one object remains on the next page."
+  - "Bug: srcs[0] is used without check for events (src/crits.py:691, 943, 965, 985): an event without source raises IndexError; indicator_to_stix may return None and contained_stix[\"id\"] is then read (src/crits.py:854-858)."
+  - "The since filter is sent as since.isoformat() with a '+00:00' offset, unencoded in the query string (src/crits.py:426-428): '+' may be decoded as a space by the server; to check against CRITs."
+  - "The first-run date datetime(1000, 1, 1).astimezone(pytz.utc) treats a naive datetime as local time (src/crits.py:1207); pytz and requests are not listed in src/requirements.txt (they come, if at all, through pycti)."
+  - "work.to_processed is called with work_id None when nothing was imported (src/crits.py:1247)."
+  - "limit / offset and meta.total_count are not documented on the wiki page; their behaviour with c-*__gt filters must be checked against a CRITs instance."

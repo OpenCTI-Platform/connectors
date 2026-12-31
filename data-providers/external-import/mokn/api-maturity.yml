@@ -1,0 +1,97 @@
+schema_version: 1
+connector:
+  name: mokn
+  path: external-import/mokn
+  data_source: MokN Bait (MokN console API)
+datasource_hint: data-providers/external-import/mokn/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: login-attempt
+    main_artefact: observed-data
+    stream_signal: "single POST listing of bait login attempts, src/mokn/api_client.py:232; one cursor last_timestamp, src/connector/connector.py:141-146"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{MOKN_CONSOLE_URL}/api/v1/baits/logins"
+        role: listing
+        ref: "src/mokn/api_client.py:232"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Records are captured login attempts (ip, date, threat_level, status, username), events with a fixed date; no updated/version field read (src/mokn/utils.py:6-12, src/mokn/api_client.py:167-200)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/mokn/api_client.py:134-165"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The listing is filtered on datetime_from / datetime_to (state
+        last_timestamp, src/mokn/api_client.py:134-165) and returns full login
+        attempts. Attempts are immutable events, so a filter on the event date is
+        complete. Which date the server filters on (attempt date or ingestion
+        date) is not documented: see open questions. No lookup by id, no
+        ids-only listing: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/mokn/api_client.py:134-165"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API documentation found (README refers to a SCHEMA.md that is
+        absent); available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://mokn.io
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: SCHEMA.md
+    found_in: "README.md:187"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is datetime_from applied to the attempt date or to an ingestion date (late-arriving events would be missed)?
+  - Is there a unique id per login attempt and an endpoint to fetch one by id?
+  - Where is the API documentation (result cap, max lookback, meaning of the pending flag)?

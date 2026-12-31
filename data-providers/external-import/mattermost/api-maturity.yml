@@ -1,0 +1,110 @@
+schema_version: 1
+connector:
+  name: mattermost
+  path: external-import/mattermost
+  data_source: Mattermost server (REST API v4)
+datasource_hint: data-providers/external-import/mattermost/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: media-content
+    main_artefact: media-content
+    stream_signal: "single pipeline: posts of MATTERMOST_CHANNEL_IDS channels listed with get_posts_for_channel, src/main.py:375"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/channels/{channel_id}/posts?since=<epoch ms>"
+        role: listing
+        ref: "src/main.py:375"
+    enrich_endpoints:
+      - method: GET
+        url: "{MATTERMOST_BASEPATH}/channels/{channel_id}"
+        purpose: channel name, team id, purpose, header
+        ref: "src/main.py:363"
+      - method: GET
+        url: "{MATTERMOST_BASEPATH}/teams/{team_id}"
+        purpose: team name
+        ref: "src/main.py:365"
+      - method: GET
+        url: "{MATTERMOST_BASEPATH}/users/{user_id}"
+        purpose: author e-mail
+        ref: "src/main.py:293"
+      - method: GET
+        url: "{MATTERMOST_BASEPATH}/files/{file_id}"
+        purpose: attachment bytes
+        ref: "src/main.py:502"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Posts can be edited and deleted; the connector skips posts with delete_at set, src/main.py:399, and the since filter returns modified posts (datasource.yml notes)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/main.py:375-377"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Posts are listed per channel with `since` (epoch ms from last_run or
+        MATTERMOST_START_TIMESTAMP, src/main.py:375-377, 603-606), returning full
+        post records. Mattermost documents `since` as posts modified since the
+        time (not verified on the page read; medium confidence), so edits are
+        included. No ids-only listing and no lookup by id is called. Level 2.
+        Qualifier: no page/per_page is passed, a server result cap may apply.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "GET /posts/{post_id} (mattermostdriver posts.get_post); not confirmed on a documentation page read, https://docs.mattermost.com/api"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.mattermost.com/api (Posts group); since parameter details not read"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The documentation overview page read did not detail the endpoints. From
+        the code and the known API, the channel posts listing returns full posts
+        filtered by `since` and GET /posts/{post_id} exists. No ids-only listing
+        known (the response `order` array comes with the full posts), so level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown: no page/per_page passed, src/main.py:375-377"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.mattermost.com/api
+    found_in: "datasource.yml documentation notes (not referenced in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does `since` on GET /channels/{id}/posts return posts modified (edit_at/update_at) or only created since the time? Endpoint reference page /api/reference/posts not read."
+  - "Does the server cap the number of posts returned when since is set and no page/per_page is passed (first import from MATTERMOST_START_TIMESTAMP=0)?"
+  - "Does a batch lookup of posts by ids exist (POST /posts/ids)?"

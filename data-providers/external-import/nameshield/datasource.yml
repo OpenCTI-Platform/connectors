@@ -1,0 +1,277 @@
+schema_version: 4
+connector:
+  name: nameshield
+  path: external-import/nameshield
+  data_source: NameShield registrar API (api.nameshield.net)
+  provider_class: NameshieldStixDataProvider
+  summary: >-
+    Imports the domain names held by the customer's NameShield registrar account:
+    the domain list is fetched, then the details of each domain, and each domain
+    becomes a Domain-Name observable, an Indicator and a based-on relationship,
+    optionally attributed to configured identities.
+
+manifest:
+  title: NameShield
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Attack Surface Management, Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: "import your domain list from NameShield service"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/NameShield.py:184"
+  refresh: |
+    The domain list (endpoint 1) has no server-side filter: it is downloaded in
+    full on every run (default every 168 hours, src/settings.py:30-33) and
+    truncated client-side to NAMESHIELD_DOMAIN_LIMIT entries
+    (src/NameShield.py:180). The details of every listed domain are then
+    re-fetched on every run (src/NameShield.py:180-191). No ETag / Last-Modified /
+    version check is done; a change of a domain record can only be detected by
+    comparing the detail payloads (hash). Payload size depends on the size of the
+    customer's portfolio (unknown).
+  rationale: |
+    The listing endpoint (src/NameShield.py:124) returns the whole portfolio of
+    domains with no "since" filter or pagination, so it is a flat_file: what to
+    (re)import is decided client-side. It only provides the ids (the `domain`
+    field, src/NameShield.py:181). The full record of each domain is then fetched
+    by id with GET .../domains/{domain} (src/NameShield.py:183-191), a
+    lookup_by_id. The pair maps naturally to poll_new_ids (list) + extract
+    (details), except that the list cannot tell what changed.
+
+client:
+  library: requests
+  library_version: "2.33.0"
+  wrapper: null
+  retries: "none (single requests.get calls, src/NameShield.py:124, src/NameShield.py:184)"
+  timeouts: "(600, 600) seconds connect/read, src/NameShield.py:125 and src/NameShield.py:188"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "always on (verify=True), src/NameShield.py:125 and src/NameShield.py:187"
+  references: ["src/NameShield.py:116-196", "src/requirements.txt:2"]
+
+authentication:
+  mechanism: bearer
+  details: |
+    Header `Authorization: Bearer <NAMESHIELD_AUTH_BEARER>` plus
+    `Content-Type: application/json` on both calls (src/NameShield.py:118-121).
+    The connector's IP address must also be allow-listed on the NameShield side
+    (src/settings.py:39-44, README.md:24).
+  secret_settings: [NAMESHIELD_AUTH_BEARER]
+  references: ["src/NameShield.py:118-121", "src/settings.py:39-44", "README.md:24"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "NameShield registrar account (domain management service); the data is the customer's own domain portfolio"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: manifest
+      statement: '"import your domain list from NameShield service"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: "The connector IP address must be authorized to access the NameShield API; one connector instance per account"
+      reference: "README.md:24-25"
+    - source: settings
+      statement: "NAMESHIELD_AUTH_BEARER is mandatory (no default)"
+      reference: "src/settings.py:39-44"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the data is the domain portfolio of a
+    NameShield registrar customer, reachable only with an account bearer token
+    and an allow-listed IP. Being a NameShield customer is a paid service. No
+    vendor page was linked to confirm whether API access itself has a cost,
+    hence medium confidence.
+
+settings:
+  - name: NAMESHIELD_AUTH_BEARER
+    default: null
+    purpose: Bearer token of the NameShield API (secret, required)
+    reference: "src/settings.py:39"
+  - name: NAMESHIELD_SERVER
+    default: api.nameshield.net
+    purpose: "{server} placeholder of the URL templates"
+    reference: "src/settings.py:45"
+  - name: NAMESHIELD_API_VERSION
+    default: v1
+    purpose: "{api_version} placeholder of the URL templates"
+    reference: "src/settings.py:49"
+  - name: NAMESHIELD_API_ENDPOINT
+    default: registrar
+    purpose: "{api_endpoint} placeholder of the URL templates"
+    reference: "src/settings.py:53"
+  - name: NAMESHIELD_URL_LIST
+    default: "https://{server}/{api_endpoint}/{api_version}/domains"
+    purpose: URL template of the domain list
+    reference: "src/settings.py:57"
+  - name: NAMESHIELD_URL_DOMAIN
+    default: "https://{server}/{api_endpoint}/{api_version}/domains/{domain}"
+    purpose: URL template of the domain details
+    reference: "src/settings.py:64"
+  - name: NAMESHIELD_DOMAIN_LIMIT
+    default: 10000
+    purpose: Maximum number of domains imported per run (client-side slice of the list)
+    reference: "src/settings.py:71"
+  - name: NAMESHIELD_MARKING
+    default: "TLP:GREEN"
+    purpose: TLP marking of the imported objects (falls back to TLP:AMBER+STRICT when invalid)
+    reference: "src/settings.py:75"
+  - name: NAMESHIELD_LINK_TO_IDENTITIES
+    default: ""
+    purpose: Comma-separated identity STIX ids the indicators are attributed to
+    reference: "src/settings.py:83"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "168 hours (P7D)"
+    purpose: Time between two runs
+    reference: "src/settings.py:30"
+  - name: NAMESHIELD_INTERVAL
+    default: null
+    purpose: Deprecated, in hours, mapped to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:90"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{NAMESHIELD_URL_LIST} = https://{NAMESHIELD_SERVER}/{NAMESHIELD_API_ENDPOINT}/{NAMESHIELD_API_VERSION}/domains"
+      parameters: []
+      pagination: none
+      purpose: List all the domains of the account
+      access_pattern: flat_file
+      called_from: ["src/NameShield.py:124"]
+      response:
+        format: json
+        description: |
+          JSON object. On error: an `errors` key (list or dict of {code, message})
+          (src/NameShield.py:131-160); optional `message` key logged as an error
+          (src/NameShield.py:162-165). On success: `data` is a list of entries of
+          which only `domain` is read (src/NameShield.py:180-181). The list is
+          sliced client-side to NAMESHIELD_DOMAIN_LIMIT.
+        schema: |
+          {"data": [{"domain": "example.com", "...": "..."}],
+           "errors": [{"code": "...", "message": "..."}],
+           "message": "..."}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{NAMESHIELD_URL_DOMAIN} = https://{NAMESHIELD_SERVER}/{NAMESHIELD_API_ENDPOINT}/{NAMESHIELD_API_VERSION}/domains/{domain}"
+      parameters: []
+      pagination: none
+      purpose: Get the details of one domain
+      access_pattern: lookup_by_id
+      called_from: ["src/NameShield.py:184"]
+      response:
+        format: json
+        description: |
+          JSON object whose `data` dict is the domain record
+          (src/NameShield.py:190-191). Fields read: `unicode` (domain value),
+          `nicCreationDate` (indicator created / relationship start_time),
+          `expirationDate` (valid_until / stop_time), `class` and `property`
+          (labels), `threat_level` (x_opencti_score, probably not a real field of
+          a registrar record). All non-empty fields are dumped into the
+          description (src/NameShield.py:204-209). No status code or `errors`
+          check on this call.
+        schema: |
+          {"data": {"unicode": "example.com", "nicCreationDate": "2010-01-01T00:00:00",
+                    "expirationDate": "2027-01-01T00:00:00", "class": "...",
+                    "property": "...", "...": "..."}}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/NameShield.py:221"]
+        - type: indicator
+          condition: null
+          built_at: ["src/NameShield.py:257"]
+        - type: relationship
+          condition: "based-on indicator -> domain-name always; attributed-to indicator -> identity when NAMESHIELD_LINK_TO_IDENTITIES is longer than 20 characters"
+          built_at: ["src/NameShield.py:283", "src/NameShield.py:310"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest only speaks of importing the domain list (domain-name). The code
+  also builds an Indicator per domain with a STIX pattern
+  (src/NameShield.py:257) and based-on relationships (src/NameShield.py:283);
+  attributed-to relationships target identity ids given in settings, not built
+  from the API (src/NameShield.py:303-322). The NameShield organization identity
+  (src/NameShield.py:340) and the marking (src/NameShield.py:351) are the author
+  and marking, left out. Indicators of the customer's own domains (and a score
+  of 80 on the observable, src/NameShield.py:225) look semantically odd for an
+  asset inventory.
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 datetime>"} written at the end of every run
+    (src/NameShield.py:409; first run uses "%Y-%m-%d %H:%M:%S", src/NameShield.py:401-402).
+    On API errors the state is overwritten with {"Error": "<message>"}
+    (src/NameShield.py:137-176). last_run is only logged, never used to filter.
+  references: ["src/NameShield.py:399-409", "src/NameShield.py:137", "src/NameShield.py:172"]
+
+stix_data_provider:
+  cursor:
+    type: none (or datetime of last poll, unused for filtering)
+    rationale: |
+      The list endpoint has no visible "since" filter and the connector re-imports
+      every domain on every run (domain records change: expiration dates,
+      renewals). A cursor cannot select new ids; poll_new_ids should return the
+      full list each time. A datetime cursor can be kept for bookkeeping only.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: domain
+    next_cursor: |
+      Current time (or unchanged): every domain of the list is returned each poll.
+  extract:
+    endpoints: [2]
+    description: |
+      GET {NAMESHIELD_URL_DOMAIN} with the domain name as id, return `data`.
+  native_data_model: |
+    NameshieldDomain: unicode (str), nicCreationDate (datetime | None),
+    expirationDate (datetime | None), class (str | None), property (str | None),
+    plus the remaining fields as a dict (used for the description).
+  contract_gaps:
+    - The listing has no server-side change filter; the whole portfolio is re-listed and every domain re-extracted each run (one HTTP call per domain, up to 10000).
+    - NAMESHIELD_DOMAIN_LIMIT truncates the list client-side, so domains beyond the limit are never imported.
+
+documentation:
+  urls:
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:12"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: No link to the NameShield API documentation in the connector.
+
+open_questions:
+  - Does the NameShield list endpoint support pagination or filters (modified since, status)? The code reads a single page; large portfolios could be truncated server-side.
+  - What fields does the domain detail record contain? `threat_level` (used as x_opencti_score) is unlikely to exist in a registrar record; labels may receive empty strings or None.
+  - "Bug: in run-and-terminate mode, process_data sleeps for the whole duration period (default 7 days) before returning (src/NameShield.py:413, 425)."
+  - "Bug: a missing `unicode` field becomes the string \"None\" (len 4) and is imported as a domain (src/NameShield.py:212-213)."
+  - "Bug: one failing detail call (no `data` key) raises inside the loop and the whole run's list is lost (src/NameShield.py:190-196)."
+  - "Bug: expired domains give valid_until before the default valid_from (now), so the Indicator fails and only the observable is sent (src/NameShield.py:257-280)."
+  - Is API access included in every NameShield registrar contract, or a paid option?

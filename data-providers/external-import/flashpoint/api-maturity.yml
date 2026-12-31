@@ -1,0 +1,375 @@
+schema_version: 1
+connector:
+  name: flashpoint
+  path: external-import/flashpoint
+  data_source: Flashpoint Ignite API (api.flashpoint.io)
+datasource_hint: data-providers/external-import/flashpoint/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alerts
+    main_artefact: incident
+    stream_signal: "FLASHPOINT_IMPORT_ALERTS toggles the alert-management notifications stream, src/flashpoint_connector/connector.py:319"
+    enabled_by: FLASHPOINT_IMPORT_ALERTS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.flashpoint.io/alert-management/v1/notifications"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:137"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.flashpoint.io/sources/v2/communities/{resource.id}"
+        purpose: community document the alert points to
+        ref: "src/flashpoint_client/client_api.py:72"
+      - method: GET
+        url: "https://api.flashpoint.io/sources/v2/media/{resource.id}"
+        purpose: media document the alert points to
+        ref: "src/flashpoint_client/client_api.py:116"
+      - method: GET
+        url: "https://api.flashpoint.io/sources/v1/media"
+        purpose: media binary attached to the incident
+        ref: "src/flashpoint_client/client_api.py:126"
+    record_mutability: mutable
+    mutability_evidence:
+      - "alert payload carries a status field (src/flashpoint_connector/connector.py:328-424, per datasource.yml); alerts are workflow items whose status changes"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/flashpoint_client/client_api.py:138"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Alerts are listed with created_after (src/flashpoint_client/client_api.py:138) on mutable
+        records: the filter is not complete and does not count. No alert lookup by id is called
+        (the by-id calls fetch community / media documents, which are enrichment).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/flashpoint_client/client_api.py:138"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The API reference (docs.flashpoint.io) sits behind a customer login and was not readable;
+        available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: reports
+    main_artefact: report
+    stream_signal: "FLASHPOINT_IMPORT_REPORTS toggles the finished intelligence stream, src/flashpoint_connector/connector.py:110"
+    enabled_by: FLASHPOINT_IMPORT_REPORTS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.flashpoint.io/finished-intelligence/v1/reports"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:155"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "listing sorted by updated_at:asc, src/flashpoint_client/client_api.py:161"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/flashpoint_client/client_api.py:158"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Reports are listed with since, sorted by updated_at (src/flashpoint_client/client_api.py:158-161),
+        returning full records. It is assumed that since applies to updated_at, which the code
+        suggests but does not prove (open question); graded level 2 on that reading, medium-low confidence.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/flashpoint_client/client_api.py:158"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        API docs (docs.flashpoint.io/flashpoint/reference/fireapireportssearch) are behind a login
+        and were not read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "skip/limit paging, limit 100 per page (src/flashpoint_client/client_api.py:156); offset paging over a moving result set"
+      max_lookback: unknown
+
+  - name: indicators
+    main_artefact: indicator
+    stream_signal: "FLASHPOINT_IMPORT_INDICATORS toggles Technical Intelligence v2 stream with its own cursor indicators_last_modified, src/flashpoint_connector/connector.py:191"
+    enabled_by: FLASHPOINT_IMPORT_INDICATORS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.flashpoint.io/technical-intelligence/v2/indicators"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:188"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries modified_at, used as cursor (src/flashpoint_connector/connector.py:221-225)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/flashpoint_client/client_api.py:193"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Listing with modified_after sorted by modified_at (src/flashpoint_client/client_api.py:192-193),
+        full records embedded, next link paging; cursor is the last modified_at saved per page.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/flashpoint_client/client_api.py:193"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API reference page (README.md:279) redirects to a login; whether an id-only listing or
+        a lookup by id exists is unknown. available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size max 500 per page (src/flashpoint_client/client_api.py:187)"
+      max_lookback: unknown
+
+  - name: communities
+    main_artefact: media-content
+    stream_signal: "FLASHPOINT_IMPORT_COMMUNITIES with one search per FLASHPOINT_COMMUNITIES_QUERIES, src/flashpoint_connector/connector.py:150"
+    enabled_by: FLASHPOINT_IMPORT_COMMUNITIES
+    extract_endpoints:
+      - method: POST
+        url: "https://api.flashpoint.io/sources/v2/communities"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:101"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/flashpoint_client/client_api.py:90"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Search filtered on include.date.start (post date, src/flashpoint_client/client_api.py:90);
+        mutability unknown so graded as created filter on mutable records: not complete. The
+        GET /sources/v2/communities/{id} (src/flashpoint_client/client_api.py:72) is only called
+        for alert enrichment, not by this stream.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/flashpoint_client/client_api.py:72"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/flashpoint_client/client_api.py:90"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        A lookup by id of a community document is defined in the code (src/flashpoint_client/client_api.py:72);
+        docs unreadable (login), so no update-date filter is known.
+    gap: |
+      Call the existing lookup by id (GET /sources/v2/communities/{id}) for the main artefact (level 1).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1000 per page; page number never sent (src/flashpoint_client/client_api.py:96,106)"
+      max_lookback: unknown
+
+  - name: ccm_alerts
+    main_artefact: incident
+    stream_signal: "FLASHPOINT_IMPORT_CCM_ALERTS toggles compromised credential sightings, src/flashpoint_connector/connector.py:465"
+    enabled_by: FLASHPOINT_IMPORT_CCM_ALERTS
+    extract_endpoints:
+      - method: POST
+        url: "https://api.flashpoint.io/sources/v1/noncommunities/search"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:250"
+      - method: POST
+        url: "https://api.flashpoint.io/sources/v1/noncommunities/scroll?scroll=2m"
+        role: listing
+        ref: "src/flashpoint_client/client_api.py:276"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "sighting carries is_fresh and header_.indexed_at (src/flashpoint_client/client_api.py:239-240); no statement on whether sightings are rewritten"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/flashpoint_client/client_api.py:239"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Query on header_.indexed_at (ingestion date, src/flashpoint_client/client_api.py:239), which
+        is a creation-like date; mutability unknown so graded as mutable: not complete. No lookup by id called.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/flashpoint_client/client_api.py:239"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Docs (docs.flashpoint.io common-use-cases-2) not read (login); available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "scroll context expires after 2 minutes, page size 25 (src/flashpoint_client/client_api.py:243-244)"
+      max_lookback: unknown
+
+documentation:
+  - url: "https://docs.flashpoint.io/flashpoint/reference/list_indicators_technical_intelligence_v2_indicators_get"
+    found_in: "README.md:279"
+    reachable: false
+    access: login
+    is_api_documentation: true
+  - url: "https://docs.flashpoint.io/flashpoint/reference/alert-management-notifications-api-documentation"
+    found_in: "README.md:144"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: "https://docs.flashpoint.io/flashpoint/reference/fireapireportssearch"
+    found_in: "README.md:192"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: "https://docs.flashpoint.io/flashpoint/reference/context_view_handler_v1_communities__id__context_get"
+    found_in: "README.md:227"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: "https://docs.flashpoint.io/flashpoint/reference/common-use-cases-2#retrieve-compromised-credential-sightings-for-the-last-24-hours-or-a-specified-time-interval"
+    found_in: "src/flashpoint_client/client_api.py:231"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: [communities]
+
+open_questions:
+  - Does the since filter of finished-intelligence reports apply to updated_at or posted_at?
+  - Do the alerts, reports, indicators and credential sightings APIs offer lookup by id and id-only listings? The docs are behind a customer login.
+  - Are communities posts and credential sightings ever updated after publication, and is header_.indexed_at moved by an update?

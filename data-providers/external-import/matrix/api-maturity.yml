@@ -1,0 +1,108 @@
+schema_version: 1
+connector:
+  name: matrix
+  path: external-import/matrix
+  data_source: Matrix homeserver (Matrix client-server API, via matrix-nio)
+datasource_hint: data-providers/external-import/matrix/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: message
+    main_artefact: media-content
+    stream_signal: "Single sync_forever loop turning every room event into a media-content, src/main.py:800-806"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MATRIX_SERVER}/_matrix/client/v3/sync"
+        role: listing
+        ref: "src/main.py:806"
+    enrich_endpoints:
+      - method: GET
+        url: "{MATRIX_SERVER}/_matrix/media/v3/download/{server_name}/{media_id}"
+        purpose: Attachment of an event already received
+        ref: "src/main.py:465"
+      - method: POST
+        url: "{MATRIX_SERVER}/_matrix/client/v3/login"
+        purpose: Authentication
+        ref: "src/main.py:791"
+    record_mutability: immutable
+    mutability_evidence:
+      - "Matrix events are not modified; edits are new m.replace events (read as separate media-content, src/main.py:688-704, 765-774); the spec describes event replacements at https://spec.matrix.org/latest/client-server-api/#event-replacements (not read in detail)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/main.py:806"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        /sync is resumed with the opaque next_batch token persisted by matrix-nio
+        (store_sync_tokens=True, src/main.py:199). It returns full events after the
+        position. Events are immutable and edits arrive as new events, so the
+        position marker is complete. The token is held by the client side
+        (local SQLite store), not by the server. Confidence medium: from code and
+        datasource analysis. First run without token returns only a limited recent
+        timeline.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://spec.matrix.org/latest/client-server-api/#get_matrixclientv3roomsroomideventeventid"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://spec.matrix.org/latest/client-server-api/#get_matrixclientv3sync"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The spec lists GET /rooms/{roomId}/event/{eventId} and /sync with a since
+        token, plus /rooms/{roomId}/messages. No ids-only listing was found
+        (only partially read spec, 100000 of 487208 characters). Level 3 is not
+        reached since ids cannot be listed alone.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, sync timeline is limited per room on initial sync (set by server filter)"
+      max_lookback: "unknown, depends on homeserver retention and sync token validity"
+
+documentation:
+  - url: https://pypi.org/project/matrix-nio/
+    found_in: "README.md:18"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://spec.matrix.org/latest/client-server-api/
+    found_in: "not in the connector; vendor public specification"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does the stored sync token survive restarts, given login without device_id at each start (src/main.py:791-795)?
+  - Does /sync with a since token always deliver every event (gaps with limited timelines, limited=true) so no message is missed?
+  - What does the first sync without a token import, and is history backfill (GET /rooms/{id}/messages) expected?

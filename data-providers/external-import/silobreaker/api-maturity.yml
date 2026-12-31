@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: silobreaker
+  path: external-import/silobreaker
+  data_source: Silobreaker API (api.silobreaker.com)
+datasource_hint: data-providers/external-import/silobreaker/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single feed: documents of the SILOBREAKER_LISTS lists searched and converted to reports, src/connector/connector.py:607-646"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SILOBREAKER_API_URL}/v2/documents/search"
+        role: listing
+        ref: "src/connector/connector.py:635-646"
+    enrich_endpoints:
+      - method: GET
+        url: "{SILOBREAKER_API_URL}/v2/lists/15_{list_id}"
+        purpose: Resolve a list id to its name used in the search query
+        ref: "src/connector/connector.py:650-651"
+      - method: GET
+        url: "{SILOBREAKER_API_URL}/v2/enrichments"
+        purpose: Risk score of each entity of a document
+        ref: "src/connector/connector.py:197-204"
+      - method: GET
+        url: "{DownloadUrl}"
+        purpose: PDF attached to a document
+        ref: "src/connector/connector.py:571-580"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Documents carry PublicationDate only; no update field is read (src/connector/connector.py:167-172). Nothing says whether documents change after publication."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/connector/connector.py:612-613"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Documents are listed with query "fromdate:-<days>" (relative, whole
+        days, src/connector/connector.py:612-613, 674-676), full records
+        returned. The date it filters on is not known (probably publication)
+        and mutability is unknown, so it is graded as created on mutable
+        records: not complete. No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found (https://api.silobreaker.com/
+        returned 404; the vendor site links none). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; connector pages with pagesize=100 (src/connector/connector.py:635-646)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://api.silobreaker.com/
+    found_in: "src/connector/settings.py:43 (default API URL)"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is the Silobreaker API documentation public, and does documents/search offer absolute or update-date filters and a lookup by document id?
+  - Which date does fromdate filter on (publication or modification), and do documents change after publication?
+  - Which field identifies a document in the search response (no id is read by the code)?

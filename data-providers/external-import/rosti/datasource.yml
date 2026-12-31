@@ -1,0 +1,537 @@
+schema_version: 4
+connector:
+  name: rosti
+  path: external-import/rosti
+  data_source: Rösti - Repackaged Öpen Source Threat Intelligence (rosti.dev, API v2)
+  provider_class: RostiStixDataProvider
+  summary: >-
+    Lists the Rösti reports created or updated since the last checkpoint, then
+    fetches each report's details, IOCs and YARA rules and imports them as a STIX
+    report containing indicators, observables, YARA indicators, MITRE ATT&CK
+    objects and vulnerabilities.
+
+manifest:
+  title: Rösti
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights, Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "imports Rösti reports into OpenCTI as STIX reports"
+    - type: indicator
+      as_stated: "indicators and observables for IPs, CIDRs, domains, URLs, ...; YARA rules as indicators"
+    - type: ipv4-addr
+      as_stated: "observables for IPs, CIDRs"
+    - type: ipv6-addr
+      as_stated: "observables for IPs, CIDRs"
+    - type: domain-name
+      as_stated: "observables for ... domains"
+    - type: url
+      as_stated: "observables for ... URLs"
+    - type: email-addr
+      as_stated: "observables for ... email addresses"
+    - type: file
+      as_stated: "file hashes (MD5, SHA-1, SHA-256, SHA-512, SSDEEP, SHA-224), file names and paths"
+    - type: mutex
+      as_stated: "mutexes"
+    - type: user-agent
+      as_stated: "user agents"
+    - type: cryptocurrency-wallet
+      as_stated: "cryptocurrency wallets"
+    - type: attack-pattern
+      as_stated: "MITRE ATT&CK techniques"
+    - type: course-of-action
+      as_stated: "MITRE ATT&CK ... mitigations"
+    - type: intrusion-set
+      as_stated: "MITRE ATT&CK ... groups"
+    - type: campaign
+      as_stated: "MITRE ATT&CK ... campaigns"
+    - type: malware
+      as_stated: "MITRE ATT&CK ... software"
+    - type: tool
+      as_stated: "MITRE ATT&CK ... software"
+    - type: vulnerability
+      as_stated: "CVEs as vulnerabilities"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/rosti_client/api_client.py:117"
+  refresh: null
+  rationale: |
+    GET /reports is filtered on the server by `timestamp` (reports created or
+    updated after it), sorted by last_updated and cursor-paginated
+    (src/rosti_client/api_client.py:93-110, src/rosti_client/api_client.py:75-87).
+    It is used to list the ids and last_updated of changed reports
+    (src/connector/data_processors/reports_processor.py:223-236). Each listed
+    report is then fetched by id: GET /reports/{id} for details, MITRE ids, CVEs
+    and notes, GET /reports/{id}/iocs (cursor-paginated) and
+    GET /reports/{id}/yara-rules (src/connector/data_processors/reports_processor.py:185-206).
+    The listing + per-id lookups map directly onto poll_new_ids + extract.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:3), through connectors-sdk BaseClientApi (git master, src/requirements.txt:7)"
+  wrapper: "src/rosti_client/api_client.py:47"
+  retries: "urllib3 Retry from BaseClientApi: max_retries=5, backoff_factor=2.0 (src/rosti_client/api_client.py:56-64) on 408/429/500/502/503/504, honouring Retry-After (connectors-sdk/connectors_sdk/client/base_client_api.py:114-120). A 429 'quota-exceeded' problem ends the run keeping the checkpoint (src/connector/data_processors/reports_processor.py:469-487); other API/network errors raise DataRetrievalError (src/connector/data_processors/reports_processor.py:471-478)."
+  timeouts: "60 s per request (src/rosti_client/api_client.py:54)"
+  rate_limiting: "none proactive (no rate_limit passed to BaseClientApi, src/rosti_client/api_client.py:59-64); reactive on 429 only"
+  proxy: "none configured in code; requests honours the standard HTTP(S)_PROXY environment variables"
+  ssl_verification: "always on (BaseClientApi default ssl_verify=True, not exposed as a setting)"
+  references:
+    - "src/rosti_client/api_client.py:47"
+    - "src/rosti_client/api_client.py:81"
+    - "src/connector/data_processors/reports_processor.py:111"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header X-API-Key: <ROSTI_API_KEY>, plus User-Agent opencti-connector-rosti/0.1.0 (src/rosti_client/api_client.py:67-69)"
+  secret_settings: [ROSTI_API_KEY]
+  references: ["src/rosti_client/api_client.py:69", "src/connector/settings.py:58"]
+
+licensing:
+  model: free
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "None stated for the data the connector imports. The Rösti site footer links a 'premium-feeds' page whose content could not be read; the data license says Rösti may later charge for access or for newly published data, with 90 days' notice."
+  data_terms: "CC BY 4.0 (commercial use and redistribution allowed with attribution; internal use needs no credit). Third-party report content and YARA rules taken from them are excluded and remain their authors' property."
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://rosti.dev/api"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"A Rösti API key: <https://rosti.dev/api>" is required; no plan or price mentioned'
+      reference: "README.md:48"
+    - source: readme
+      statement: 'Mentions a per-key quota: "When the quota of the API key is used up, the API answers 429 with a quota exceeded problem"'
+      reference: "README.md:199"
+    - source: settings
+      statement: "ROSTI_API_KEY is mandatory; no plan / edition / tier setting"
+      reference: "src/connector/settings.py:58-60"
+    - source: code
+      statement: "Handles a 429 quota-exceeded problem (RFC 9457) by ending the run, implying a per-key quota"
+      reference: "src/rosti_client/api_client.py:33-44"
+    - source: vendor_page
+      statement: '"Every request needs a key. Sign in to Rösti, then find it in the user menu or on your API key page." No pricing or plans on the page.'
+      reference: "https://rosti.dev/api"
+    - source: vendor_page
+      statement: 'Data license: "All Rösti Data is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)"; service provided "free of charge"; Rösti may "charge for access to the service or to newly published data" with 90 days notice.'
+      reference: "https://rosti.dev/license"
+    - source: vendor_page
+      statement: "Premium feeds page returned no readable content"
+      reference: "https://rosti.dev/premium-feeds"
+  pricing_url: null
+  terms_url: "https://rosti.dev/license"
+  rationale: |
+    The manifest says Free, the README only requires an API key obtained by
+    signing up, and the vendor's data license states that the service is
+    provided free of charge with the data under CC BY 4.0. A per-key quota
+    exists (README.md:199, src/rosti_client/api_client.py:33-44) but no paid
+    plan lifting it is documented, so the model is free rather than freemium.
+    Confidence is medium because a "premium feeds" page exists whose content
+    could not be read, and the license reserves the right to charge later.
+
+settings:
+  - name: ROSTI_API_KEY
+    default: null
+    purpose: API key sent in the X-API-Key header (required)
+    reference: "src/connector/settings.py:58-60"
+  - name: ROSTI_API_BASE_URL
+    default: https://api.rosti.dev/v2
+    purpose: Base URL of the Rösti API v2
+    reference: "src/connector/settings.py:61-64"
+  - name: ROSTI_IMPORT_SINCE
+    default: P30D
+    purpose: Start of the first listing (absolute ISO date or duration relative to now); later runs use the state
+    reference: "src/connector/settings.py:67-72"
+  - name: ROSTI_IMPORT_IOCS
+    default: "true"
+    purpose: Whether GET /reports/{id}/iocs is called and IOCs converted
+    reference: "src/connector/settings.py:73-76"
+  - name: ROSTI_IMPORT_YARA
+    default: "true"
+    purpose: Whether GET /reports/{id}/yara-rules is called
+    reference: "src/connector/settings.py:77-80"
+  - name: ROSTI_IMPORT_MITRE
+    default: "true"
+    purpose: Whether report MITRE ids are converted (client-side; the details call always asks mitre_ids=true)
+    reference: "src/connector/settings.py:81-85"
+  - name: ROSTI_IMPORT_CVE
+    default: "true"
+    purpose: Whether report CVEs are converted (client-side; the details call always asks cve=true)
+    reference: "src/connector/settings.py:86-89"
+  - name: ROSTI_IOC_TYPES
+    default: "[] (all types)"
+    purpose: Client-side filter on IOC type
+    reference: "src/connector/settings.py:90-94"
+  - name: ROSTI_IDS_ONLY
+    default: "false"
+    purpose: Client-side filter keeping only IOCs with ids=true
+    reference: "src/connector/settings.py:95-98"
+  - name: ROSTI_MAX_RISK_LEVEL
+    default: "5"
+    purpose: Client-side filter on IOC false-positive risk level
+    reference: "src/connector/settings.py:99-105"
+  - name: ROSTI_DEFAULT_SCORE
+    default: "50"
+    purpose: Score of IOCs without risk information (transform only)
+    reference: "src/connector/settings.py:106-111"
+  - name: ROSTI_REPLACE_REPORT_OBJECTS
+    default: "false"
+    purpose: Adds an opencti_upsert_operations replace on the report objects (transform only)
+    reference: "src/connector/settings.py:113-119"
+  - name: ROSTI_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of every object (transform only)
+    reference: "src/connector/settings.py:122-125"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Time between two runs
+    reference: "src/connector/settings.py:47-51"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{ROSTI_API_BASE_URL}/reports"
+      parameters:
+        - "timestamp: checkpoint - 1 s (or ROSTI_IMPORT_SINCE), UTC, %Y-%m-%dT%H:%M:%SZ"
+        - "sort: last_updated"
+        - "limit: 100"
+        - "cursor: meta.next_cursor of the previous page"
+      pagination: cursor_token
+      purpose: List reports created or updated since the checkpoint, oldest change first
+      access_pattern: incremental_listing
+      called_from:
+        - "src/rosti_client/api_client.py:109"
+        - "src/connector/data_processors/reports_processor.py:223"
+      response:
+        format: json
+        description: |
+          {data: [report summary], meta: {has_more, next_cursor}}
+          (src/rosti_client/api_client.py:81-87). Each entry is validated as a
+          Report on its own; invalid entries become InvalidReportSummary keeping
+          id and last_updated (src/rosti_client/models.py:149-160). Only id and
+          last_updated are used: id to fetch the details, last_updated for the
+          checkpoint and the de-duplication of the 1 s overlap
+          (src/connector/data_processors/reports_processor.py:173-236).
+        schema: |
+          {"data": [{"id": "r1xSdqAy", "title": "...", "date": "2026-01-01",
+                     "url": "...", "last_updated": "2026-01-01T12:00:00Z",
+                     "count": {"iocs": 12, "yara_rules": 1, "mitre_ids": 3}, ...}],
+           "meta": {"has_more": true, "next_cursor": "..."}}
+        existing_model: "src/rosti_client/models.py:113"
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{ROSTI_API_BASE_URL}/reports/{id}"
+      parameters: ["mitre_ids: true", "cve: true", "notes: true"]
+      pagination: none
+      purpose: Report details with MITRE ATT&CK ids, CVEs and notes
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/rosti_client/api_client.py:117"
+        - "src/connector/data_processors/reports_processor.py:188"
+      response:
+        format: json
+        description: |
+          One report: id, title, date, url, authors, tags, count (iocs,
+          yara_rules, mitre_ids), source (id, name, url), last_updated,
+          mitre_ids [{id, description, object_type}], cve [{id, description,
+          timestamp}], notes [{action, comment}]. count drives whether the IOC
+          and YARA calls are made; a note with action hide_yara suppresses YARA
+          (src/rosti_client/models.py:113-130,
+          src/connector/data_processors/reports_processor.py:189-200).
+        schema: null
+        existing_model: "src/rosti_client/models.py:113"
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/connector/converter.py:805", "src/connector/converter.py:826"]
+        - type: attack-pattern
+          condition: "ROSTI_IMPORT_MITRE and object_type techniques"
+          built_at: ["src/connector/converter.py:740"]
+        - type: course-of-action
+          condition: "ROSTI_IMPORT_MITRE and object_type mitigations"
+          built_at: ["src/connector/converter.py:743"]
+        - type: intrusion-set
+          condition: "ROSTI_IMPORT_MITRE and object_type groups"
+          built_at: ["src/connector/converter.py:746"]
+        - type: campaign
+          condition: "ROSTI_IMPORT_MITRE and object_type campaigns"
+          built_at: ["src/connector/converter.py:747"]
+        - type: vulnerability
+          condition: ROSTI_IMPORT_CVE
+          built_at: ["src/connector/converter.py:753"]
+    - id: 3
+      method: GET
+      url: "{ROSTI_API_BASE_URL}/reports/{id}/iocs"
+      parameters: ["limit: 1000", "cursor: meta.next_cursor of the previous page"]
+      pagination: cursor_token
+      purpose: IOCs of one report, grouped client-side by entity_ref
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/rosti_client/api_client.py:133"
+        - "src/connector/data_processors/reports_processor.py:197"
+      response:
+        format: json
+        description: |
+          {data: [IOC], meta: {has_more, next_cursor}}. IOC fields read: id,
+          type (one of 20 Rösti types, src/rosti_client/models.py:22-43), value,
+          date, ids, comment, tags, risk {level, meaning, msg}, entity_ref.
+          Consecutive IOCs with the same entity_ref are grouped
+          (src/rosti_client/models.py:163-181). Pages are fetched lazily while
+          the transform runs (src/connector/data_processors/reports_processor.py:208-215).
+        schema: null
+        existing_model: "src/rosti_client/models.py:58"
+      data_types:
+        - type: indicator
+          condition: ROSTI_IMPORT_IOCS
+          built_at: ["src/connector/converter.py:482"]
+        - type: ipv4-addr
+          condition: "ROSTI_IMPORT_IOCS; ip, cidr, ip:port, domain:ip"
+          built_at: ["src/connector/converter.py:292"]
+        - type: ipv6-addr
+          condition: "ROSTI_IMPORT_IOCS; ip, cidr, ip:port, domain:ip"
+          built_at: ["src/connector/converter.py:297"]
+        - type: domain-name
+          condition: "ROSTI_IMPORT_IOCS; domain, domain:port, domain:ip"
+          built_at: ["src/connector/converter.py:307"]
+        - type: url
+          condition: ROSTI_IMPORT_IOCS
+          built_at: ["src/connector/converter.py:409", "src/connector/converter.py:392"]
+        - type: email-addr
+          condition: ROSTI_IMPORT_IOCS
+          built_at: ["src/connector/converter.py:383"]
+        - type: file
+          condition: "ROSTI_IMPORT_IOCS; hashes (not SHA-224 alone), filename, filepath"
+          built_at: ["src/connector/converter.py:357", "src/connector/converter.py:371", "src/connector/converter.py:608"]
+        - type: mutex
+          condition: ROSTI_IMPORT_IOCS
+          built_at: ["src/connector/converter.py:411"]
+        - type: user-agent
+          condition: ROSTI_IMPORT_IOCS
+          built_at: ["src/connector/converter.py:412-414"]
+        - type: cryptocurrency-wallet
+          condition: "ROSTI_IMPORT_IOCS; blockchain"
+          built_at: ["src/connector/converter.py:415-420"]
+        - type: relationship
+          condition: "ROSTI_IMPORT_IOCS; based-on indicator->observable, resolves-to domain->IP"
+          built_at: ["src/connector/converter.py:262", "src/connector/converter.py:512", "src/connector/converter.py:562", "src/connector/converter.py:332", "src/connector/converter.py:680"]
+    - id: 4
+      method: GET
+      url: "{ROSTI_API_BASE_URL}/reports/{id}/yara-rules"
+      parameters: []
+      pagination: none
+      purpose: YARA rules of one report (only when count.yara_rules > 0 and no hide_yara note)
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/rosti_client/api_client.py:153"
+        - "src/connector/data_processors/reports_processor.py:190"
+      response:
+        format: json
+        description: |
+          {data: [{id, name, filename, rule, tags, hash}]}. name, rule and tags
+          are used; the rule is compiled with yara-python and helper rules are
+          inlined as private rules (src/connector/yara_rules.py,
+          src/connector/data_processors/reports_processor.py:320-333).
+        schema: null
+        existing_model: "src/rosti_client/models.py:87"
+      data_types:
+        - type: indicator
+          condition: "ROSTI_IMPORT_YARA (pattern_type yara)"
+          built_at: ["src/connector/converter.py:708"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: mutex
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: user-agent
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: cryptocurrency-wallet
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: course-of-action
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: true
+    produced: false
+    endpoints: []
+  - type: tool
+    declared: true
+    produced: false
+    endpoints: []
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  MITRE "software" (declared) is never built: the connector computes the pycti
+  Malware and Tool ids from the name and asks the OpenCTI platform which one
+  exists (helper.api.stix_domain_object.read,
+  src/connector/data_processors/reports_processor.py:126-162), then only puts a
+  Reference to it in the report's object_refs (src/connector/converter.py:733-736).
+  This is a platform call inside the transform, which the pure transform of the
+  rewrite cannot do.
+  Relationships (based-on, resolves-to) are built from IOCs but not declared.
+  user-agent and cryptocurrency-wallet are OpenCTI custom observables
+  (pycti CustomObservableUserAgent / CustomObservableCryptocurrencyWallet,
+  src/connector/converter.py:46). SHA-224-only IOCs give an indicator without a
+  file observable (src/connector/converter.py:352-355); port IOCs are not
+  imported. Tactics and data sources in mitre_ids are dropped
+  (src/connector/converter.py:749-750). The author (OrganizationAuthor) and TLP
+  marking are left out, as added by the generic connector. The report STIX id is
+  a uuid5 of the Rösti id (src/connector/converter.py:58-61, 826-827).
+
+state:
+  stored: |
+    last_report_updated (datetime, last_updated of the last report fully sent)
+    and last_report_ids (list[str], ids sent with exactly that timestamp), e.g.
+    {"last_report_updated": "2026-11-30T10:15:02Z", "last_report_ids": ["r1xSdqAy"]}.
+    Advanced after every report, imported or skipped.
+  references:
+    - "src/connector/state.py:21-22"
+    - "src/connector/data_processors/reports_processor.py:168-183"
+    - "src/connector/data_processors/reports_processor.py:384-399"
+
+stix_data_provider:
+  cursor:
+    type: "{last_updated: datetime, ids_at_last_updated: list[str]}"
+    rationale: |
+      The listing is filtered by timestamp with one-second resolution and the
+      connector queries 1 s before the checkpoint, skipping the ids already sent
+      at that exact timestamp (src/connector/data_processors/reports_processor.py:54-56,
+      168-183). A plain datetime would either miss or duplicate reports sharing
+      the boundary second, so the cursor keeps the ids too, as the current state does.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "id (Rösti report id, e.g. r1xSdqAy)"
+    next_cursor: |
+      Page through GET /reports?timestamp=<cursor.last_updated - 1s>&sort=last_updated,
+      drop entries with last_updated < cursor.last_updated or equal to it with an
+      id in cursor.ids_at_last_updated, return the remaining ids in order, and set
+      the next cursor to the max last_updated seen with the ids listed at that
+      timestamp. The id must carry its listed last_updated (or the provider keeps
+      it) so the cursor can advance per report.
+  extract:
+    endpoints: [2, 3, 4]
+    description: |
+      GET /reports/{id}?mitre_ids=true&cve=true&notes=true; then, if
+      count.iocs > 0, all pages of GET /reports/{id}/iocs (limit 1000) grouped by
+      entity_ref; then, if count.yara_rules > 0 and no hide_yara note,
+      GET /reports/{id}/yara-rules. The IOC and YARA calls can be skipped when the
+      matching settings are off.
+  native_data_model: |
+    The existing ReportBundle (src/rosti_client/models.py:184-210):
+    report: Report, listed_last_updated: datetime | None,
+    ioc_groups: list[list[IOC]], yara_rules: list[Yara].
+  contract_gaps:
+    - "The connector streams IOC pages lazily and sends a report in bundles of at most 5000 objects (src/connector/data_processors/reports_processor.py:61, 351-373); a per-id extract returning the whole ReportBundle holds every IOC of a large report in memory."
+    - "MITRE software resolution queries the OpenCTI platform during the transform (src/connector/data_processors/reports_processor.py:126-162); the pure transform needs another approach (pre-resolved in extract, or let the platform resolve by name)."
+    - "The cursor must advance per report and keep ids at the boundary second; the listed last_updated of each id must reach the cursor logic."
+    - "Quota exhaustion (429 quota-exceeded) ends the run quietly keeping the per-report checkpoint (src/connector/data_processors/reports_processor.py:469-487); the generic connector must stop and resume from the last completed id."
+    - "Reports whose list entry or details fail validation are skipped and the checkpoint moves past them (src/connector/data_processors/reports_processor.py:227-236, 452-463)."
+    - "YARA rules are compiled with yara-python before conversion (src/connector/yara_rules.py); keep it in the transform, it is pure but heavy."
+
+documentation:
+  urls:
+    - url: https://rosti.dev
+      found_in: "README.md:7"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://rosti.dev/api
+      found_in: "README.md:48"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://registry.scalar.com/@bin/apis/rosti-api@latest
+      found_in: "README.md:218"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.rosti.dev/
+      found_in: "https://rosti.dev/api (linked)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://rosti.dev/license
+      found_in: "https://rosti.dev/api (footer link)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    https://rosti.dev/api says every request needs a key obtained after signing
+    in, and links the API reference (Scalar registry) and https://docs.rosti.dev/.
+    The Scalar page is rendered client-side: WebFetch only got its title "Rosti
+    API". docs.rosti.dev is the API v2 docs landing page and says "The
+    specification has been largely edited by hand", so discrepancies with the
+    implementation may exist. The README states the connector supports Rösti
+    API v2.10.0 (README.md:49). API routes were not fetched, per the rules.
+
+open_questions:
+  - What is the per-key quota of the Rösti API, how is it reset, and is there a paid plan or the premium feeds (https://rosti.dev/premium-feeds) lifting it?
+  - Does the listing's cursor pagination stay stable when reports are updated while a run pages through GET /reports sorted by last_updated?
+  - Should the rewrite keep resolving MITRE software against OpenCTI (platform call), or emit malware/tool by name and let the platform merge?
+  - The client docstring says only 429 with Retry-After is retried, but BaseClientApi retries every 429 (status_forcelist, connectors-sdk/connectors_sdk/client/base_client_api.py:117), so a quota-exceeded 429 is retried 5 times with backoff before the run ends; is that intended?
+  - Does /reports/{id}/iocs guarantee that IOCs of one entity_ref are consecutive (the code only warns when not, src/connector/data_processors/reports_processor.py:262-268)?

@@ -1,0 +1,269 @@
+schema_version: 4
+connector:
+  name: urlscan
+  path: external-import/urlscan
+  data_source: urlscan.io Phishing URL Feed (urlscan Pro API)
+  provider_class: UrlscanStixDataProvider
+  summary: >-
+    Queries the urlscan.io Pro phishing feed for the URLs detected since the last
+    run and imports each URL and its domain as observables, optionally with STIX
+    indicators, linked by based-on and related-to relationships.
+
+manifest:
+  title: Urlscan.io
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: url
+      as_stated: phishing URLs ... into OpenCTI as indicators and observables
+    - type: indicator
+      as_stated: as indicators
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The feed URL is called with a server-side date filter q=date:>now-<N>s (or
+    now-<lookback>d) computed from the last run (src/urlscan/client.py:36-56,
+    src/urlscan/loop.py:107-113), so it returns only the entries since the last run:
+    an incremental_listing. There is a single call per run, no pagination
+    (client.py:53-61). No per-id endpoint is defined or called; the records are
+    complete enough for the transform (only page_url is read, client.py:60-61).
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt, comes transitively with pycti==7.261127.0)"
+  wrapper: "src/urlscan/client.py:14"
+  retries: "none in the client; a failed run is logged and the loop retries at the next interval (loop.py:58-80, 123-127)"
+  timeouts: "none (requests.get without timeout, client.py:53-56)"
+  rate_limiting: none
+  proxy: "none in code (requests default, honours HTTP(S)_PROXY env vars)"
+  ssl_verification: "default requests verification, not configurable"
+  references:
+    - "src/urlscan/client.py:53"
+
+authentication:
+  mechanism: api_key_header
+  details: 'Header "API-key: <URLSCAN_API_KEY>" (client.py:55).'
+  secret_settings: [URLSCAN_API_KEY]
+  references:
+    - "src/urlscan/client.py:55"
+    - "src/urlscan/settings.py:65"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    The Phishing URL Feed is included in urlscan Pro (urlscan Professional,
+    Enterprise, Ultimate plans; prices through sales). A free 30-day Pro trial is
+    offered, no permanent free tier.
+  data_terms: |
+    The pricing page says the feed may be ingested into a Threat Intelligence
+    platform or used commercially to enhance third-party security products; the
+    Terms of Service were not read. The connector marks everything with
+    URLSCAN_DEFAULT_TLP (default white, connector.py:62, 161, 201).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://urlscan.io/pricing/phishingfeed/"; description says the feed "is available to customers"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Nothing on licensing or pricing
+      reference: "README.md:1"
+    - source: settings
+      statement: Default URL is the /api/v1/pro/phishfeed endpoint; URLSCAN_API_KEY required
+      reference: "src/urlscan/settings.py:63"
+    - source: vendor_page
+      statement: Feed included with urlscan Pro (Professional, Enterprise, Ultimate), free 30-day trial, no free tier; commercial use to enhance security products allowed
+      reference: https://urlscan.io/pricing/phishingfeed/
+  pricing_url: https://urlscan.io/pricing/phishingfeed/
+  terms_url: null
+  rationale: |
+    Manifest (Commercial, "available to customers"), the /pro/ API path and the vendor
+    pricing page all agree that the feed requires a paid urlscan Pro plan; the 30-day
+    trial is not a free tier.
+
+settings:
+  - name: URLSCAN_URL
+    default: https://urlscan.io/api/v1/pro/phishfeed?format=json
+    purpose: Feed URL; its q parameter date term is replaced by date:>{date_math}
+    reference: "src/urlscan/settings.py:61"
+  - name: URLSCAN_API_KEY
+    default: null
+    purpose: urlscan API key (secret, required)
+    reference: "src/urlscan/settings.py:65"
+  - name: URLSCAN_CREATE_INDICATORS
+    default: "true"
+    purpose: Also create indicators and based-on relationships
+    reference: "src/urlscan/settings.py:68"
+  - name: URLSCAN_UPDATE_EXISTING_DATA
+    default: "true"
+    purpose: update flag of send_stix2_bundle
+    reference: "src/urlscan/settings.py:72"
+  - name: URLSCAN_DEFAULT_TLP
+    default: white
+    purpose: TLP marking of all objects
+    reference: "src/urlscan/settings.py:76"
+  - name: URLSCAN_DEFAULT_X_OPENCTI_SCORE
+    default: "50"
+    purpose: Default score
+    reference: "src/urlscan/settings.py:80"
+  - name: URLSCAN_X_OPENCTI_SCORE_DOMAIN
+    default: null
+    purpose: Score of domain-name observables / indicators
+    reference: "src/urlscan/settings.py:84"
+  - name: URLSCAN_X_OPENCTI_SCORE_URL
+    default: null
+    purpose: Score of url observables / indicators
+    reference: "src/urlscan/settings.py:88"
+  - name: URLSCAN_LABELS
+    default: "Phishing,phishfeed"
+    purpose: Labels on every object
+    reference: "src/urlscan/settings.py:92"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between two runs (checked every 60 s by ConnectorLoop)
+    reference: "src/urlscan/settings.py:52"
+  - name: CONNECTOR_LOOKBACK
+    default: "3"
+    purpose: Days to look back on the first run or when the last run is older than that
+    reference: "src/urlscan/settings.py:45"
+  - name: CONNECTOR_INTERVAL
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/urlscan/settings.py:39"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{URLSCAN_URL} (default https://urlscan.io/api/v1/pro/phishfeed?format=json)"
+      parameters:
+        - "format=json (from the default URL)"
+        - "q=date:>now-<seconds since last run>s, or date:>now-<CONNECTOR_LOOKBACK>d on the first run / after a long gap (loop.py:107-113); other q terms of the configured URL kept as extra q values (client.py:41-46)"
+      pagination: none
+      purpose: List the phishing URLs detected since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/urlscan/client.py:53"
+        - "src/urlscan/connector.py:98"
+      response:
+        format: json
+        description: |
+          {"results": [{"page_url": "..."}, ...]}. Only results[].page_url is read,
+          parsed with pydantic v1 models (client.py:59-73); other fields are ignored.
+        schema: |
+          {"results": [{"page_url": "https://phish.example.com/login"}]}
+        existing_model: "src/urlscan/client.py:70"
+      data_types:
+        - type: url
+          condition: null
+          built_at: ["src/urlscan/connector.py:159"]
+        - type: domain-name
+          condition: hostname of the URL is a valid domain (IPs are skipped)
+          built_at: ["src/urlscan/connector.py:199"]
+        - type: indicator
+          condition: URLSCAN_CREATE_INDICATORS (url and domain-name patterns)
+          built_at: ["src/urlscan/connector.py:270", "src/urlscan/connector.py:174", "src/urlscan/connector.py:214"]
+        - type: relationship
+          condition: "based-on indicator -> observable when URLSCAN_CREATE_INDICATORS; related-to domain -> url (observables, and indicators when created) when the hostname is a domain"
+          built_at: ["src/urlscan/connector.py:180", "src/urlscan/connector.py:220", "src/urlscan/connector.py:243", "src/urlscan/connector.py:251", "src/urlscan/connector.py:306"]
+
+data_types:
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest speaks of phishing URLs as indicators and observables; the code also
+  derives domain-name observables (and indicators) from the URL hostname
+  (connector.py:107-119) and builds based-on / related-to relationships, none of which
+  are declared. The "Urlscan" Organization identity is created through helper.api at
+  start-up (connector.py:66-70) and used as author; the TLP marking is set from
+  settings (connector.py:62).
+
+state:
+  stored: |
+    {"last_run": <int, Unix timestamp of the start of the last run>}
+    Example: {"last_run": 1764748800}
+  references:
+    - "src/urlscan/loop.py:91"
+    - "src/urlscan/loop.py:136"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source filters on a date relative to now (date:>now-Ns). The start time of
+      the previous poll is the natural cursor; the query can be built as
+      date:>now-<now - cursor>s (capped at the lookback) or, if the API accepts it,
+      an absolute date.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: page_url
+    next_cursor: |
+      Time the poll started (as loop.py:93, 136 does), or better the most recent
+      scan date of the returned results if the response carries one (not read today).
+  extract:
+    endpoints: []
+    description: |
+      No call: the listing already holds everything the transform reads (page_url).
+      extract returns the record kept from the poll.
+  native_data_model: |
+    UrlscanResult(page_url: str) (client.py:64-67), possibly extended with the other
+    fields of the phishfeed record (scan uuid, date, brand...) once documented.
+  contract_gaps:
+    - There is no stable id in what the code reads; page_url is used as id, and the same URL can appear in several scans.
+    - extract has no endpoint of its own; the records come from the listing and must be cached between poll_new_ids and extract.
+    - The query is relative to now (now-Ns), so a cursor must be converted into a relative offset at poll time.
+    - No pagination; if the feed caps the number of results per call, entries beyond the cap are lost.
+
+documentation:
+  urls:
+    - url: https://urlscan.io/pricing/phishingfeed/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.urlscan.io/pages/api-intro
+      found_in: "linked from https://urlscan.io/pricing/phishingfeed/"
+      reachable: not_checked
+      access: public
+      is_api_documentation: true
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:22"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The connector itself links no API documentation; the phishfeed endpoint is not
+    named on the pricing page.
+
+open_questions:
+  - "Bug: state last_run is set even when the callback failed (loop.py:123-137), so the next run starts after the failed window and its data is lost."
+  - Does the phishfeed endpoint paginate or cap results (size / search_after)? The code makes a single call (client.py:53-61).
+  - Which fields does a phishfeed result carry besides page_url (scan uuid, date, brand, verdict)? Needed for a stable id and a better cursor.
+  - Does the API accept an absolute date in q (date:>2026-12-01T00:00:00Z) instead of now-Ns?
+  - "Minor: the URL observable keeps the 'blob:' prefix (created before the strip, connector.py:100-105); the warning at connector.py:109 logs hostname (None) instead of the URL; extra q terms from URLSCAN_URL are sent as repeated q parameters (client.py:42-50)."
+  - Terms of Service of urlscan.io regarding redistribution of the feed data inside OpenCTI.

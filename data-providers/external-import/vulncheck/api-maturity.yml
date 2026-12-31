@@ -1,0 +1,503 @@
+schema_version: 1
+connector:
+  name: vulncheck
+  path: external-import/vulncheck
+  data_source: VulnCheck API v3
+datasource_hint: data-providers/external-import/vulncheck/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: nist-nvd2
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains nist-nvd2, src/connector/sources/registry.py:36-54"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/nist-nvd2", role: listing, ref: "src/vulncheck_client/api_client.py:147"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "NVD CVE records are re-modified over time; the listing is filtered on last modification (lastModStartDate), src/connector/util/nvd.py:69-115"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "src/connector/sources/nistnvd2.py:305"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Listing with last_mod_start_date from the per-source state (src/connector/util/nvd.py:88-91,
+        src/connector/sources/nistnvd2.py:297-305). Full records. First run starts at
+        now - VULNCHECK_NVD2_MAX_DATE_RANGE (P120D) unless VULNCHECK_NVD2_PULL_HISTORY=true,
+        a configurable scope choice. No lookup by id is called. Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter on every index)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        lastModStartDate / lastModEndDate filter on _timestamp (last modification). A cve filter
+        gives a lookup by id. No ids-only listing is documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page, followed with meta.next_cursor (src/vulncheck_client/api_client.py); docs: default 100, https://docs.vulncheck.com/api/v3/indice"
+      max_lookback: "none documented; date truncated to the day (src/connector/util/nvd.py:91) so part of the previous day is re-read"
+
+  - name: vulncheck-nvd2
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains vulncheck-nvd2, src/connector/sources/registry.py:36-54"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-nvd2", role: listing, ref: "src/vulncheck_client/api_client.py:140"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Enriched NVD CVE records change over time; filtered on last modification, src/connector/sources/vcnvd2.py:592-600"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "src/connector/sources/vcnvd2.py:600"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Same as nist-nvd2: last_mod_start_date from state (src/connector/util/nvd.py:88-91),
+        full records, no id lookup called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp and a cve filter; no ids-only listing documented."
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: vulncheck-kev
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains vulncheck-kev (default), src/connector/sources/vckev.py:66"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-kev", role: listing, ref: "src/vulncheck_client/api_client.py:96"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "The whole index is paged and re-read every run, no date filter and no id lookup (src/vulncheck_client/api_client.py:96)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "Docs state lastModStartDate applies to indices (mapped to _timestamp); the KEV-specific behaviour is not separately verified."
+    gap: "Pass lastModStartDate (already used for the NVD2 sources) on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: epss
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains epss, src/connector/sources/epss.py:64"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/epss", role: listing, ref: "src/vulncheck_client/api_client.py:102"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "EPSS scores are recomputed daily (epss_score, epss_percentile read at src/connector/sources/epss.py)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:102)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: "Generic index docs only; whether _timestamp moves on each daily EPSS refresh is not documented."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: exploits
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains exploits, src/connector/sources/exploits.py:141"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/exploits", role: listing, ref: "src/vulncheck_client/api_client.py:128"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "One record per CVE with a growing exploits[] list and in_kev / epss fields, src/connector/sources/exploits.py"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:128)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp documented for indices."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: botnets
+    main_artefact: infrastructure
+    stream_signal: "VULNCHECK_DATA_SOURCES contains botnets, src/connector/sources/botnets.py:165"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/botnets", role: listing, ref: "src/vulncheck_client/api_client.py:108"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:108)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp documented for indices; the cve filter does not give a lookup of a botnet by its own id."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: ransomware
+    main_artefact: malware
+    stream_signal: "VULNCHECK_DATA_SOURCES contains ransomware, src/connector/sources/ransomware.py:158"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/ransomware", role: listing, ref: "src/vulncheck_client/api_client.py:114"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:114)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp documented for indices."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: threat-actors
+    main_artefact: threat-actor
+    stream_signal: "VULNCHECK_DATA_SOURCES contains threat-actors, src/connector/sources/threat_actors.py:234"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/threat-actors", role: listing, ref: "src/vulncheck_client/api_client.py:122"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:122)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp documented for indices."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: initial-access
+    main_artefact: vulnerability
+    stream_signal: "VULNCHECK_DATA_SOURCES contains initial-access, src/connector/sources/initial_access.py:125"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/initial-access", role: listing, ref: "src/vulncheck_client/api_client.py:134"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read each run (src/vulncheck_client/api_client.py:134)."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "https://docs.vulncheck.com/api/v3/indice (cve filter)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: "lastModStartDate on _timestamp documented for indices."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: none
+
+  - name: ipintel
+    main_artefact: ipv4-addr
+    stream_signal: "VULNCHECK_DATA_SOURCES contains ipintel, src/connector/sources/ipintel.py:166"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/index/ipintel-3d?id=c2", role: listing, ref: "src/vulncheck_client/api_client.py:90"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Full paged re-read of the 3-day window each run (src/vulncheck_client/api_client.py:90); the window is a rolling index, not a position."
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: updated, ref: "https://docs.vulncheck.com/api/v3/indice"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: "Generic index docs list lastModStartDate; whether it applies to the ipintel indices is not stated."
+    gap: "Pass lastModStartDate on the listing and keep the date in state."
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=2000 per page with meta.next_cursor"
+      max_lookback: "index covers the last 3 days (ipintel-3d)"
+
+  - name: snort
+    main_artefact: indicator
+    stream_signal: "VULNCHECK_DATA_SOURCES contains snort, src/connector/sources/snort.py:50"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/rules/initial-access/snort", role: file_download, ref: "src/vulncheck_client/api_client.py:158"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Whole rule file downloaded each run (src/vulncheck_client/api_client.py:158)."
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: "No documentation of the rules endpoint read."
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: suricata
+    main_artefact: indicator
+    stream_signal: "VULNCHECK_DATA_SOURCES contains suricata, src/connector/sources/suricata.py:50"
+    enabled_by: VULNCHECK_DATA_SOURCES
+    extract_endpoints:
+      - {method: GET, url: "{VULNCHECK_API_BASE_URL}/rules/initial-access/suricata", role: file_download, ref: "src/vulncheck_client/api_client.py:158"}
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: "Whole rule file downloaded each run (src/vulncheck_client/api_client.py:158)."
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: "No documentation of the rules endpoint read."
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://docs.vulncheck.com/api/v3/indice
+    found_in: "data-providers/external-import/vulncheck/datasource.yml (documentation.urls)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.vulncheck.com/api
+    found_in: "data-providers/external-import/vulncheck/datasource.yml (documentation.urls)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: [vulncheck-kev, epss, exploits, botnets, ransomware, threat-actors, initial-access, ipintel]
+
+open_questions:
+  - "Does _timestamp (lastModStartDate) move on every update of each index (epss, botnets, ransomware, threat-actors, ipintel), and does lastModStartDate apply to ipintel-3d?"
+  - "Do the Snort/Suricata rule endpoints send ETag / Last-Modified, and is a date filter offered?"
+  - "Is there an ids-only listing or batch lookup on the indices (not documented on the indice page)?"

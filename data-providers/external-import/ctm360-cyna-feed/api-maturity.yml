@@ -1,0 +1,77 @@
+schema_version: 1
+connector:
+  name: ctm360-cyna-feed
+  path: external-import/ctm360-cyna-feed
+  data_source: CTM360 CYNA (Cyber News & Alerts)
+datasource_hint: data-providers/external-import/ctm360-cyna-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single feed: GET /api/v1/news walked page by page, src/ctm360_cyna_client/api_client.py:215-272"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CYNA_API_BASE_URL}/api/v1/news?size={CTM360_CYNA_PAGE_SIZE}&searchAfter=<token>"
+        role: listing
+        ref: "src/ctm360_cyna_client/api_client.py:187-213"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Payload fields read are _id and metadata.title/description/link/published_date; no updated/version field seen (src/connector/converter_to_stix.py:106-113). Nothing says whether items are revised."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector re-reads the feed from the first page every run, up to
+        CTM360_CYNA_MAX_PAGES pages (src/ctm360_cyna_client/api_client.py:215-272),
+        and filters on metadata.published_date against last_run on the client
+        side (src/connector/connector.py:100-121). No date parameter is sent
+        and the searchAfter token is not persisted. No lookup by id is called.
+        The code states the API does not support date-range parameters
+        (src/connector/utils.py:107-108).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation was found (only the platform URL,
+        README.md:4, not fetched). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "page size CTM360_CYNA_PAGE_SIZE (default 25) x CTM360_CYNA_MAX_PAGES (default 100) = 2500 items per run, src/connector/settings.py:44-53"
+      max_lookback: unknown
+
+documentation:
+  - url: https://cyna.ctm360.com
+    found_in: "README.md:4"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Where is the CYNA API v1 documentation (date filter parameters, sort order, searchAfter token lifetime, GET by _id)?
+  - Are news items revised after publication (mutability unknown)?
+  - Is published_date indexed in the feed order, and can items appear late (client-side filter on published_date vs run start time)?

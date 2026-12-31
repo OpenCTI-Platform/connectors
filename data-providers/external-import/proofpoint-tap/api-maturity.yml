@@ -1,0 +1,176 @@
+schema_version: 1
+connector:
+  name: proofpoint-tap
+  path: external-import/proofpoint-tap
+  data_source: Proofpoint Targeted Attack Protection (TAP) API v2
+datasource_hint: data-providers/external-import/proofpoint-tap/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: campaign
+    main_artefact: report
+    stream_signal: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS (default true) enables the campaign pipeline, separate cursor last_campaign_datetime, src/proofpoint_tap/connector.py:24"
+    enabled_by: PROOFPOINT_TAP_EXPORT_CAMPAIGNS
+    extract_endpoints:
+      - method: GET
+        url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/campaign/ids?interval=start/end"
+        role: listing
+        ref: "src/client_api/v2/campaign.py:213-223"
+      - method: GET
+        url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/campaign/{campaignId}"
+        role: lookup_by_id
+        ref: "src/client_api/v2/campaign.py:235"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "ids listing carries lastUpdatedAt, src/client_api/v2/campaign.py:22-41"
+      - "docs: campaigns returned sorted by last updated timestamp, https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/proofpoint_tap/adapters/campaign.py:186-191"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/proofpoint_tap/adapters/campaign.py:131-184"
+      filter_complete: true
+      rationale: |
+        The connector lists campaign ids per 24h interval window
+        (src/proofpoint_tap/adapters/campaign.py:151-184) and fetches each by id
+        (src/proofpoint_tap/adapters/campaign.py:186-191). The docs describe the
+        listing as campaigns active in the window sorted by last updated
+        timestamp, so the interval is treated as an update filter (medium
+        confidence, docs do not say explicitly). Qualifier: only page 1 is read,
+        so windows with more than one page lose ids.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Docs: /v2/campaign/ids returns campaigns active in a time window (30 s
+        to 1 day), sorted by last updated timestamp; /v2/campaign/{id} has no
+        parameters. Whether the interval filters on creation or update is not
+        stated explicitly.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "size max 200, default 100, page param; connector reads only page 1 (https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API)"
+      max_lookback: "unknown, not stated in docs; interval limited to 1 day per call. Rate limit: 50 requests per rolling 24h on /ids"
+
+  - name: events
+    main_artefact: incident
+    stream_signal: "PROOFPOINT_TAP_EXPORT_EVENTS (default false) enables SIEM event pipeline, separate cursor last_event_datetime, src/proofpoint_tap/connector.py:25"
+    enabled_by: PROOFPOINT_TAP_EXPORT_EVENTS
+    extract_endpoints:
+      - method: GET
+        url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/siem/{issues|all|messages/blocked|messages/delivered|clicks/blocked|clicks/permitted}?interval=start/end"
+        role: listing
+        ref: "src/client_api/v2/siem.py:371-429"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "SIEM events are log-like records of delivered/blocked messages and clicks with no update field read, src/proofpoint_tap/adapters/events.py:86-283"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/proofpoint_tap/adapters/events.py:308-374"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full event records are listed per 30-minute interval window
+        (src/proofpoint_tap/adapters/events.py:342-395). The filter is on event
+        time and events are append-only, so the filter is complete. No lookup by
+        id and no ids-only listing. Qualifier: start must be within the last 7
+        days.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/SIEM_API"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        SIEM API documentation page not fetched (documentation budget used on
+        the Campaign API); available is taken equal to used from code
+        constraints (src/client_api/v2/siem.py:371-404).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "7 days, interval 30 s to 1 h (src/client_api/v2/siem.py:371-404)"
+
+documentation:
+  - url: https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API
+    found_in: "src/client_api/v2/campaign.py:25"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/SIEM_API
+    found_in: "src/client_api/v2/siem.py:342"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation
+    found_in: "src/client_api/README.md:14"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - Does /v2/campaign/ids interval filter on creation or on last update (docs say active in the window, sorted by last updated)?
+  - Does the SIEM API return the same event again if it is updated, and what is the result cap per call?
+  - Connector reads only page 1 of /v2/campaign/ids; are windows with more than 100 campaigns lost?

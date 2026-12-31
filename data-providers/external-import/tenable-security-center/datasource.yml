@@ -1,0 +1,454 @@
+schema_version: 4
+connector:
+  name: tenable-security-center
+  path: external-import/tenable-security-center
+  data_source: Tenable Security Center (on-premises, REST API >= 5.13)
+  provider_class: TenableSecurityCenterStixDataProvider
+  summary: >-
+    Imports the hosts scanned since the last successful run of the user's own
+    Tenable Security Center as Systems with their observables (IP, MAC, domain
+    name, operating systems), and their findings as Vulnerabilities (with CVE
+    details) and Software, linked by related-to / has relationships.
+
+manifest:
+  title: Tenable Security Center
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Vulnerability & Exposure Management]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: "vulnerabilities, CVEs, severity levels"
+    - type: identity
+      as_stated: "affected assets (imported as Systems, identity_class system)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:888"
+  refresh: null
+  rationale: |
+    The main data comes from server-side filtered, offset-paged listings:
+    completed scan results created since the cursor (GET scanResult with
+    timeComparedField=createdTime&startTime, v5_13_from_asset.py:863-871),
+    then the hosts matching the scanned IPs / repositories (POST hosts/search,
+    offset paging, v5_13_from_asset.py:942-968, 1093-1133), then per host the
+    findings whose lastSeen is in [since, now] (POST analysis via
+    pytenable analysis.vulns, offset paging, v5_13_from_asset.py:627, 703-717).
+    Each scan result is read by id (GET scanResult/{id},
+    v5_13_from_asset.py:886-888) to get its scanned IPs and repository; each
+    CVE referenced by a finding is read by id (GET cve/{id},
+    v5_13_from_asset.py:172, 181) as an enrichment. There is no "since"
+    filter on hosts: assets are also filtered on the client side on
+    last_seen >= since (v5_13_from_asset.py:993-995).
+
+client:
+  library: pytenable (tenable.sc.TenableSC, built on restfly / requests)
+  library_version: "pytenable~=1.5.3, restfly==1.5.1 (pyproject.toml:23-24)"
+  wrapper: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:998"
+  retries: "pytenable retries with backoff, TSC_API_RETRIES / TSC_API_BACKOFF passed to TenableSC (v5_13_from_asset.py:1019-1025). The CVE call bypasses client.get and uses client._session.get directly (v5_13_from_asset.py:181); whether session-level retries apply there is unknown."
+  timeouts: "TSC_API_TIMEOUT passed to TenableSC (v5_13_from_asset.py:1025)"
+  rate_limiting: "none in the connector code; concurrency limited by TSC_NUMBER_THREADS thread pools (app.py:203, v5_13_from_asset.py:219, 666, 1131); CVE fetches serialized by a lock and cached with lru_cache(65536) (v5_13_from_asset.py:174, 203-207)"
+  proxy: "none in the connector code (unknown whether pytenable honors HTTP(S)_PROXY environment variables)"
+  ssl_verification: "none configurable in the connector (pytenable default)"
+  references:
+    - "app.py:257-268"
+    - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1019-1037"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Access key / secret key pair given to pytenable TenableSC
+    (v5_13_from_asset.py:1019-1022); pytenable sends them in the x-apikey
+    header ("accesskey=...; secretkey=..."), per pytenable's own implementation,
+    not visible in the connector code. The CVE call reuses the authenticated
+    session (client._session, v5_13_from_asset.py:181). pytenable also sends a
+    vendor/product/build User-Agent (Filigran / OpenCTI / pycti version,
+    v5_13_from_asset.py:1026-1030).
+  secret_settings: [TSC_API_ACCESS_KEY, TSC_API_SECRET_KEY]
+  references:
+    - "tenable_security_center/settings.py:67-72"
+    - "app.py:259-260"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Tenable Security Center is a commercial on-premises product licensed by annual subscription priced per IP, or perpetual license (vendor page); the connector reads the user's own scan data and needs no separate data license"
+  data_terms: "the user's own vulnerability scan data; no third-party data terms"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link https://www.tenable.com/products/security-center'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: '"Tenable Security Center Instance and API access" required'
+      reference: "README.md:33"
+    - source: settings
+      statement: "TSC_API_BASE_URL is the user's own instance; TSC_API_ACCESS_KEY / TSC_API_SECRET_KEY are API keys of an account on it"
+      reference: "tenable_security_center/settings.py:64-72"
+    - source: vendor_page
+      statement: 'Described as "Tenable''s on-premises vulnerability management solutions"; "Request a demo" only, no free tier or trial; annual subscription priced by IP, perpetual licensing available'
+      reference: "https://www.tenable.com/products/security-center"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own on-premises Tenable Security Center
+    (base URL and API keys are the user's, settings.py:64-72), and the data is
+    the user's own scan results. The manifest's "Commercial" reflects that the
+    product itself is licensed (vendor page: on-premises, subscription or
+    perpetual license), not a data feed subscription. self_hosted fits, as for
+    other on-premises commercial products (e.g. arcsight-incidents); an open
+    question records how to show the product license requirement.
+
+settings:
+  - name: TSC_API_BASE_URL
+    default: null
+    purpose: Base URL of the Tenable Security Center instance (required)
+    reference: "tenable_security_center/settings.py:64"
+  - name: TSC_API_ACCESS_KEY
+    default: null
+    purpose: API access key (secret, required)
+    reference: "tenable_security_center/settings.py:67"
+  - name: TSC_API_SECRET_KEY
+    default: null
+    purpose: API secret key (secret, required)
+    reference: "tenable_security_center/settings.py:70"
+  - name: TSC_API_TIMEOUT
+    default: 30
+    purpose: Request timeout in seconds
+    reference: "tenable_security_center/settings.py:73"
+  - name: TSC_API_BACKOFF
+    default: 5
+    purpose: Backoff between retries in seconds
+    reference: "tenable_security_center/settings.py:78"
+  - name: TSC_API_RETRIES
+    default: 3
+    purpose: Number of retries
+    reference: "tenable_security_center/settings.py:83"
+  - name: TSC_EXPORT_SINCE
+    default: null
+    purpose: "Start of the first retrieval (ISO-8601 datetime or duration such as P30D); replaced by the state after the first successful run (app.py:88-101)"
+    reference: "tenable_security_center/settings.py:88"
+  - name: TSC_SEVERITY_MIN_LEVEL
+    default: high
+    purpose: "Minimum finding severity (info|low|medium|high|critical), sent as the severity >= filter of the analysis query (v5_13_from_asset.py:709-713)"
+    reference: "tenable_security_center/settings.py:94"
+  - name: TSC_PROCESS_SYSTEMS_WITHOUT_VULNERABILITIES
+    default: false
+    purpose: Also import hosts with no finding
+    reference: "tenable_security_center/settings.py:98"
+  - name: TSC_MARKING_DEFINITION
+    default: "TLP:CLEAR"
+    purpose: TLP marking applied to every object
+    reference: "tenable_security_center/settings.py:102"
+  - name: TSC_NUMBER_THREADS
+    default: 1
+    purpose: Size of the thread pools used for the API calls
+    reference: "tenable_security_center/settings.py:112"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT12H
+    purpose: Interval between two runs
+    reference: "tenable_security_center/settings.py:55"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "{TSC_API_BASE_URL}/rest/system (pytenable, to read the server version)"
+      parameters: []
+      pagination: none
+      purpose: "Read the Tenable Security Center version (client.version) and warn when outside >=5.13.0,<6.5.0"
+      access_pattern: auxiliary
+      called_from: ["tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1032"]
+      response:
+        format: json
+        description: |
+          Version information, read through pytenable's TenableSC.version
+          property. The exact route is internal to pytenable.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TSC_API_BASE_URL}/rest/scanResult"
+      parameters:
+        - "filters=usable,completed,optimizeCompletedScans"
+        - "fields=id"
+        - "timeComparedField=createdTime"
+        - "startTime=<since epoch seconds>"
+      pagination: none
+      purpose: List the ids of the completed scan results created since the cursor
+      access_pattern: incremental_listing
+      called_from: ["tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:871"]
+      response:
+        format: json
+        description: |
+          {"response": {"usable": [{"id": ...}, ...]}}; only response.usable[].id
+          is read (v5_13_from_asset.py:874). The URL query string is built by
+          hand without encoding (v5_13_from_asset.py:869).
+        schema: |
+          {"response": {"usable": [{"id": "string"}]}}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{TSC_API_BASE_URL}/rest/scanResult/{scan_id}"
+      parameters: ["fields=id,name,repository,progress"]
+      pagination: none
+      purpose: Read one scan result to get its scanned IPs and repository id
+      access_pattern: lookup_by_id
+      called_from: ["tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:888"]
+      response:
+        format: json
+        description: |
+          {"response": {"progress": {"scannedIPs": "..."}, "repository": {"id": ...}}};
+          progress may be empty, a list, a dict or null (v5_13_from_asset.py:891-897).
+          The IPs and repository ids of all scans are merged into the filters of
+          endpoint 4 (v5_13_from_asset.py:1074-1091).
+        schema: |
+          {"response": {"id": "string", "name": "string",
+                        "repository": {"id": "string"},
+                        "progress": {"scannedIPs": "string"}}}
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: POST
+      url: "{TSC_API_BASE_URL}/rest/hosts/search"
+      parameters:
+        - "startOffset, endOffset, limit (ASSETS_CHUNK_SIZE=10), paginated=true (query)"
+        - "fields=id,uuid,tenableUUID,name,ipAddress,os,firstSeen,lastSeen,macAddress,source,repID,netBios,netBiosWorkgroup,createdTime,modifiedTime (query)"
+        - "body: {filters: {and: [{property: ip, operator: eq, value: <comma-joined IPs>}, {property: repositoryAll, operator: eq, value: <comma-joined repository ids>}]}}"
+      pagination: offset_limit
+      purpose: "List the host assets of the scanned IPs / repositories (first call with limit=1, fields=id to get totalRecords, then one call per chunk of 10)"
+      access_pattern: incremental_listing
+      called_from:
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:968"
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1093-1106"
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1119-1133"
+      response:
+        format: json
+        description: |
+          {"response": {"totalRecords": n, "results": [asset, ...]}}. Each asset is
+          flattened and converted to snake_case; read fields: id, uuid,
+          tenable_uuid, name, ip_address, repository_id (nested repository.id),
+          mac_address, operating_systems (os, comma-separated), first_seen,
+          last_seen, created_time, modified_time (epoch seconds)
+          (v5_13_from_asset.py:808-847). Assets with last_seen < since are
+          dropped on the client side (v5_13_from_asset.py:993-995).
+        schema: null
+        existing_model: "tenable_security_center/adapters/tsc_api/v5_13_common.py:270"
+      data_types:
+        - type: identity
+          condition: "always for kept assets (System, identity_class system); skipped when the host has no finding and TSC_PROCESS_SYSTEMS_WITHOUT_VULNERABILITIES is false"
+          built_at: ["tenable_security_center/domain/use_case.py:69", "tenable_security_center/domain/entities.py:274"]
+        - type: software
+          condition: "one per operating system of the host"
+          built_at: ["tenable_security_center/domain/use_case.py:81-88", "tenable_security_center/domain/entities.py:492"]
+        - type: mac-addr
+          condition: "when the host has a MAC address"
+          built_at: ["tenable_security_center/domain/use_case.py:92-100", "tenable_security_center/domain/entities.py:324"]
+        - type: ipv4-addr
+          condition: "when the host IP is IPv4"
+          built_at: ["tenable_security_center/domain/use_case.py:103-111", "tenable_security_center/domain/entities.py:351"]
+        - type: ipv6-addr
+          condition: "when the host IP is IPv6"
+          built_at: ["tenable_security_center/domain/use_case.py:103-111", "tenable_security_center/domain/entities.py:351"]
+        - type: domain-name
+          condition: "when the host name is a valid domain"
+          built_at: ["tenable_security_center/domain/use_case.py:115-125", "tenable_security_center/domain/entities.py:392"]
+        - type: relationship
+          condition: "related-to from the System to each of its observables"
+          built_at: ["tenable_security_center/domain/use_case.py:277-293", "tenable_security_center/domain/entities.py:752"]
+    - id: 5
+      method: POST
+      url: "{TSC_API_BASE_URL}/rest/analysis (pytenable analysis.vulns, json_result=True)"
+      parameters:
+        - "filter lastSeen = <since epoch>-<now epoch>"
+        - "filter severity >= <TSC_SEVERITY_MIN_LEVEL as 0..4>"
+        - "filters dnsName = <asset name>, ip = <asset ip>, repositoryIDs = <asset repository id>"
+        - "offset, limit (FINDINGS_CHUNK_SIZE=100; first call with limit=1 to read totalRecords)"
+      pagination: offset_limit
+      purpose: List the findings (vulnerabilities) of one host seen since the cursor
+      access_pattern: incremental_listing
+      called_from:
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:627"
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:650-669"
+        - "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:803-806"
+      response:
+        format: json
+        description: |
+          {"totalRecords": n, "results": [finding, ...]}. Each finding is
+          flattened to snake_case; read fields include plugin_name, plugin_id,
+          ip, port, protocol, severity_name, cve (comma list), cpe (<br/> list),
+          first_seen, last_seen, has_been_mitigated, description, cvss_v3_*,
+          plugin_pub_date, plugin_mod_date, host/vuln uniqueness...
+          (v5_13_from_asset.py:470-602). Validated with extra="forbid".
+        schema: null
+        existing_model: "tenable_security_center/adapters/tsc_api/v5_13_common.py:207"
+      data_types:
+        - type: vulnerability
+          condition: "named after the plugin when the finding has no CVE; otherwise one per CVE (details from endpoint 6)"
+          built_at: ["tenable_security_center/domain/use_case.py:217-231", "tenable_security_center/domain/entities.py:574"]
+        - type: software
+          condition: "one per plugin CPE URI (p-cpe skipped)"
+          built_at: ["tenable_security_center/domain/use_case.py:134-153", "tenable_security_center/domain/entities.py:437"]
+        - type: relationship
+          condition: "has from System to Vulnerability and from each Software to Vulnerability"
+          built_at: ["tenable_security_center/domain/use_case.py:314-349", "tenable_security_center/domain/entities.py:777"]
+    - id: 6
+      method: GET
+      url: "{TSC_API_BASE_URL}/rest/cve/{cve_id}"
+      parameters: []
+      pagination: none
+      purpose: Read the details of one CVE referenced by a finding (description, dates, CVSS v3, EPSS)
+      access_pattern: auxiliary
+      called_from: ["tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:181"]
+      response:
+        format: json
+        description: |
+          CVE document; read fields: primary_vuln_id, descriptions[0].description_text,
+          descriptions[0/-1].publication_date, cpe_metrics, cvss_metrics[0].cvss3_base_score
+          / cvss3_base_vector, epss_metrics[0].epss / percentile
+          (v5_13_from_asset.py:104-139). An empty body (HTTP 200) yields a
+          degraded CVE with its id only (v5_13_from_asset.py:185-192, 141-160).
+          Called through the raw session because the pytenable client expects
+          an "error" key (v5_13_from_asset.py:179-183).
+        schema: null
+        existing_model: "tenable_security_center/adapters/tsc_api/v5_13_common.py:193"
+      data_types:
+        - type: vulnerability
+          condition: "one per CVE of a finding (enriches the vulnerability of endpoint 5)"
+          built_at: ["tenable_security_center/domain/use_case.py:187-215", "tenable_security_center/domain/entities.py:574"]
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [5, 6]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [4, 5]
+  - type: mac-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [4, 5]
+data_types_notes: |
+  The manifest declares vulnerabilities / CVEs / severity levels and "affected
+  assets"; assets are built as Systems (stix2.Identity with identity_class
+  system, entities.py:274), so identity is counted as declared. Not declared:
+  software (operating systems and plugin CPEs), mac-addr, ipv4-addr, ipv6-addr,
+  domain-name observables and the related-to / has relationships. A Hostname
+  custom observable (pycti.CustomObservableHostname, entities.py:403-413) is
+  defined and shown in the README mapping (README.md:138) but never built by
+  the converter. The author identity and the TLP marking are added to each
+  bundle (use_case.py:354-358) and are left out here.
+
+state:
+  stored: |
+    {"last_run_start_datetime": "<ISO-8601 UTC>",
+     "last_successful_run_start_datetime": "<ISO-8601 UTC>"}.
+    last_run_start_datetime is set at the start of each run; it is copied to
+    last_successful_run_start_datetime when all chunks succeed. The latter
+    replaces TSC_EXPORT_SINCE as the since datetime of the next run.
+  references:
+    - "app.py:75-101"
+    - "app.py:130-140"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Every listing is filtered on a datetime: scan results createdTime >=
+      since (endpoint 2), assets last_seen >= since (client side) and findings
+      lastSeen in [since, now] (endpoint 5). The current state already stores the
+      start datetime of the last successful run.
+  poll_new_ids:
+    endpoints: [2, 3, 4]
+    id_field: "asset uuid (or id) from hosts/search"
+    next_cursor: |
+      Start datetime of the current poll (taken before the first call, as
+      app.py:75-85 does), committed only when the whole run succeeds.
+  extract:
+    endpoints: [4, 5, 6]
+    description: |
+      For one asset: read the asset (hosts/search filtered on its host id; a
+      "hostid" filter is listed in ASSETS_FILTERS, v5_13_common.py:43-51, but
+      never used today), then list its findings with the lastSeen window and
+      severity filter (endpoint 5, filtered on dnsName / ip / repositoryIDs),
+      then fetch each referenced CVE by id (endpoint 6, cacheable).
+      Alternatively poll_new_ids can keep the asset records from endpoint 4 and
+      extract only fetches findings and CVEs.
+  native_data_model: |
+    TenableScAsset (AssetPydanticModel, v5_13_common.py:270) with
+    findings: list[FindingPydanticModel] (v5_13_common.py:207), each with
+    cves: list[CVEPydanticModel] (v5_13_common.py:193).
+  contract_gaps:
+    - "extract depends on the poll window: findings are filtered on lastSeen between the cursor and now (v5_13_from_asset.py:703-708), so the since datetime must be passed alongside the id or stored in the provider."
+    - "Assets cannot be filtered by date on the server: poll needs scanResult listing + one scanResult/{id} call per scan + hosts/search on the merged IP list, then a client-side last_seen filter (v5_13_from_asset.py:1066-1133, 993-995). The comma-joined IP filter can grow very large."
+    - "No hosts/{id} lookup is used today; extract by asset id requires either a hostid filter on hosts/search (defined, not used) or carrying the asset record from the poll."
+    - "CVE details are shared across assets and cached in-process (lru_cache, v5_13_from_asset.py:174); per-id extract would refetch them unless the cache is kept in the provider."
+    - "A run is marked successful only if all chunks succeed; there is no per-asset cursor, so a partial failure replays the whole window."
+
+documentation:
+  urls:
+    - url: https://fr.tenable.com/products/security-center
+      found_in: "README.md:10"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.tenable.com/products/security-center
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://developer.tenable.com/docs/tenableio-integrations
+      found_in: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1027"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/OpenCTI-Platform/connectors/issues/3564
+      found_in: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:894"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The developer.tenable.com page linked in the code documents the Tenable
+    Vulnerability Management (tenable.io) integration guidelines (User-Agent,
+    validation), not the Security Center REST API itself. No link to the
+    Security Center REST API reference (scanResult, hosts/search, analysis, cve)
+    is present in the connector.
+
+open_questions:
+  - "Bug: the System -> Vulnerability external reference URL is hardcoded to https://sc.tenalab.online/#hosts/view/{asset.uuid} (use_case.py:270), apparently a test lab host instead of TSC_API_BASE_URL."
+  - "Exact routes and headers used by pytenable for client.version and analysis.vulns (endpoints 1 and 5) are internal to pytenable 1.5.x and should be confirmed."
+  - "Does the raw client._session.get used for cve/{id} (v5_13_from_asset.py:181) benefit from pytenable's retries/backoff?"
+  - "Is there a hosts/{id} (or hostid filter) route usable for a per-asset extract, and does hosts/search accept a hostid filter as ASSETS_FILTERS suggests?"
+  - "The scanResult listing filters on createdTime >= since while findings filter on lastSeen; a scan created before the cursor but finishing after it may be missed. Confirm the intended semantics."
+  - "Licensing: how should the requirement for a licensed Tenable Security Center installation be shown, given the model is self_hosted?"
+  - "Tenable Security Center REST API documentation URL is missing from the connector."

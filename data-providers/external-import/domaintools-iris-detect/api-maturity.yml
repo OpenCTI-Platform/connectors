@@ -1,0 +1,101 @@
+schema_version: 1
+connector:
+  name: domaintools-iris-detect
+  path: external-import/domaintools-iris-detect
+  data_source: DomainTools Iris Detect API
+datasource_hint: data-providers/external-import/domaintools-iris-detect/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: domain-name
+    main_artefact: domain-name
+    stream_signal: "single feed: newly discovered domains of the monitors, src/connector/connector.py:81-110"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{DOMAINTOOLS_API_BASE_URL}/domains/new/"
+        role: listing
+        ref: "src/client/api_client.py:86-89"
+    enrich_endpoints:
+      - method: GET
+        url: "{DOMAINTOOLS_API_BASE_URL}/monitors/"
+        purpose: monitor id to term map, used for labels
+        ref: "src/client/api_client.py:62-64"
+    record_mutability: mutable
+    mutability_evidence:
+      - "records carry risk_score and risk_score_components that are rescored; the API offers changed_since on watched/ (https://docs.domaintools.com/api/iris/detect/guide/)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/connector/connector.py:97"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        domains/new/ is filtered on discovered_since (src/connector/connector.py:97,
+        :107), a creation-type date, on mutable records (rescored): the filter is
+        not complete and does not count. No lookup by id is called. Level 0.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: "https://docs.domaintools.com/api/iris/detect/guide/"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.domaintools.com/api/iris/detect/guide/"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The guide documents domains/watched/ with changed_since / changed_before
+        and include_domain_data returning full records. No ids-only listing and
+        no get-by-id are documented. Level 2.
+    gap: |
+      Use domains/watched/ with changed_since (update date) instead of
+      domains/new/ with discovered_since (level 2).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit 0-100, 0-50 with include_domain_data; offset max 100000, https://docs.domaintools.com/api/iris/detect/guide/"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.domaintools.com/api/iris/detect/guide/
+    found_in: "found by browsing https://docs.domaintools.com/api/iris/detect/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://api.domaintools.com/
+    found_in: "README.md:142"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [domain-name]
+
+open_questions:
+  - "Does watched/ with changed_since also return newly discovered domains, and is changed_since set at discovery?"
+  - "Is there a get-by-id or ids-only option in the interactive API reference (https://docs.domaintools.com/api/iris/reference/, not read)?"
+  - "Maximum lookback of the date filters is not documented in the pages read."

@@ -1,0 +1,441 @@
+schema_version: 4
+connector:
+  name: catalyst
+  path: external-import/catalyst
+  data_source: PRODAFT CATALYST (prod.blindspot.prodaft.com API)
+  provider_class: CatalystStixDataProvider
+  summary: >-
+    Lists the CATALYST posts (member contents, or guest contents without an API key)
+    updated since the last run, then fetches the entity references of each post (and
+    the details of its threat actors) to build one STIX report per post with its
+    observables, indicators, threat actors, intrusion sets, malware, tools,
+    vulnerabilities, campaigns, identities and locations. All API calls and the STIX
+    conversion are done by the vendor SDK python-catalyst.
+
+manifest:
+  title: Catalyst
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors
+    - type: campaign
+      as_stated: campaigns
+    - type: attack-pattern
+      as_stated: adversary TTPs
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "python-catalyst 0.1.6 python_catalyst/client.py:176 (GET {CATALYST_BASE_URL}/posts/member-contents/{id}/, call commented out at client.py:724-728)"
+  refresh: null
+  rationale: |
+    The main data comes from GET {base}/posts/member-contents/ (or /posts/guest-contents/
+    without API key, python_catalyst/client.py:43-47), filtered on the server with
+    updated_on_after=<last run> and ordered by -updated_on, paged with page/page_size
+    and the "next" field (client.py:142-174, 217-244, 274-281). Called from
+    src/catalyst/client_api.py:101-128. This is an incremental_listing returning full
+    post records. Each post is then enriched with its entity references
+    (GET /posts/references/?post={id}, client.py:850) and, when authenticated, the
+    details of each threat actor (GET /actors/{id}/, client.py:1001): both are
+    auxiliary per-element enrichments. A detail endpoint for one post exists in the
+    SDK (client.py:176) but is not used.
+
+client:
+  library: python-catalyst (vendor SDK, built on requests.Session)
+  library_version: "python-catalyst unpinned in requirements.txt:5 (0.1.6 inspected); requests<=2.33.0 (requirements.txt:4)"
+  wrapper: "src/catalyst/client_api.py:7 (ConnectorClient) around python_catalyst.CatalystClient (python_catalyst/client.py:16)"
+  retries: "none (python_catalyst/client.py:101-111 raises on any error)"
+  timeouts: "none (session.request without timeout, python_catalyst/client.py:103)"
+  rate_limiting: "unauthenticated mode only: at least 20 s between two requests (python_catalyst/client.py:89-99); none when an API key is set"
+  proxy: "supported by the SDK (proxy_url, python_catalyst/client.py:50-51) but not passed by the connector (src/catalyst/client_api.py:23-29)"
+  ssl_verification: "default requests verification, not configurable"
+  references: ["src/catalyst/client_api.py:23", "src/catalyst/client_api.py:101", "python_catalyst/client.py:69", "python_catalyst/client.py:246"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    "Authorization: Token <CATALYST_API_KEY>" set on the session
+    (python_catalyst/client.py:53-62). Without an API key the SDK switches to the
+    public /posts/guest-contents/ endpoint, forces the TLP filter to CLEAR
+    (client.py:272-273), skips threat actors (client.py:671-676) and throttles to one
+    request every 20 s (client.py:89-99). The connector only warns
+    (src/catalyst/client_api.py:16-21).
+  secret_settings: [CATALYST_API_KEY]
+  references: ["src/catalyst/settings.py:55", "src/catalyst/client_api.py:16"]
+
+licensing:
+  model: freemium
+  requires_account: unknown
+  requires_api_key: false
+  free_tier: |
+    Without an API key the public guest-contents endpoint is used: only TLP:CLEAR
+    posts, no threat-actor details, 20 s between requests (python_catalyst/client.py:43-47,
+    272-273, 671-676, 89-99). The connector works in this mode (README.md:39,
+    README.md:206).
+  paid_offer: CATALYST membership / API key giving access to member contents (all TLP levels, threat actors); terms not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"CATALYST API access (optional - public endpoint available without API key)"; "authenticated access with an API key for additional data"'
+      reference: "README.md:39"
+    - source: settings
+      statement: CATALYST_API_KEY is optional (default None); the public endpoint is used without it
+      reference: "src/catalyst/settings.py:55"
+    - source: code
+      statement: SDK uses /posts/guest-contents/ and TLP:CLEAR only when unauthenticated, /posts/member-contents/ with a token
+      reference: "python_catalyst/client.py:43"
+    - source: vendor_page
+      statement: Landing page only shows the title "PRODAFT CATALYST"; no pricing or terms visible without login
+      reference: https://catalyst.prodaft.com/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, but the README and the SDK show a working
+    unauthenticated mode limited to public TLP:CLEAR content, while an API key unlocks
+    member contents and threat actors. A free subset plus a paid/membership access is
+    freemium. Whether the API key itself requires a paid membership (or a free
+    registration) is not stated: confidence medium.
+
+settings:
+  - name: CATALYST_BASE_URL
+    default: https://prod.blindspot.prodaft.com/api
+    purpose: Base URL of the CATALYST API
+    reference: "src/catalyst/settings.py:51"
+  - name: CATALYST_API_KEY
+    default: null
+    purpose: API key; selects member-contents vs guest-contents and enables threat actor details
+    reference: "src/catalyst/settings.py:55"
+  - name: CATALYST_TLP_FILTER
+    default: ALL
+    purpose: TLP levels to query; one listing per level (client_api.py:165-194)
+    reference: "src/catalyst/settings.py:63"
+  - name: CATALYST_CATEGORY_FILTER
+    default: ALL
+    purpose: Post categories to query (DISCOVERY, ATTRIBUTION, RESEARCH, FLASH_ALERT); one listing per category or per TLP x category pair (client_api.py:105-128)
+    reference: "src/catalyst/settings.py:68"
+  - name: CATALYST_SYNC_DAYS_BACK
+    default: 730
+    purpose: Start of the updated_on_after window on the first run (client_api.py:88-91)
+    reference: "src/catalyst/settings.py:73"
+  - name: CATALYST_CREATE_OBSERVABLES
+    default: true
+    purpose: Create observables from post references (passed to the SDK converter)
+    reference: "src/catalyst/settings.py:77"
+  - name: CATALYST_CREATE_INDICATORS
+    default: false
+    purpose: Create indicators from post references (passed to the SDK converter)
+    reference: "src/catalyst/settings.py:81"
+  - name: CATALYST_TLP_LEVEL
+    default: white
+    purpose: Declared default TLP marking, but never used by the code (config_loader.py:40 only)
+    reference: "src/catalyst/settings.py:59"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT60M
+    purpose: Interval between runs (schedule_iso, connector.py:209-212)
+    reference: "src/catalyst/settings.py:41"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{CATALYST_BASE_URL}/posts/member-contents/ (with API key) or {CATALYST_BASE_URL}/posts/guest-contents/ (without)"
+      parameters: [page, page_size=100, "tlp (list, from CATALYST_TLP_FILTER; forced to CLEAR without API key)", "category (from CATALYST_CATEGORY_FILTER)", "updated_on_after (ISO datetime: last_run or now - CATALYST_SYNC_DAYS_BACK)", ordering=-updated_on]
+      pagination: page_number
+      purpose: List the posts updated since the last run, once per TLP / category combination
+      access_pattern: incremental_listing
+      called_from: ["src/catalyst/client_api.py:101", "src/catalyst/client_api.py:109", "src/catalyst/client_api.py:116", "src/catalyst/client_api.py:126", "python_catalyst/client.py:174"]
+      response:
+        format: json
+        description: |
+          Paged object {"results": [...], "next": ...}; pages are followed while "next"
+          is set (python_catalyst/client.py:234-242). Results are de-duplicated on "id"
+          (src/catalyst/client_api.py:132-141). Post fields read
+          (python_catalyst/client.py:535-605): id, title, description, summary,
+          published_on / published_date, updated_on / updated_date, tlp, category,
+          sub_category.name, topics[].name, metadata, tags.
+        schema: |
+          {"next": "url|null", "results": [{"id": "...", "title": "...", "summary": "...",
+            "description": "...", "published_on": "...", "updated_on": "...", "tlp": "...",
+            "category": "...", "sub_category": {"name": "..."}, "topics": [{"name": "..."}],
+            "tags": [], "metadata": {}}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["python_catalyst/client.py:734", "python_catalyst/stix_converter.py:1187", "python_catalyst/stix_converter.py:1189"]
+    - id: 2
+      method: GET
+      url: "{CATALYST_BASE_URL}/posts/references/"
+      parameters: ["post (post id)", page, page_size=100]
+      pagination: page_number
+      purpose: Fetch the entities referenced by one post (observables, threat actors, malware, tools, vulnerabilities, campaigns, organizations, industries, sectors, countries)
+      access_pattern: auxiliary
+      called_from: ["python_catalyst/client.py:850", "python_catalyst/client.py:871", "python_catalyst/client.py:613"]
+      response:
+        format: json
+        description: |
+          Paged {"results": [...], "next": ...}. Fields read per reference
+          (python_catalyst/client.py:314-346): entity_type, entity (id), value,
+          value_type (observable type), context. Errors are swallowed and the post is
+          converted with the references gathered so far (client.py:894-898).
+        schema: |
+          {"next": "url|null", "results": [{"entity_type": "observable", "entity": "uuid",
+            "value": "1.2.3.4", "value_type": "...", "context": "..."}]}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: CATALYST_CREATE_OBSERVABLES
+          built_at: ["python_catalyst/stix_converter.py:266"]
+        - type: ipv6-addr
+          condition: CATALYST_CREATE_OBSERVABLES
+          built_at: ["python_catalyst/stix_converter.py:272"]
+        - type: domain-name
+          condition: CATALYST_CREATE_OBSERVABLES
+          built_at: ["python_catalyst/stix_converter.py:299"]
+        - type: url
+          condition: CATALYST_CREATE_OBSERVABLES
+          built_at: ["python_catalyst/stix_converter.py:324"]
+        - type: email-addr
+          condition: CATALYST_CREATE_OBSERVABLES
+          built_at: ["python_catalyst/stix_converter.py:349"]
+        - type: file
+          condition: CATALYST_CREATE_OBSERVABLES (MD5 / SHA-1 / SHA-256 references)
+          built_at: ["python_catalyst/stix_converter.py:379"]
+        - type: user-account
+          condition: CATALYST_CREATE_OBSERVABLES (jabber, tox, telegram, X handles)
+          built_at: ["python_catalyst/stix_converter.py:403"]
+        - type: cryptocurrency-wallet
+          condition: CATALYST_CREATE_OBSERVABLES (BTC addresses, OpenCTI custom observable)
+          built_at: ["python_catalyst/stix_converter.py:428"]
+        - type: "x-<value_type>"
+          condition: CATALYST_CREATE_OBSERVABLES and an unmapped observable type (custom observable with a random uuid4 id)
+          built_at: ["python_catalyst/stix_converter.py:457"]
+        - type: indicator
+          condition: CATALYST_CREATE_INDICATORS
+          built_at: ["python_catalyst/stix_converter.py:1104"]
+        - type: relationship
+          condition: "based-on, when both indicator and observable are created"
+          built_at: ["python_catalyst/stix_converter.py:504"]
+        - type: threat-actor
+          condition: API key set; fallback basic object when GET /actors/{id}/ fails
+          built_at: ["python_catalyst/stix_converter.py:709"]
+        - type: malware
+          condition: null
+          built_at: ["python_catalyst/stix_converter.py:750"]
+        - type: tool
+          condition: null
+          built_at: ["python_catalyst/stix_converter.py:791"]
+        - type: vulnerability
+          condition: null
+          built_at: ["python_catalyst/stix_converter.py:831"]
+        - type: campaign
+          condition: null
+          built_at: ["python_catalyst/stix_converter.py:911"]
+        - type: identity
+          condition: organization, industry and sector references
+          built_at: ["python_catalyst/stix_converter.py:543", "python_catalyst/stix_converter.py:584", "python_catalyst/stix_converter.py:625"]
+        - type: location
+          condition: country references
+          built_at: ["python_catalyst/stix_converter.py:666"]
+    - id: 3
+      method: GET
+      url: "{CATALYST_BASE_URL}/actors/{threat_actor_id}/"
+      parameters: []
+      pagination: none
+      purpose: Details of one threat actor referenced by a post (only with an API key)
+      access_pattern: auxiliary
+      called_from: ["python_catalyst/client.py:1001", "python_catalyst/client.py:466"]
+      response:
+        format: json
+        description: |
+          Threat actor record; fields read (python_catalyst/stix_converter.py:1223-1336):
+          id, name, description, is_group, is_abstract, aliases[].name, motivation,
+          spoken_languages[].name, suspected_origins[] (name, code), associated_risks.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: is_abstract false
+          built_at: ["python_catalyst/stix_converter.py:1316"]
+        - type: intrusion-set
+          condition: is_abstract true
+          built_at: ["python_catalyst/stix_converter.py:1299"]
+        - type: location
+          condition: suspected_origins present
+          built_at: ["python_catalyst/stix_converter.py:1339"]
+        - type: relationship
+          condition: "located-at (threat actor) or originates-from (intrusion set) to each origin country"
+          built_at: ["python_catalyst/stix_converter.py:1354"]
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: false
+    endpoints: []
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: cryptocurrency-wallet
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: "x-<value_type>"
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  Declared but never built: attack-pattern ("adversary TTPs"). The SDK has
+  _process_ttp_entities (python_catalyst/client.py:907-975) which would build
+  attack-patterns and "uses" relationships, but it is documented as "currently not
+  used" and never called.
+  Built but not declared: report (the main object, one per post), intrusion-set,
+  malware, tool, vulnerability, identity, location, indicator, every observable type
+  and relationships. The README only speaks of "indicators and observables"
+  (README.md:30, 165-173).
+  The SDK converter also produces its own author identity (stix_converter.py:98) and
+  a TLP marking (stix_converter.py:107-125), appended by client_api.py:157-158; left
+  out here (generic connector). Unmapped observable types become custom "x-<type>"
+  observables with random uuid4 ids (stix_converter.py:457-458), which are not
+  deterministic.
+  All STIX building happens inside the vendor SDK python-catalyst (paths
+  python_catalyst/*.py refer to version 0.1.6, outside the connector directory).
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"}: start time of the last successful run,
+    formatted from datetime.now() (local time, naive) at connector.py:105 and
+    connector.py:162-170, then parsed back as UTC (client_api.py:74-80) and used as
+    updated_on_after. Not updated when the run fails (connector.py:186-195).
+  references: ["src/catalyst/connector.py:105", "src/catalyst/connector.py:170", "src/catalyst/client_api.py:68"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered on the server by updated_on_after and ordered by
+      -updated_on: a datetime cursor on updated_on fits directly. Using the max
+      updated_on of the polled posts (instead of the run start time in local time)
+      removes the timezone ambiguity of the current state.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Max updated_on of the posts returned (across all TLP / category queries); when
+      nothing is returned, keep the previous cursor. First run: now - CATALYST_SYNC_DAYS_BACK.
+  extract:
+    endpoints: [2, 3]
+    description: |
+      For one post id: either reuse the listing record (cached from poll_new_ids) or
+      GET /posts/member-contents/{id}/ (defined in the SDK, client.py:176, unused), then
+      GET /posts/references/?post={id} (all pages) and, with an API key,
+      GET /actors/{actor_id}/ for each referenced threat actor.
+  native_data_model: |
+    CatalystPost: the post record (id, title, summary, description, published_on,
+    updated_on, tlp, category, sub_category, topics, tags, metadata) plus
+    references: list[CatalystReference(entity_type, entity, value, value_type, context)]
+    and actors: dict[actor_id, CatalystActor(name, description, is_group, is_abstract,
+    aliases, motivation, spoken_languages, suspected_origins, associated_risks)].
+  contract_gaps:
+    - The post detail endpoint is not used today; extract needs either GET /posts/member-contents/{id}/ (unverified fields, and guest mode uses a slug, see client.py:724-728) or a record cached from the listing.
+    - The vendor SDK mixes API calls and STIX conversion (create_report_from_member_content calls /posts/references/ and /actors/{id}/, client.py:613, 466); the pure transform requires calling its converter separately or reimplementing it.
+    - One listing per TLP x category combination (up to 16 with the defaults ALL/ALL), throttled to 20 s per request in guest mode.
+    - Random uuid4 ids for custom observables (stix_converter.py:458) make the transform non-deterministic.
+
+documentation:
+  urls:
+    - url: https://catalyst.prodaft.com/
+      found_in: "python_catalyst/client.py:731 (post URL pattern in the SDK)"
+      reachable: true
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector, its README or metadata. The API is
+    only known through the python-catalyst SDK (PyPI package, unpinned).
+
+open_questions:
+  - Does a CATALYST API key require a paid membership, or is a free registration enough? The manifest says Commercial, the README says the public endpoint works without key.
+  - "Bug: CATALYST_TLP_LEVEL is read (config_loader.py:40) but never used."
+  - "Bug: last_run is written from naive local time (connector.py:105, 162) and read back as UTC (client_api.py:77-80): window shifted when the container is not in UTC."
+  - "Bug: in guest mode the SDK forces tlp=[CLEAR] (client.py:273), so with the default CATALYST_TLP_FILTER=ALL the same query is repeated 4 times per category (client_api.py:121-128), each page throttled by 20 s."
+  - "Bug: a post whose conversion fails is only logged (client_api.py:152-155) and errors on /posts/references/ are swallowed (client.py:894-898), yet last_run advances: such posts are lost or imported incomplete."
+  - Does GET /posts/member-contents/{id}/ return the same fields as the listing, and what is the guest-mode equivalent (slug-based, client.py:727)?
+  - python-catalyst is not pinned (requirements.txt:5); which version is expected?

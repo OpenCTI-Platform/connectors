@@ -1,0 +1,82 @@
+schema_version: 1
+connector:
+  name: ironnet
+  path: external-import/ironnet
+  data_source: IronNet IronRadar threat feed (api.threatanalysis.io)
+datasource_hint: data-providers/external-import/ironnet/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ironradar-feed
+    main_artefact: indicator
+    stream_signal: "Single feed URL IRONNET_API_URL downloaded and converted, src/ironnet/client.py:52"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{IRONNET_API_URL}"
+        role: file_download
+        ref: "src/ironnet/client.py:52"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "each item carries last_seen, src/ironnet/client.py:75; re-seen indicators are re-emitted with updated scores/labels (datasource.yml contract_gaps)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        One GET without any since parameter (src/ironnet/client.py:52); the
+        time window (default /1d/) is part of the user-configured URL path, not
+        a cursor. Window selection by path is a partitioned-style window and
+        does not count as a date filter. No id lookup.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        API documentation (https://api.threatanalysis.io/prod/docs/index.html)
+        is not reachable (per the datasource analysis, DNS failure); available
+        is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "window fixed by URL path segment (default 1d), unknown otherwise"
+
+documentation:
+  - url: https://api.threatanalysis.io/prod/docs/index.html
+    found_in: "README.md:209"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+  - url: https://www.ironnet.com/products/ironradar
+    found_in: "README.md:30"
+    reachable: false
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is the IronRadar service still operating? Both documentation URLs were unreachable.
+  - Does the API offer a since / last_seen filter or an id lookup, and which windows besides 1d?
+  - Does the server send ETag / Last-Modified on the feed?

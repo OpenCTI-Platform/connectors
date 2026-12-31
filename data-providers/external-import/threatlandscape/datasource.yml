@@ -1,0 +1,353 @@
+schema_version: 4
+connector:
+  name: threatlandscape
+  path: external-import/threatlandscape
+  data_source: Threat Landscape (threatlandscape.io) Intelligence API and IOC API
+  provider_class: ThreatlandscapeStixDataProvider
+  summary: >-
+    Pulls pre-built STIX 2.1 bundles from the Threat Landscape PostgREST API, either
+    the intelligence feed (/stix_bundles, OSINT, darknet or both) or the actionable
+    IOC feed (/actionable_iocs), and forwards their objects as is, using a seq_id
+    cursor for incremental runs.
+
+manifest:
+  title: Threat Landscape
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors
+    - type: malware
+      as_stated: malware families
+    - type: campaign
+      as_stated: campaigns
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: vulnerability
+      as_stated: vulnerabilities
+    - type: attack-pattern
+      as_stated: attack patterns
+    - type: relationship
+      as_stated: their relationships
+    - type: indicator
+      as_stated: "lean, high-confidence indicators (IOC feed)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Both endpoints are PostgREST listings filtered on the server by a monotonic
+    seq_id (seq_id=gt.<cursor>) or, on the first run, by a date
+    (stix_published_at=gte / created_at=gte), ordered by seq_id ascending and paged
+    with limit (src/threatlandscape_client/api_client.py:107-117,
+    src/threatlandscape_client/api_client.py:173-183). Each row carries a full STIX
+    bundle, so they are incremental listings returning full records. The settings
+    pick exactly one of the two endpoints per instance
+    (src/connector/connector.py:123-155). No call fetches one bundle by id;
+    PostgREST could filter on any selected column (e.g. a bundle id), but the code
+    does not do it.
+
+client:
+  library: requests
+  library_version: "~=2.32.3 (src/requirements.txt:3)"
+  wrapper: "src/threatlandscape_client/api_client.py:9"
+  retries: >-
+    Retry on HTTP 429 only, up to 6 times, honouring Retry-After or exponential
+    backoff 5s..120s, then one last attempt (src/threatlandscape_client/api_client.py:39-71).
+    Other errors raise via raise_for_status and abort the run
+    (src/threatlandscape_client/api_client.py:130, src/connector/connector.py:156-165).
+  timeouts: "60 s per request (src/threatlandscape_client/api_client.py:39)"
+  rate_limiting: "reactive only, on 429 (src/threatlandscape_client/api_client.py:51-69)"
+  proxy: none (requests default, environment variables)
+  ssl_verification: none (requests default, always verified)
+  references:
+    - "src/threatlandscape_client/api_client.py:36"
+    - "src/threatlandscape_client/api_client.py:50"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header 'apikey: <THREATLANDSCAPE_API_KEY>' set on the session"
+  secret_settings: [THREATLANDSCAPE_API_KEY]
+  references: ["src/threatlandscape_client/api_client.py:37", "src/connector/settings.py:37"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: >-
+    A free web account and a $19/month Professional plan exist, but neither
+    includes API access, so the connector cannot work with them.
+  paid_offer: >-
+    Business plan ($1,990/year, 14-day trial) and Enterprise (custom) include the
+    Intelligence API and the IOC API.
+  data_terms: "Internal use (Free, Professional, Business); Enterprise adds MSSP / co-branding rights"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; description "a commercial threat intelligence platform"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link "https://threatlandscape.io"'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: "Requires a Threat Landscape API key"
+      reference: "README.md:23"
+    - source: settings
+      statement: "THREATLANDSCAPE_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:37"
+    - source: vendor_page
+      statement: '"API access starts with Business"; Free and Professional have no API; license type Internal Use'
+      reference: "https://threatlandscape.io/pricing"
+  pricing_url: https://threatlandscape.io/pricing
+  terms_url: https://threatlandscape.io/legal
+  rationale: |
+    The manifest says Commercial and the vendor pricing page states that API
+    access starts with the paid Business plan. The free tier covers the web UI
+    only, which the connector cannot use, hence subscription rather than freemium.
+
+settings:
+  - name: THREATLANDSCAPE_API_BASE_URL
+    default: https://api.threatlandscape.io/rest/v1
+    purpose: Base URL of the REST API
+    reference: "src/connector/settings.py:33"
+  - name: THREATLANDSCAPE_API_KEY
+    default: null
+    purpose: API key sent in the apikey header (required)
+    reference: "src/connector/settings.py:37"
+  - name: THREATLANDSCAPE_IMPORT_SINCE
+    default: P30D
+    purpose: Lookback window on the first run (no seq_id in state)
+    reference: "src/connector/settings.py:40"
+  - name: THREATLANDSCAPE_FEED
+    default: null
+    purpose: >-
+      Required; intelligence | intelligence-osint | intelligence-darknet (endpoint 1
+      with optional source_type filter) or ioc (endpoint 2)
+    reference: "src/connector/settings.py:48"
+  - name: THREATLANDSCAPE_PAGE_SIZE
+    default: "100"
+    purpose: Rows per request (1 to 1000), PostgREST limit
+    reference: "src/connector/settings.py:62"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:22"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{THREATLANDSCAPE_API_BASE_URL}/stix_bundles"
+      parameters:
+        - "select=seq_id,stix_bundle"
+        - "order=seq_id.asc"
+        - "limit={THREATLANDSCAPE_PAGE_SIZE}"
+        - "offset=0 (always 0)"
+        - "seq_id=gt.<last seq_id> (incremental runs and pages after the first)"
+        - "stix_published_at=gte.<now - THREATLANDSCAPE_IMPORT_SINCE> (first page of the first run)"
+        - "source_type=eq.osint|darknet (feed intelligence-osint / intelligence-darknet)"
+      pagination: cursor_token
+      purpose: List intelligence STIX bundles newer than the cursor
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:149", "src/threatlandscape_client/api_client.py:73"]
+      response:
+        format: json
+        description: |
+          JSON array of rows {seq_id, stix_bundle}. stix_bundle is a STIX 2.1 bundle
+          whose "objects" array is forwarded verbatim
+          (src/connector/converter_to_stix.py:37-44). Each bundle holds a report as
+          primary context and linked SDOs / relationships, its own threatlandscape.io
+          identity and TLP markings (README.md:11, src/connector/converter_to_stix.py:8-11).
+          Pagination stops when a page has fewer rows than page_size
+          (src/connector/connector.py:187-189); the next page uses seq_id > max seen
+          (src/connector/connector.py:193-195).
+        schema: |
+          [ { "seq_id": 123, "stix_bundle": { "type": "bundle", "id": "bundle--...", "objects": [ ... ] } } ]
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: threat-actor
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: malware
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: campaign
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: intrusion-set
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: indicator
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: vulnerability
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: attack-pattern
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: location
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: identity
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+        - type: relationship
+          condition: present in the bundle
+          built_at: ["src/connector/converter_to_stix.py:44"]
+    - id: 2
+      method: GET
+      url: "{THREATLANDSCAPE_API_BASE_URL}/actionable_iocs"
+      parameters:
+        - "select=seq_id,stix_bundle"
+        - "order=seq_id.asc"
+        - "limit={THREATLANDSCAPE_PAGE_SIZE}"
+        - "offset=0 (always 0)"
+        - "seq_id=gt.<last ioc seq_id>"
+        - "created_at=gte.<now - THREATLANDSCAPE_IMPORT_SINCE> (first page of the first run)"
+      pagination: cursor_token
+      purpose: List actionable IOC STIX bundles newer than the cursor (THREATLANDSCAPE_FEED=ioc)
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:142", "src/threatlandscape_client/api_client.py:141"]
+      response:
+        format: json
+        description: |
+          Same row shape as endpoint 1: {seq_id, stix_bundle}; objects forwarded
+          verbatim. The code does not inspect the object types; the manifest
+          describes "lean, high-confidence indicators".
+        schema: |
+          [ { "seq_id": 456, "stix_bundle": { "type": "bundle", "objects": [ ... ] } } ]
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: THREATLANDSCAPE_FEED=ioc; type taken from the manifest, not checked by the code
+          built_at: ["src/connector/converter_to_stix.py:44"]
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The payload is STIX forwarded as is (src/connector/converter_to_stix.py:37-44); the
+  code never looks at object types. The "produced" types are those the README says
+  bundles contain (README.md:11) and the CONNECTOR_SCOPE (README.md:35), not checked
+  by the code. report, location and identity are in the README and scope but not in
+  the manifest. The bundles carry their own threatlandscape.io identity and TLP
+  marking definitions, which are forwarded as well (no author is added by the
+  connector). The content of the IOC feed (endpoint 2) is not visible in the code.
+
+state:
+  stored: >-
+    {"last_seq_id": int (intelligence feeds), "ioc_last_seq_id": int (ioc feed),
+    "last_run": ISO-8601 string}; updated only after a fully successful run
+  references: ["src/connector/connector.py:48-60", "src/connector/connector.py:255-264"]
+
+stix_data_provider:
+  cursor:
+    type: int
+    rationale: |
+      The source exposes a monotonic seq_id and the connector already stores it;
+      an int cursor (one per feed) maps directly onto seq_id=gt.<cursor>. On the
+      first run (cursor None) poll with the date filter now - import_since.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: seq_id
+    next_cursor: |
+      Max seq_id of the rows returned, paging with seq_id=gt.<max seen> until a page
+      shorter than page_size.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns the full bundle per row (select=seq_id,stix_bundle);
+      extract would read the bundle kept from poll_new_ids. A real per-id fetch
+      would be GET /stix_bundles?seq_id=eq.<id> (PostgREST filter), not used by the
+      code and to be confirmed.
+  native_data_model: |
+    ThreatLandscapeRow(seq_id: int, stix_bundle: dict) where stix_bundle is a STIX 2.1
+    bundle (type, id, objects: list[dict]).
+  contract_gaps:
+    - The listing returns full bundles; extract has nothing left to fetch unless the provider re-queries by seq_id=eq.<id> or keeps the rows from poll_new_ids.
+    - The payload is already STIX; the transform step is a pass-through.
+    - Feed choice (intelligence vs ioc) selects the endpoint and the state key; one provider instance per feed.
+
+documentation:
+  urls:
+    - url: https://threatlandscape.io
+      found_in: "README.md:111"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://threatlandscape.io/documentation
+      found_in: "linked from https://threatlandscape.io"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://threatlandscape.io/pricing
+      found_in: "linked from https://threatlandscape.io"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: >-
+    The README links the vendor home page as "API Documentation"; the real docs hub is
+    /documentation (REST, TAXII 2.1, MCP). It shows a /rest/v1/stix_bundles example
+    but does not document /actionable_iocs, seq_id filtering or rate limits on its
+    overview page.
+
+open_questions:
+  - "Possible bug: the first page of the first run filters on stix_published_at >= since, but later pages switch to seq_id > max seen without the date filter (src/connector/connector.py:193-195), so bundles with a higher seq_id but older stix_published_at are imported beyond the lookback window."
+  - "Possible infinite loop: if a full page has no seq_id in any row, max_seq_id stays None and the same request is repeated forever (src/connector/connector.py:174-195)."
+  - Batches are sent before the state is saved; a failure mid-run re-sends earlier batches on the next run (harmless thanks to deduplication, README.md:107).
+  - What object types does the /actionable_iocs bundle contain (indicators only, or observables too)?
+  - Is there a documented endpoint or filter to fetch one bundle by id or seq_id?
+  - Does the TAXII 2.1 interface offered by the vendor make a TAXII-based provider preferable?

@@ -1,0 +1,98 @@
+schema_version: 1
+connector:
+  name: sparta
+  path: external-import/sparta
+  data_source: The Aerospace Corporation - SPARTA (Space Attack Research and Tactic Analysis) STIX download
+datasource_hint: data-providers/external-import/sparta/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: sparta
+    main_artefact: bundle
+    stream_signal: "single feed: one download of the whole SPARTA STIX bundle per run, src/sparta/client_api.py:14-27, called at src/sparta/connector.py:142"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SPARTA_BASE_URL}"
+        role: file_download
+        ref: "src/sparta/client_api.py:17-21"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "README.md:194 says the SPARTA framework is periodically updated by The Aerospace Corporation; the default URL downloads the 'latest' release (?f=latest, src/models/configs/sparta_configs.py:10), so the bundle content changes in place between releases"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run downloads the whole framework bundle from SPARTA_BASE_URL with
+        a plain urlopen, no parameter beyond f=latest, no date filter and no
+        per-object lookup (src/sparta/client_api.py:17-26). The state stores
+        last_run (src/sparta/connector.py:272-277) but it is never used to
+        filter anything. The whole bundle is resent to OpenCTI every run
+        (src/sparta/connector.py:252-262): level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation is linked by the connector, and the SPARTA site
+        (https://sparta.aerospace.org/) could not be fetched (TLS error "unable
+        to verify the first certificate"). The f=latest parameter suggests that
+        older releases may be downloadable by version, but a release file is a
+        partitioned file, not a date filter nor a lookup of one element by id.
+        No documented per-technique API, TAXII server or change listing was
+        found: available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://sparta.aerospace.org/
+    found_in: "README.md:30"
+    reachable: false
+    access: public
+    is_api_documentation: false
+  - url: https://sparta.aerospace.org/resources/getting-started
+    found_in: "guessed vendor page, not linked by the connector"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+  - url: https://sparta.aerospace.org/contribute
+    found_in: "__metadata__/connector_manifest.json"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+  - url: https://aerospace.org/
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the SPARTA download send an ETag or Last-Modified header, or does the bundle carry a release version, usable to skip unchanged releases?
+  - Does SPARTA offer any API, TAXII server or per-technique STIX lookup beyond the bulk download (the site could not be read because of a TLS certificate chain error)?
+  - Can past releases be downloaded by version (f=<version>), and is a release list with dates published?

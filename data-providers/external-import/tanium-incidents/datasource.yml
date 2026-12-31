@@ -1,0 +1,309 @@
+schema_version: 4
+connector:
+  name: tanium-incidents
+  path: external-import/tanium-incidents
+  data_source: Tanium Threat Response (customer Tanium instance, REST API)
+  provider_class: TaniumIncidentsStixDataProvider
+  summary: >-
+    Imports Tanium Threat Response alerts since the last alert date as incidents with
+    hostname, IPv4, user-account, file and attack-pattern objects, and creates a sighting
+    when the alert intel matches an indicator already in OpenCTI.
+
+manifest:
+  title: Tanium Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Endpoint Detection & Response]
+  declared_data_types:
+    - type: sighting
+      as_stated: "feed OpenCTI Sightings using Tanium Alerts knowledge ... create corresponding sightings"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Alerts come from GET /plugin/products/threat-response/api/v1/alerts filtered on the server
+    by alertedAtFrom=<last alert date> and sorted by +alertedAt (client_api.py:47-63), paged
+    implicitly by re-querying from the newest stored alertedAt while a page holds 100 alerts
+    (connector.py:273-315). That is an incremental_listing of full alert records. The second
+    endpoint, GET .../intels/{intelDocId} (client_api.py:65-76), is a lookup by id of the
+    intel document behind an alert, used only to enrich the alert (name, type, MITRE
+    techniques, connector.py:168-259): it is auxiliary. No endpoint returns one alert by its
+    id in the code, hence lookup_by_id none_in_code for the main element.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; pulled in by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: "src/tanium_incidents_connector/client_api.py:4"
+  retries: "none; RequestException is logged and None returned (client_api.py:40-45), then response.json() on None raises AttributeError caught by the generic handler (connector.py:322-323)"
+  timeouts: "none (client_api.py:31)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable, TANIUM_INCIDENTS_SSL_VERIFY (config_variables.py:53-59, client_api.py:31)"
+  references:
+    - "src/tanium_incidents_connector/client_api.py:20-45"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "session: <TANIUM_INCIDENTS_TOKEN>" (Tanium API token) plus content-type
+    application/json on the requests session (client_api.py:17-23).
+  secret_settings: [TANIUM_INCIDENTS_TOKEN]
+  references:
+    - "src/tanium_incidents_connector/client_api.py:17-23"
+    - "src/tanium_incidents_connector/config_variables.py:60-62"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Tanium platform with the Threat Response module (>= 3.x, README.md:39)"
+  data_terms: "The data is the customer's own endpoint alerts from their Tanium deployment; no vendor data license stated."
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Requires Tanium Threat Response >= 3.X.X and a Tanium API access token."
+      reference: "README.md:36-40"
+    - source: settings
+      statement: "TANIUM_INCIDENTS_URL, TANIUM_INCIDENTS_URL_CONSOLE and TANIUM_INCIDENTS_TOKEN point to the customer's Tanium instance."
+      reference: "src/tanium_incidents_connector/config_variables.py:41-62"
+    - source: other
+      statement: "Product page of Tanium Threat Response linked as reference (not consulted)."
+      reference: "README.md:228"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Tanium Threat Response is a commercial EDR module and the manifest says Commercial. The
+    alerts are the customer's own data on their own (on-premises or Tanium Cloud) instance,
+    which is close to self_hosted, but they are only available with a paid Tanium license, so
+    subscription is retained, consistent with the other commercial EDR/SIEM incident sources
+    analysed. Medium confidence because of this ambiguity.
+
+settings:
+  - name: TANIUM_INCIDENTS_URL
+    default: null
+    purpose: "Tanium API base URL; trailing slash stripped; prefix of /plugin/products/threat-response/api/v1/..."
+    reference: "src/tanium_incidents_connector/config_variables.py:41-45"
+  - name: TANIUM_INCIDENTS_URL_CONSOLE
+    default: null
+    purpose: "Tanium console URL, used only to build the incident external reference URL (no call)"
+    reference: "src/tanium_incidents_connector/config_variables.py:46-52"
+  - name: TANIUM_INCIDENTS_SSL_VERIFY
+    default: true
+    purpose: TLS certificate verification
+    reference: "src/tanium_incidents_connector/config_variables.py:53-59"
+  - name: TANIUM_INCIDENTS_TOKEN
+    default: null
+    purpose: "API token sent in the session header"
+    reference: "src/tanium_incidents_connector/config_variables.py:60-62"
+  - name: TANIUM_INCIDENTS_IMPORT_ALERTS
+    default: true
+    purpose: "When true, fetch the intel of each alert (endpoint 2) and build the incident and its observables; when false, only sightings are produced"
+    reference: "src/tanium_incidents_connector/config_variables.py:63-69"
+  - name: TANIUM_INCIDENTS_IMPORT_START_DATE
+    default: null
+    purpose: "Start date when no state (otherwise now - 1 year, connector.py:82-87); README says YYYY-MM-DD, config.yml.sample says YYYY-DD-MM"
+    reference: "src/tanium_incidents_connector/config_variables.py:70-81"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (PT12H in config.yml.sample:11, PT1H in README.md:96)"
+    purpose: Period between two runs
+    reference: "src/tanium_incidents_connector/connector.py:337-340"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{TANIUM_INCIDENTS_URL}/plugin/products/threat-response/api/v1/alerts"
+      parameters:
+        - "alertedAtFrom = last alert date (ISO-8601) from state / start date"
+        - "sort = +alertedAt"
+      pagination: other
+      purpose: List the alerts raised since the last imported alert, oldest first
+      access_pattern: incremental_listing
+      called_from:
+        - "src/tanium_incidents_connector/client_api.py:61"
+        - "src/tanium_incidents_connector/connector.py:276"
+      response:
+        format: json
+        description: |
+          {"data": [alert, ...]} (client_api.py:62-63). No page size is sent; the code assumes
+          pages of 100 and loops while a page holds 100 alerts, re-querying with the new
+          alertedAtFrom (connector.py:314-315). Fields read per alert: alertedAt, details (a
+          JSON string parsed with json.loads, utils.py:14), intelDocId, type, matchType,
+          state ("suppressed" alerts are skipped, utils.py:32-33), guid, priority,
+          computerName, computerIpAddress, and in details.match.properties.process: user
+          and file.md5/sha1/sha256 (converter_to_stix.py:115,133-140, utils.py:37-67).
+        schema: |
+          {"data": [{"guid": "...", "alertedAt": "2026-01-01T00:00:00.000Z",
+                     "intelDocId": 123, "type": "...", "matchType": "...",
+                     "state": "unresolved", "priority": "high",
+                     "computerName": "host1", "computerIpAddress": "10.0.0.1",
+                     "details": "{\"match\": {\"properties\": {\"process\": {\"user\": \"DOM\\\\user\", \"file\": {\"md5\": \"...\"}}}}}"}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: TANIUM_INCIDENTS_IMPORT_ALERTS
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:70-91"]
+        - type: hostname
+          condition: TANIUM_INCIDENTS_IMPORT_ALERTS
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:157-163"]
+        - type: ipv4-addr
+          condition: TANIUM_INCIDENTS_IMPORT_ALERTS
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:100-106"]
+        - type: user-account
+          condition: "TANIUM_INCIDENTS_IMPORT_ALERTS and details.match.properties.process.user present"
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:118-124"]
+        - type: file
+          condition: "TANIUM_INCIDENTS_IMPORT_ALERTS and a process file hash present"
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:142-148"]
+        - type: sighting
+          condition: "the alert intelDocId matches the external_id of an Indicator already in OpenCTI (looked up through helper.api, connector.py:104-145,158)"
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:177-188"]
+        - type: relationship
+          condition: "TANIUM_INCIDENTS_IMPORT_ALERTS (related-to observables -> incident; indicates / related-to existing entity -> incident)"
+          built_at:
+            - "src/tanium_incidents_connector/converter_to_stix.py:201-210"
+            - "src/tanium_incidents_connector/connector.py:174-228"
+    - id: 2
+      method: GET
+      url: "{TANIUM_INCIDENTS_URL}/plugin/products/threat-response/api/v1/intels/{intelDocId}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the intel document behind an alert (name, type, MITRE techniques)
+      access_pattern: auxiliary
+      called_from:
+        - "src/tanium_incidents_connector/client_api.py:74"
+        - "src/tanium_incidents_connector/connector.py:168"
+      response:
+        format: json
+        description: |
+          {"data": intel} (client_api.py:75-76). Fields read: name (incident name
+          "<intel name> on <computerName>", connector.py:169), type ("processInjection" adds
+          attack pattern 1055, connector.py:229-243), mitreAttack.techniques[].id / name
+          (connector.py:244-259).
+        schema: |
+          {"data": {"name": "...", "type": "processInjection",
+                    "mitreAttack": {"techniques": [{"id": "T1055", "name": "Process Injection"}]}}}
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: "TANIUM_INCIDENTS_IMPORT_ALERTS and (intel type processInjection or mitreAttack.techniques present)"
+          built_at: ["src/tanium_incidents_connector/converter_to_stix.py:56-60"]
+        - type: relationship
+          condition: "same as attack-pattern (incident uses attack-pattern)"
+          built_at: ["src/tanium_incidents_connector/connector.py:236-258"]
+
+data_types:
+  - type: sighting
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest only declares sightings; the README (README.md:7,173-201) also lists incidents,
+  hostname, IPv4, user-account, file and attack patterns, which the code builds but the manifest
+  does not declare. "hostname" is the OpenCTI custom observable (pycti CustomObservableHostname,
+  type Hostname). The incident name uses the intel name (endpoint 2) so it depends on both
+  endpoints.
+  The sighting does not come from the Tanium data alone: it is built only when an OpenCTI
+  external reference with external_id = intelDocId belongs to an Indicator (platform lookups,
+  connector.py:104-145,158), with sighting_of_ref = that indicator and where_sighted_refs = the
+  connector author identity (connector.py:159-164), not the hostname as the README claims
+  (README.md:169-170,199-200). Such lookups against OpenCTI do not fit a pure transform step.
+  The process-injection attack pattern is created with name=1055 and x_mitre_id=1055 (an int,
+  connector.py:20,230-233) instead of "T1055" / "Process Injection".
+
+state:
+  stored: 'last_alert_date: ISO-8601 alertedAt of the last alert sent, e.g. {"last_alert_date": "2026-01-01T00:00:00+00:00"}, updated after each alert bundle'
+  references:
+    - "src/tanium_incidents_connector/connector.py:74-102"
+    - "src/tanium_incidents_connector/connector.py:307"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered server-side on alertedAtFrom and sorted by +alertedAt
+      (client_api.py:53-57), and the state already stores the last alertedAt
+      (connector.py:95-102). Because alertedAtFrom is inclusive and several alerts can share a
+      timestamp, the cursor should be (alertedAt, guids seen at that timestamp) or use an
+      explicit offset/limit to page safely.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: guid
+    next_cursor: |
+      alertedAt of the newest alert returned (advanced even for suppressed alerts or alerts
+      that yield no object), repeating the query until a page holds fewer than 100 alerts.
+  extract:
+    endpoints: [2]
+    description: |
+      The alert record itself comes from the listing (no alert-by-id endpoint in the code):
+      poll_new_ids keeps the alerts in memory and extract(guid) returns the cached alert
+      enriched with its intel document fetched by intelDocId (endpoint 2).
+  native_data_model: |
+    TaniumAlert(guid: str, alerted_at: datetime, intel_doc_id: str, type: str,
+    match_type: str, state: str, priority: str, computer_name: str,
+    computer_ip_address: str | None, details: dict (parsed from the JSON string),
+    intel: TaniumIntel | None) and TaniumIntel(id: str, name: str, type: str,
+    mitre_techniques: list[{id: str, name: str}]).
+  contract_gaps:
+    - "No alert-by-id endpoint in the code: extract depends on the cached listing record (a GET alerts/{id} would have to be confirmed)."
+    - "Sighting creation needs lookups in OpenCTI (external reference by intelDocId, then SDO/observable), which do not belong to extract nor to a pure transform."
+    - "Pagination is implicit (no page size or offset sent) and relies on pages of 100 and an inclusive alertedAtFrom date."
+
+documentation:
+  urls:
+    - url: https://www.tanium.com/products/tanium-threat-response/
+      found_in: "README.md:228"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No Tanium Threat Response API documentation is linked from the connector; the API
+    documentation is likely in the Tanium customer portal (login), to be confirmed.
+
+open_questions:
+  - "Bug (infinite loop): the state only advances when an alert produces objects (connector.py:282-307). If a full page of 100 alerts is suppressed or produces nothing (e.g. TANIUM_INCIDENTS_IMPORT_ALERTS=false and no matching indicator), or if more than 100 alerts share the same alertedAt, the same page is fetched again forever (connector.py:274-315)."
+  - "Bug: the process-injection attack pattern is created with name=1055 and x_mitre_id=1055 (int) instead of T1055 / Process Injection (connector.py:20,230-233)."
+  - "Bug: when a request fails, _request_data returns None and response.json() raises AttributeError, ending the run with only a generic error log (client_api.py:40-45,61-62)."
+  - "What is the real page size and is there an offset/limit parameter on the alerts endpoint? The code assumes 100 without sending a limit."
+  - "Is there an endpoint returning one alert by its id or guid?"
+  - "Date format of TANIUM_INCIDENTS_IMPORT_START_DATE: README says YYYY-MM-DD, config.yml.sample:19 says YYYY-DD-MM (parsed with dateutil)."
+  - "Licensing: subscription vs self_hosted (customer-run licensed Tanium); confirm the expected classification."

@@ -1,0 +1,82 @@
+schema_version: 1
+connector:
+  name: hunt-io
+  path: external-import/hunt-io
+  data_source: Hunt.io C2 infrastructure feed
+datasource_hint: data-providers/external-import/hunt-io/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: c2-feed
+    main_artefact: infrastructure
+    stream_signal: "single feed endpoint HUNT_IO_API_BASE_URL, src/external_import_connector/client_api.py:375"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{HUNT_IO_API_BASE_URL}"
+        role: file_download
+        ref: "src/external_import_connector/client_api.py:375"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole gzipped JSON-lines feed is downloaded each run with no query
+        parameter (src/external_import_connector/client_api.py:375-377). New records are
+        selected client-side by comparing the record timestamp with the stored
+        last_timestamp (client_api.py:126-158); this is not a source-side filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation was found in the code, README or manifest; the vendor
+        docs URL redirected to a general support page and was not read further. The
+        code comment (client_api.py:361) says the API may not support 'since'.
+        Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://hunt.io/
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.hunt.io/
+    found_in: "not referenced by the connector; tried as vendor docs"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the Hunt.io C2 feed accept a server-side since/date parameter (code comment at client_api.py:361 is unsure)?
+  - Is the feed the whole dataset or a rolling window, and does the server send ETag or Last-Modified?
+  - Do records carry a stable id and can they change after publication (mutability unknown)?

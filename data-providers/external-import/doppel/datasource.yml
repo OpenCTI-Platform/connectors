@@ -1,0 +1,391 @@
+schema_version: 4
+connector:
+  name: doppel
+  path: external-import/doppel
+  data_source: Doppel Digital Risk Protection API (api.doppel.com, V1 API keys or V2 OAuth)
+  provider_class: DoppelStixDataProvider
+  summary: >-
+    Polls Doppel alerts by last-activity window and imports each alert as a typed
+    observable (domain-name + ipv4-addr, phone-number, email-addr or url), with
+    indicators and notes when the alert is actioned/taken down, and optional incidents,
+    grouping cases and RFT cases linked by relationships.
+
+manifest:
+  title: Doppel
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Brand, Digital Risk & Underground Exposure"]
+  solution_categories: [Digital Risk Protection]
+  declared_data_types:
+    - type: domain-name
+      as_stated: typed STIX 2.1 Observables
+    - type: url
+      as_stated: typed STIX 2.1 Observables
+    - type: phone-number
+      as_stated: typed STIX 2.1 Observables
+    - type: email-addr
+      as_stated: typed STIX 2.1 Observables
+    - type: indicator
+      as_stated: actionable Indicators
+    - type: incident
+      as_stated: optionally model every processed alert as an OpenCTI Incident linked to its Observables
+  # "typed Observables" is not itemized in the manifest (__metadata__/connector_manifest.json:4-5);
+  # the observable types above are those the wording covers, as listed in README.md:182-189.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {api_base}/{v1|v2}/alerts (src/doppel/client_api.py:205-232) is filtered on the
+    server by last_activity_timestamp (inclusive lower bound) and last_activity_before,
+    sorted by last_activity ascending and paged with page/page_size
+    (src/doppel/client_api.py:218-225), returning full alert records. The connector walks
+    it as a keyset listing (always page 0 from the latest checkpoint,
+    src/doppel/connector.py:247-306), bisects the window on 422 result_window_exceeded
+    (src/doppel/connector.py:255-266) and drains a single crowded second with
+    offset pages (src/doppel/connector.py:151-219). The OAuth token call
+    (src/doppel/oauth.py:66-76) is auxiliary. No per-alert endpoint is called or defined.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:2); tenacity==9.2.1 for retries (src/requirements.txt:5)"
+  wrapper: "src/doppel/client_api.py:23"
+  retries: |
+    tenacity on _request_data (src/doppel/client_api.py:114-119): retries HTTP 429/500/502/503/504,
+    Timeout and ConnectionError (src/doppel/client_api.py:104-112, src/doppel/constants.py:11-14);
+    wait/stop overridden per call to wait_fixed(DOPPEL_RETRY_DELAY) and
+    stop_after_attempt(DOPPEL_MAX_RETRIES) (src/doppel/client_api.py:213-216).
+    One token refresh and replay on 401 for V2 (src/doppel/client_api.py:91-102).
+  timeouts: "30 s on the OAuth token POST (src/doppel/oauth.py:24, :75); none on the alerts GET (src/doppel/client_api.py:83, :86, :98)"
+  rate_limiting: "no client-side limiter; 429 retried with the fixed retry delay (src/doppel/client_api.py:160-165)"
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references: ["src/doppel/client_api.py:35-70", "src/doppel/client_api.py:80-102", "src/doppel/oauth.py:66-76"]
+
+authentication:
+  mechanism: other
+  details: |
+    Two exclusive modes selected by DOPPEL_API_VERSION (src/doppel/settings.py:46-52,
+    validated at src/doppel/settings.py:152-179):
+    - v1 (default): api_key_header `x-api-key` (DOPPEL_API_KEY), optional `x-user-api-key`
+      (DOPPEL_USER_API_KEY) and `x-organization-code` (DOPPEL_ORGANIZATION_CODE)
+      (src/doppel/client_api.py:42-52).
+    - v2: oauth2_client_credentials, JSON POST {client_id, client_secret, audience,
+      grant_type=client_credentials} to DOPPEL_TOKEN_URL or {api_root}/oauth/token
+      (src/doppel/client_api.py:53-68, src/doppel/oauth.py:66-76); token cached until
+      expires_in minus min(60 s, 10 %) (src/doppel/oauth.py:117-119), sent as
+      `Authorization: Bearer` (src/doppel/client_api.py:85-90).
+    All requests carry x-doppel-client and User-Agent attribution headers
+    (src/doppel/constants.py:5-9).
+  secret_settings: [DOPPEL_API_KEY, DOPPEL_USER_API_KEY, DOPPEL_CLIENT_SECRET, DOPPEL_CLIENT_ID]
+  references: ["src/doppel/client_api.py:42-68", "src/doppel/oauth.py:14-120", "src/doppel/settings.py:54-100"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Doppel Digital Risk Protection platform (commercial; demo request, no public pricing)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.doppel.com'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires Doppel API access using either V1 API keys or V2 OAuth client credentials created in Doppel Vision"
+      reference: "README.md:37"
+    - source: settings
+      statement: "V1 API key or V2 client id/secret mandatory, workspace selection by organization code"
+      reference: "src/doppel/settings.py:152-179"
+    - source: vendor_page
+      statement: "Commercial product with paying customers and 'Request a Demo' calls to action; no pricing or free tier published"
+      reference: "https://www.doppel.com"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, the alerts are the customer's own Doppel alerts
+    reachable only with credentials from the Doppel Vision platform, and the vendor site
+    offers only demos: consistent evidence for subscription.
+
+settings:
+  - name: DOPPEL_API_BASE_URL
+    default: https://api.doppel.com
+    purpose: API root; a trailing /v1 or /v2 is stripped and replaced by DOPPEL_API_VERSION
+    reference: "src/doppel/settings.py:38-44"
+  - name: DOPPEL_API_VERSION
+    default: v1
+    purpose: Selects the URL version prefix and the authentication mode
+    reference: "src/doppel/settings.py:46-52"
+  - name: DOPPEL_API_KEY
+    default: null
+    purpose: V1 x-api-key header (required for v1)
+    reference: "src/doppel/settings.py:54-60"
+  - name: DOPPEL_USER_API_KEY
+    default: null
+    purpose: Optional V1 x-user-api-key header
+    reference: "src/doppel/settings.py:62-68"
+  - name: DOPPEL_ORGANIZATION_CODE
+    default: null
+    purpose: Optional V1 x-organization-code header (workspace)
+    reference: "src/doppel/settings.py:70-76"
+  - name: DOPPEL_CLIENT_ID
+    default: null
+    purpose: V2 OAuth client id
+    reference: "src/doppel/settings.py:78-81"
+  - name: DOPPEL_CLIENT_SECRET
+    default: null
+    purpose: V2 OAuth client secret
+    reference: "src/doppel/settings.py:83-86"
+  - name: DOPPEL_TOKEN_URL
+    default: "{api_root}/oauth/token"
+    purpose: V2 token endpoint override
+    reference: "src/doppel/settings.py:88-94"
+  - name: DOPPEL_TOKEN_AUDIENCE
+    default: doppel-external
+    purpose: V2 OAuth audience
+    reference: "src/doppel/settings.py:96-100"
+  - name: DOPPEL_ALERTS_ENDPOINT
+    default: /alerts
+    purpose: Alerts resource path (leading v1/ or v2/ stripped)
+    reference: "src/doppel/settings.py:114-120"
+  - name: DOPPEL_HISTORICAL_POLLING_DAYS
+    default: 30
+    purpose: Look-back window of the first run
+    reference: "src/doppel/settings.py:122-124"
+  - name: DOPPEL_MAX_RETRIES
+    default: 3
+    purpose: Retry attempts on retryable errors
+    reference: "src/doppel/settings.py:126-129"
+  - name: DOPPEL_RETRY_DELAY
+    default: 30
+    purpose: Fixed wait (seconds) between retries
+    reference: "src/doppel/settings.py:131-134"
+  - name: DOPPEL_PAGE_SIZE
+    default: 100
+    purpose: page_size query parameter
+    reference: "src/doppel/settings.py:136-138"
+  - name: DOPPEL_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of created objects
+    reference: "src/doppel/settings.py:102-112"
+  - name: DOPPEL_ENABLE_INCIDENTS
+    default: false
+    purpose: Create one incident per alert
+    reference: "src/doppel/settings.py:140-142"
+  - name: DOPPEL_ENABLE_GROUPING_CASE
+    default: false
+    purpose: Create one grouping per alert
+    reference: "src/doppel/settings.py:144-146"
+  - name: DOPPEL_ENABLE_RFT_CASE
+    default: false
+    purpose: Create a request-for-takedown case for actioned/taken-down alerts
+    reference: "src/doppel/settings.py:148-150"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/doppel/settings.py:27-30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{DOPPEL_API_BASE_URL}/{DOPPEL_API_VERSION}/{DOPPEL_ALERTS_ENDPOINT}"
+      parameters: [last_activity_timestamp, last_activity_before, sort_type=last_activity, sort_order=asc, page, page_size]
+      pagination: page_number
+      purpose: List alerts whose last activity falls in [cursor, run start)
+      access_pattern: incremental_listing
+      called_from: ["src/doppel/client_api.py:232", "src/doppel/connector.py:177", "src/doppel/connector.py:249"]
+      response:
+        format: json
+        description: |
+          {"alerts": [...], "metadata": {"total_pages", "count"}} (src/doppel/client_api.py:233-237).
+          422 with {"code": "result_window_exceeded", "maximum_results"} when the window holds
+          too many results (src/doppel/client_api.py:137-153; README.md:175 says 50,000).
+          Alert fields read: id, product (domains, telco, social_media, mobile_apps, ecommerce,
+          crypto, email, suspicious_emails, paid_ads, darkweb), entity,
+          entity_content.root_domain.{ip_address, country_code, registrar, hosting_provider,
+          contact_email, mx_records, nameservers}, queue_state, entity_state, severity,
+          platform, brand, tags[].name, score, created_at, last_activity_timestamp,
+          doppel_link, source, audit_logs[], notes, uploaded_by, screenshot_url, message,
+          assignee (src/doppel/converter_to_stix.py:610-675, src/doppel/stix_helpers.py:49-202).
+        schema: |
+          {"alerts": [{"id": "string", "product": "domains", "entity": "string",
+             "entity_content": {"root_domain": {"ip_address": "string", "registrar": "string"}},
+             "queue_state": "actioned", "entity_state": "string", "severity": "string",
+             "score": 0, "brand": "string", "platform": "string", "tags": [{"name": "string"}],
+             "created_at": "iso8601", "last_activity_timestamp": "iso8601",
+             "doppel_link": "url", "audit_logs": [{"timestamp": "", "type": "", "value": "", "changed_by": ""}]}],
+           "metadata": {"total_pages": 0, "count": 0}}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: "product == domains"
+          built_at: ["src/doppel/converter_to_stix.py:636", "src/doppel/converter_to_stix.py:464-493"]
+        - type: ipv4-addr
+          condition: "product == domains and entity_content.root_domain.ip_address present"
+          built_at: ["src/doppel/converter_to_stix.py:651"]
+        - type: phone-number
+          condition: "product == telco (pycti CustomObservablePhoneNumber)"
+          built_at: ["src/doppel/converter_to_stix.py:620"]
+        - type: email-addr
+          condition: "product == email and entity looks like an address"
+          built_at: ["src/doppel/converter_to_stix.py:656-661"]
+        - type: url
+          condition: "other supported products"
+          built_at: ["src/doppel/converter_to_stix.py:656-661"]
+        - type: indicator
+          condition: "queue_state actioned/taken_down and no existing indicator in OpenCTI"
+          built_at: ["src/doppel/converter_to_stix.py:315", "src/doppel/converter_to_stix.py:987"]
+        - type: note
+          condition: "for each new or existing indicator / existing RFT case"
+          built_at: ["src/doppel/converter_to_stix.py:278", "src/doppel/converter_to_stix.py:1211"]
+        - type: incident
+          condition: DOPPEL_ENABLE_INCIDENTS
+          built_at: ["src/doppel/converter_to_stix.py:226", "src/doppel/converter_to_stix.py:791"]
+        - type: grouping
+          condition: DOPPEL_ENABLE_GROUPING_CASE
+          built_at: ["src/doppel/converter_to_stix.py:181", "src/doppel/converter_to_stix.py:837"]
+        - type: case-rft
+          condition: "DOPPEL_ENABLE_RFT_CASE and queue_state actioned/taken_down"
+          built_at: ["src/doppel/converter_to_stix.py:152-170", "src/doppel/converter_to_stix.py:1133"]
+        - type: relationship
+          condition: "resolves-to (domain -> IP), based-on (indicator -> observable), related-to (incident / grouping / RFT case -> observables)"
+          built_at: ["src/doppel/converter_to_stix.py:252", "src/doppel/converter_to_stix.py:688", "src/doppel/converter_to_stix.py:823", "src/doppel/converter_to_stix.py:855", "src/doppel/converter_to_stix.py:1020", "src/doppel/converter_to_stix.py:1162"]
+    - id: 2
+      method: POST
+      url: "{DOPPEL_TOKEN_URL} (default {DOPPEL_API_BASE_URL}/oauth/token)"
+      parameters: [client_id, client_secret, audience, grant_type=client_credentials]
+      pagination: none
+      purpose: V2 only - mint an OAuth bearer token
+      access_pattern: auxiliary
+      called_from: ["src/doppel/oauth.py:67-76", "src/doppel/client_api.py:85", "src/doppel/client_api.py:95"]
+      response:
+        format: json
+        description: |
+          access_token, token_type (must be Bearer), expires_in (src/doppel/oauth.py:89-119).
+        schema: |
+          {"access_token": "string", "token_type": "Bearer", "expires_in": 3600}
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: phone-number
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: grouping
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: case-rft
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only says "typed Observables", "Indicators" and optional "Incident"; the
+  observable types are taken from README.md:182-189 and match the code. Built but not
+  declared: ipv4-addr (domain alerts with an IP), note (queue-state notes),
+  grouping (DOPPEL_ENABLE_GROUPING_CASE), case-rft (DOPPEL_ENABLE_RFT_CASE) and the
+  relationships. Indicators for phone-number observables use the pattern
+  `[tracking-number:value = ...]` (src/doppel/converter_to_stix.py:968), which is not the
+  phone-number type. The converter also reads and updates existing objects in OpenCTI
+  (indicators, RFT cases, incidents, labels, external references:
+  src/doppel/converter_to_stix.py:584, :699, :792-801, :870, :918, :1059, :1097) instead of
+  only emitting STIX.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} in UTC: the newest last_activity second of the
+    last sent page, then the run start (window_end) at the end of a successful run
+    (src/doppel/connector.py:125-134, :303, :308). First run: now -
+    DOPPEL_HISTORICAL_POLLING_DAYS (src/doppel/connector.py:46-50).
+  references: ["src/doppel/connector.py:32-56", "src/doppel/connector.py:125-134", "src/doppel/connector.py:211", "src/doppel/connector.py:303", "src/doppel/connector.py:308"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is a keyset on last_activity with second precision; a UTC datetime
+      (last activity second already delivered, or the bounded window end) is what the
+      connector already stores.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Within the window [cursor, poll start): newest last_activity_timestamp (truncated to
+      the second) of the last page; when the walk completes, the poll start. Keep the
+      window bisection on 422 result_window_exceeded and the per-second drain with count
+      verification when a full page shares one second.
+  extract:
+    endpoints: []
+    description: |
+      No per-alert endpoint in the code: the listing returns full alerts; extract returns
+      the alert cached by poll_new_ids.
+  native_data_model: |
+    DoppelAlert: id, product, entity, entity_content.root_domain {ip_address, country_code,
+    registrar, hosting_provider, contact_email, mx_records[{exchange, preference}],
+    nameservers}, queue_state, entity_state, severity, score, platform, brand,
+    tags[{name}], created_at, last_activity_timestamp, doppel_link, source,
+    audit_logs[{timestamp, type, value, changed_by}], notes, uploaded_by,
+    screenshot_url, message, assignee.
+  contract_gaps:
+    - No lookup of one alert by id; extract must serve the alert cached from the listing.
+    - The same alert id is returned again whenever it gets new activity (keyset on last_activity), so ids are updates, not only new elements.
+    - Transform is not pure - the converter reads and patches existing OpenCTI objects (indicators, RFT cases, incidents, labels) to refresh mutable fields.
+    - Window bisection and per-second drain logic must live inside poll_new_ids.
+
+documentation:
+  urls:
+    - url: https://www.doppel.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL is given in the README, manifest or code.
+
+open_questions:
+  - "Bug: indicators for phone-number observables get the pattern [tracking-number:value = ...] (src/doppel/converter_to_stix.py:968)."
+  - "No timeout on the alerts GET (src/doppel/client_api.py:83, :86, :98): the Timeout retry branch never triggers and a stalled request blocks the run."
+  - "Retry settings are mutated on the shared tenacity object at each call (src/doppel/client_api.py:213-216); harmless with one client but class-wide."
+  - Is there a Doppel endpoint returning one alert by id (e.g. GET /alert?id=)?
+  - Are V1 and V2 alert payloads identical (the converter does not distinguish them)?
+  - Data terms of the Doppel alert data are not stated.

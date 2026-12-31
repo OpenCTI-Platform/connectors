@@ -1,0 +1,96 @@
+schema_version: 1
+connector:
+  name: sublime
+  path: external-import/sublime
+  data_source: Sublime Security Platform API (message groups)
+datasource_hint: data-providers/external-import/sublime/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: message-group
+    main_artefact: incident
+    stream_signal: "single feed: flagged message groups listed then fetched by id, src/sublime_client/api_client.py:62-123"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SUBLIME_URL}/v1/messages/groups"
+        role: listing
+        ref: "src/sublime_client/api_client.py:80"
+      - method: GET
+        url: "{SUBLIME_URL}/v1/messages/groups/{group_id}"
+        role: lookup_by_id
+        ref: "src/sublime_client/api_client.py:123"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "groups carry first_created_at / last_created_at and receive new messages after creation (datasource.yml contract_gaps; fields read at src/connector/sublime_connector.py)"
+      - "API reference documents actions changing group state (dismiss, quarantine, trash, restore): https://docs.sublime.security/reference"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/sublime_client/api_client.py:117"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/sublime_client/api_client.py:62-67"
+      filter_complete: false
+      rationale: |
+        The listing returns only ids (fetch_all_ids) filtered by created_at__gte/__lt
+        (src/sublime_client/api_client.py:62-67), but groups are mutable and the
+        filter is on creation date, so updates are missed and the listing does not
+        count. Each group is fetched by id (src/sublime_client/api_client.py:117): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.sublime.security/reference"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/sublime_client/api_client.py:62-67"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The public reference index lists "List message groups" and "Get a single
+        message group" but does not show the filter parameters. No update-date
+        filter could be confirmed, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown (stats_limit=100000 passed, src/sublime_client/api_client.py:66; no paging)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.sublime.security/reference
+    found_in: "datasource.yml documentation.urls"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does GET /v1/messages/groups accept an update-date filter (e.g. last_created_at or updated_at) so updated groups can be listed?
+  - Does created_at filter group creation or message creation, and are groups updated after creation (new messages, verdict change) meant to be re-imported?
+  - Does the id listing paginate or cap results when fetch_all_ids is true, and what does stats_limit do?

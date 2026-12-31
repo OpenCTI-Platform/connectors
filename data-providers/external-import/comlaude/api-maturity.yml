@@ -1,0 +1,97 @@
+schema_version: 1
+connector:
+  name: comlaude
+  path: external-import/comlaude
+  data_source: Com Laude domain management API
+datasource_hint: data-providers/external-import/comlaude/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: domain
+    main_artefact: domain-name
+    stream_signal: "single feed: domains of one group searched by update window, src/connector/connector.py:270-277"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://api.comlaude.com/groups/{COMLAUDE_GROUP_ID}/domains/search"
+        role: listing
+        ref: "src/comlaude/__init__.py:188-207"
+    enrich_endpoints:
+      - method: POST
+        url: "https://api.comlaude.com/api_login"
+        purpose: authentication (JWT access token)
+        ref: "src/comlaude/__init__.py:103-125"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries updated_at and expires_at, required by the connector, src/connector/connector.py:210-222"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/comlaude/__init__.py:174-179"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The search is filtered server-side by filter[updated_after] and
+        filter[updated_before] (src/comlaude/__init__.py:174-179) and returns
+        full domain records. The lower bound is COMLAUDE_START_TIME, a
+        setting (default 1970), so it is complete. No lookup by id is called:
+        level 2. The stored last_run state is never read, so each run
+        re-reads from COMLAUDE_START_TIME (a connector bug, not an API limit).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/comlaude/__init__.py:174-179"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        https://api.comlaude.com/docs renders client-side and its content
+        could not be read, so available equals used. A single-domain endpoint
+        or an ids-only listing may exist but is unverified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "page size 500 (DEFAULT_PAGE_LIMIT), paged with page number until pagination.next is null, src/comlaude/__init__.py:11, 218-230; page-number paging over a moving result set"
+      max_lookback: unknown
+
+documentation:
+  - url: https://api.comlaude.com/docs
+    found_in: "README.md:30"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Is there a single-domain endpoint and an ids-only search? The docs page renders client-side and could not be read."
+  - "Does filter[updated_after] catch every change to a domain (renewals, transfers, deletions)?"
+  - "The state last_run is written but never read (src/connector/connector.py:244-256): each run re-reads from COMLAUDE_START_TIME."
