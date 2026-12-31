@@ -1,0 +1,21 @@
+services:
+  connector-automatio:
+    image: opencti/connector-automatio:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=Automatio # optional (default: 'Automatio')
+      # - CONNECTOR_SCOPE=Url,Domain-Name,Hostname # optional (default: 'Url,Domain-Name,Hostname')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false), every page costs credits of the Automatio account
+      # - CONNECTOR_MAX_TLP=green # optional, highest TLP of the observables sent to Automatio (default: 'green')
+      # Custom parameters for connector-automatio
+      - AUTOMATIO_API_KEY=ChangeMe
+      # - AUTOMATIO_API_BASE_URL=https://automatio.ai # optional (default: 'https://automatio.ai'), https only, no query string or fragment
+      # - AUTOMATIO_TLP_LEVEL=clear # optional, marking of the note and the screenshot (default: 'clear')
+      # - AUTOMATIO_TAKE_SCREENSHOT=true # optional (default: true)
+      # - AUTOMATIO_MAX_TEXT_LENGTH=5000 # optional (default: 5000), from 100 to 50000
+    restart: always

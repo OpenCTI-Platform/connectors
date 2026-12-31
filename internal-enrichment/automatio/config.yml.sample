@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'Automatio' # optional (default: 'Automatio')
+  scope: 'Url,Domain-Name,Hostname' # optional (default: 'Url,Domain-Name,Hostname')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional (default: false), every page costs credits of the Automatio account
+  max_tlp: 'green' # optional, highest TLP of the observables sent to Automatio, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+
+automatio:
+  api_key: 'ChangeMe'
+  api_base_url: 'https://automatio.ai' # optional (default: 'https://automatio.ai'), https only, no query string or fragment
+  tlp_level: 'clear' # optional, marking of the note and the screenshot, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  take_screenshot: true # optional (default: true), attach a screenshot of the page to the observable
+  max_text_length: 5000 # optional (default: 5000), characters of the page text kept in the note, from 100 to 50000

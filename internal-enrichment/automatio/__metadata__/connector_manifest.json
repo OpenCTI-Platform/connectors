@@ -1,0 +1,27 @@
+{
+  "title": "Automatio",
+  "slug": "automatio",
+  "description": "See the web page behind a URL, a domain name or a hostname without opening it. Automatio opens the page, and the connector adds a note with its title and text to the observable and attaches a screenshot. The text is stored as a code block, so its links and pictures stay inert. The connector gives no verdict: it creates no score, no label and no indicator. Private addresses, internal names and addresses with a user name or a password are skipped without calling the API. An Automatio account and an API key are needed.",
+  "short_description": "See the web page behind a URL, a domain name or a hostname without opening it: title and text in a note, and a screenshot.",
+  "logo": "internal-enrichment/automatio/__metadata__/logo.png",
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@automatio.ai",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://automatio.ai/pricing",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/automatio",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-automatio",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
