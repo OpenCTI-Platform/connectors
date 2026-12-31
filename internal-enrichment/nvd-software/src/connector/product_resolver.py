@@ -99,10 +99,12 @@ def resolve_products(
         ):
             family.append((product, is_vendor_known))
 
+    # `Microsoft Word` names its vendor: ignore a `microsoft_word` of another vendor,
+    # even if the name of the product of Microsoft is not exactly `word`
+    if any(is_vendor_known for _, is_vendor_known in exact + family):
+        exact = [item for item in exact if item[1]]
+        family = [item for item in family if item[1]]
     candidates = exact or family
-    # `Microsoft Word` names its vendor: ignore a `microsoft_word` of another vendor
-    if any(is_vendor_known for _, is_vendor_known in candidates):
-        candidates = [item for item in candidates if item[1]]
     found = sorted(
         (product for product, _ in candidates),
         key=lambda product: (len(tokenize(product.product)), product),

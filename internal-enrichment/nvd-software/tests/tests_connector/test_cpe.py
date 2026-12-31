@@ -31,6 +31,17 @@ from nvd_client.cpe import clean_version, version_key
         ),
         ("cpe:/a:v:c%2b%2b::sp1", "cpe:2.3:a:v:c\\+\\+:*:sp1:*:*:*:*:*:*", None),
         ("cpe:2.3:o:v:p:-:*:*:*:*:*:*:*", "cpe:2.3:o:v:p:-:*:*:*:*:*:*:*", None),
+        # The edition of a 2.2 URI can pack the attributes that only exist in 2.3
+        (
+            "cpe:/a:v:p:1.0::~~enterprise~windows~x64~",
+            "cpe:2.3:a:v:p:1.0:*:*:*:enterprise:windows:x64:*",
+            "1.0",
+        ),
+        (
+            "cpe:/a:v:p:1.0:sp1:~pro~~~~:fr",
+            "cpe:2.3:a:v:p:1.0:sp1:pro:fr:*:*:*:*",
+            "1.0",
+        ),
     ],
 )
 def test_parse(value, name, version):

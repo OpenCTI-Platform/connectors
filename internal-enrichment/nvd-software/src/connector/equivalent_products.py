@@ -35,7 +35,8 @@ SAME_PRODUCTS = (
     ("foxit:pdf_reader", "foxitsoftware:reader", "foxitsoftware:foxit_reader"),
 )
 
-# Since its version 79, Edge is based on Chromium: before, it was another software
+# Since its version 79, Edge is based on Chromium: before, it was another software.
+# The first name covers both, the second one only the versions since 79.
 SAME_PRODUCTS_SINCE = {"microsoft:edge": ("microsoft:edge_chromium", "79")}
 
 
@@ -65,4 +66,11 @@ def get_equivalents(product: Product, version: str | None = None) -> list[Produc
         other, since = SAME_PRODUCTS_SINCE[label]
         if version is None or version_key(version) >= version_key(since):
             equivalents.append(_parse(other))
+    if version is not None:
+        # Without version, `edge` would also bring the versions before Chromium
+        equivalents += [
+            _parse(name)
+            for name, (other, since) in SAME_PRODUCTS_SINCE.items()
+            if label == other and version_key(version) >= version_key(since)
+        ]
     return equivalents

@@ -107,6 +107,17 @@ class CpeMatch(NvdModel):
             )
         )
 
+    def concerns(self, cpe: Cpe) -> bool:
+        """Whether the criteria is about the software of the CPE, whatever its version.
+
+        The product, the update, the edition and the platform must be compatible:
+        `2013:sp1` does not concern `2013:sp2`, but `2013` (any update) does.
+        """
+        pairs = list(zip(self.cpe.attributes, cpe.attributes))
+        return self.cpe.product == cpe.product and all(
+            ANY in pair or pair[0] == pair[1] for pair in pairs[4:]
+        )
+
     def covers(self, version: str) -> bool:
         """Whether the criteria covers the version (approximate, see `version_key`)."""
         if self.cpe.attributes[3] == NOT_APPLICABLE:
@@ -159,7 +170,7 @@ class CpeMatch(NvdModel):
 
 
 class Node(NvdModel):
-    """A group of CPE criteria."""
+    """A group of CPE criteria: only one of them is required."""
 
     cpe_match: list[CpeMatch] = []
 

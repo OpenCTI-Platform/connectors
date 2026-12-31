@@ -90,6 +90,19 @@ def product_matches(cve: Cve, products: list[Product]) -> list[CpeMatch]:
     ]
 
 
+def target_matches(cve: Cve, target: Target) -> list[CpeMatch]:
+    """Return the CPE criteria of the CVE about the software.
+
+    The criteria about another update, edition or platform of the same product are
+    left out.
+    """
+    return [
+        match
+        for match in product_matches(cve, [cpe.product for cpe in target.cpes])
+        if any(match.concerns(cpe) for cpe in target.cpes)
+    ]
+
+
 class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     """Enrich a software with its vulnerabilities and its NVD product page."""
 
@@ -223,7 +236,22 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             for cpe in added
             for record in self.client.get_cpes(cpe.product.match_string)
         ]
-        branch = {*target.branch_versions, *self._find_branch(target.version, records)}
+        if target.version in {record.cpe.version for record in records}:
+            # Complete with another name: the branch found with the first one is wrong
+            branch = set()
+            target = replace(
+                target,
+                records=[
+                    record
+                    for record in target.records
+                    if record.cpe.version not in target.branch_versions
+                ],
+            )
+        else:
+            branch = {
+                *target.branch_versions,
+                *self._find_branch(target.version, records),
+            }
         versions = branch or {target.version}
         return replace(
             target,
@@ -342,7 +370,6 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
     def _collect_cves(self, target: Target) -> SoftwareData:
         """Get the vulnerabilities of all the products, without duplicates."""
-        products = [cpe.product for cpe in target.cpes]
         modified_since = period = None
         if days := self.config.modified_within_days:
             now = datetime.now(timezone.utc)
@@ -355,19 +382,13 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             else:
                 found = self.client.get_cves_by_product(cpe.product, modified_since)
             cves.update(
-                {
-                    cve.id: cve
-                    for cve in found
-                    if self._is_vulnerable(cve, products, target)
-                }
+                {cve.id: cve for cve in found if self._is_vulnerable(cve, target)}
             )
 
         unbounded = set()
         if target.version:
             unbounded = {
-                cve.id
-                for cve in cves.values()
-                if self._is_only_unbounded(cve, products, target.versions)
+                cve.id for cve in cves.values() if self._is_only_unbounded(cve, target)
             }
             if not self.config.include_unbounded_matches:
                 cves = {key: cve for key, cve in cves.items() if key not in unbounded}
@@ -395,7 +416,7 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         )
 
     @staticmethod
-    def _is_vulnerable(cve: Cve, products: list[Product], target: Target) -> bool:
+    def _is_vulnerable(cve: Cve, target: Target) -> bool:
         """Whether a product is vulnerable, and not only the platform of another one.
 
         Also needed with a version: NVD returns CVE-2007-4723 for Apache HTTP Server
@@ -404,7 +425,11 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         Without any criteria about the products (NVD matched them with a former
         name), the answer of NVD is trusted.
         """
-        matches = product_matches(cve, products)
+        all_matches = product_matches(cve, [cpe.product for cpe in target.cpes])
+        matches = target_matches(cve, target)
+        if all_matches and not matches:
+            # Only about other updates, editions or platforms of the products
+            return False
         if matches and target.versions:
             covering = [match for match in matches if match.covers_any(target.versions)]
             if target.branch_versions and not covering:
@@ -413,28 +438,25 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         return not matches or any(match.vulnerable for match in matches)
 
     @staticmethod
-    def _is_only_unbounded(
-        cve: Cve, products: list[Product], versions: list[str]
-    ) -> bool:
+    def _is_only_unbounded(cve: Cve, target: Target) -> bool:
         """Whether NVD links the versions to the CVE only as "all the versions"."""
         matches = [
             match
-            for match in product_matches(cve, products)
-            if match.vulnerable and match.covers_any(versions)
+            for match in target_matches(cve, target)
+            if match.vulnerable and match.covers_any(target.versions)
         ]
         return bool(matches) and all(match.is_unbounded for match in matches)
 
     def transform(
         self, data: SoftwareData, message: EnrichmentMessage
     ) -> list[BaseIdentifiedObject | Any]:
-        """Convert the NVD data to STIX objects."""
+        """Convert the NVD data to STIX objects, empty if there is nothing to add."""
         objects = self.converter.convert_context(data, message)
-        products = [cpe.product for cpe in data.target.cpes]
         for cve in data.cves:
             try:
                 objects += self.converter.convert_cve(
                     cve,
-                    matches=product_matches(cve, products),
+                    matches=target_matches(cve, data.target),
                     target=data.target,
                     software_id=message.stix_entity.id,
                 )
@@ -443,4 +465,6 @@ class SoftwareProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                     "Skipping a vulnerability that cannot be converted",
                     meta={"cve": cve.id, "error": str(err)},
                 )
-        return objects
+        # The author and the marking alone say nothing: OpenCTI must not show that
+        # the software was enriched
+        return [*self.converter.shared_objects, *objects] if objects else []

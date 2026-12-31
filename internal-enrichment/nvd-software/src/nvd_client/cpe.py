@@ -53,13 +53,7 @@ class Cpe:
             # A colon inside an attribute is escaped with a backslash
             attributes = re.split(r"(?<!\\):", value.removeprefix("cpe:2.3:"))
         elif value.startswith("cpe:/"):
-            # In a 2.2 URI, an empty attribute means "any"
-            attributes = [
-                attribute if attribute == NOT_APPLICABLE else escape(unquote(attribute))
-                for attribute in value.removeprefix("cpe:/").split(":")
-            ]
-            # The 2.2 edition can pack several 2.3 attributes (`~a~b~c`): ignored
-            attributes = [ANY if "~" in item else item for item in attributes]
+            attributes = _parse_uri(value.removeprefix("cpe:/"))
         else:
             raise ValueError(f"Unknown CPE format: {value}")
 
@@ -106,6 +100,22 @@ class Cpe:
     def from_product(cls, product: Product) -> "Cpe":
         """Build the CPE of a product, for any version."""
         return cls.parse(product.match_string)
+
+
+def _parse_uri(value: str) -> list[str]:
+    """Return the CPE 2.3 attributes of a CPE 2.2 URI, without its `cpe:/`."""
+    attributes = value.split(":")
+    if len(attributes) > 5 and attributes[5].startswith("~"):
+        # The 2.2 edition can pack the attributes that only exist in 2.3:
+        # `~edition~sw_edition~target_sw~target_hw~other`
+        edition, *others = attributes[5].split("~")[1:]
+        attributes[5] = edition
+        attributes += [""] * (7 - len(attributes))  # the language, before them
+        attributes += others
+    # An empty attribute means "any"
+    return [
+        item if item == NOT_APPLICABLE else escape(unquote(item)) for item in attributes
+    ]
 
 
 def escape(value: str) -> str:

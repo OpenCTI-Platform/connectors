@@ -560,6 +560,113 @@ def test_an_unknown_version_should_be_explained(sharepoint_records):
     assert not [item for item in objects if isinstance(item, dict)]
 
 
+@pytest.mark.parametrize(
+    "software, vulnerable, is_linked",
+    [
+        ("2013:sp2", "2013:sp1", False),
+        ("2013:sp2", "2013:sp2", True),
+        ("2013:sp2", "2013", True),  # any update
+        ("2013", "2013:sp1", True),  # the update of the software is unknown
+        ("2013:*:*:*:enterprise", "2013:*:*:*:foundation", False),
+        ("2013:*:*:*:*:windows", "2013:*:*:*:*:linux", False),
+        # Without version, or with a branch only, NVD is asked for all of them
+        ("*:*:*:*:*:windows", "2013:*:*:*:*:linux", False),
+        ("*:*:*:*:*:windows", "2013:*:*:*:*:windows", True),
+    ],
+)
+def test_another_update_edition_or_platform_should_be_ignored(
+    software, vulnerable, is_linked
+):
+    processor = build_processor()
+    found = [build_cve("CVE-1", build_match(f"{SERVER}:{vulnerable}"))]
+    processor.client.get_cves_by_version.return_value = found
+    processor.client.get_cves_by_product.return_value = found
+    cpe = build_match(f"{SERVER}:{software}")["criteria"]
+    data = processor.collect(build_message(name="x", cpe=cpe))
+    assert bool(data.cves) is is_linked
+
+
+def test_a_fixed_service_pack_should_not_be_vulnerable():
+    processor = build_processor()
+    processor.client.get_cves_by_version.return_value = [
+        build_cve(
+            "CVE-1",
+            build_match(f"{SERVER}:2013:sp1"),
+            build_match(f"{SERVER}:2013:sp2", vulnerable=False),
+        )
+    ]
+    cpe = build_match(f"{SERVER}:2013:sp2")["criteria"]
+    assert not processor.collect(build_message(name="x", cpe=cpe)).cves
+
+
+def test_nothing_found_should_give_no_object():
+    # Otherwise OpenCTI shows that the software was enriched, with only an author
+    assert build_processor().process(build_message(**VERSION_2019)) == []
+
+
+@pytest.mark.parametrize(
+    "others, expected",
+    [
+        ([["a:windows"], ["b:linux"]], "a:windows or b:linux"),  # two configurations
+        ([["a:windows", "b:linux"]], "a:windows or b:linux"),  # one node
+    ],
+)
+def test_the_alternatives_should_not_be_all_required(others, expected):
+    processor = build_processor()
+    processor.client.get_cves_by_version.return_value = [
+        build_cve(
+            "CVE-1",
+            configurations=[
+                {
+                    "operator": "AND",
+                    "nodes": [
+                        # The other version is not required either
+                        {
+                            "cpeMatch": [
+                                build_match(f"{SERVER}:2019"),
+                                build_match(f"{SERVER}:2016"),
+                            ]
+                        },
+                        {
+                            "cpeMatch": [
+                                build_match(name, vulnerable=False) for name in names
+                            ]
+                        },
+                    ],
+                }
+                for names in others
+            ],
+        )
+    ]
+    objects = processor.process(build_message(**VERSION_2019))
+    assert one(objects, Relationship).description.endswith(
+        f"Only in combination with: {expected}."
+    )
+
+
+def test_several_required_products_should_be_joined():
+    processor = build_processor()
+    nodes = [[f"{SERVER}:2019"], ["a:windows", "b:linux"], ["c:plugin"]]
+    processor.client.get_cves_by_version.return_value = [
+        build_cve(
+            "CVE-1",
+            configurations=[
+                {
+                    "operator": "AND",
+                    "nodes": [
+                        {"cpeMatch": [build_match(name) for name in node]}
+                        for node in nodes
+                    ],
+                }
+            ],
+        )
+    ]
+    objects = processor.process(build_message(**VERSION_2019))
+    assert "Only in combination with: (a:windows or b:linux) and c:plugin." in (
+        one(objects, Relationship).description
+    )
+
+
 def test_the_required_products_should_be_in_the_link():
     processor = build_processor()
     configuration = {

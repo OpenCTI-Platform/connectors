@@ -55,6 +55,15 @@ def test_a_product_with_only_deprecated_entries_should_be_ignored():
     assert not resolve_products(records, "Tool", None).products
 
 
+def test_the_vendor_in_the_name_should_win_over_an_exact_name():
+    records = [
+        build_record("microsoft:office_word:2016"),
+        build_record("other:microsoft_word:1"),
+    ]
+    resolution = resolve_products(records, "Microsoft Word", None)
+    assert labels(resolution.products) == ["microsoft:office_word"]
+
+
 def test_symbols_should_be_kept():
     records = [build_record("v:notepad\\+\\+:1"), build_record("v:notepad:1")]
     assert labels(resolve_products(records, "Notepad++", "V").products) == [

@@ -151,7 +151,8 @@ Server, which only has `2.4.1`, `2.4.2`... `2019` is complete for SharePoint Ser
 | With an incomplete version | The ones that affect at least one version of the branch (`2.4.x`). Each relationship (and the note, if enabled) says that the version is incomplete |
 | Without version | The ones of all the versions. Each relationship (and the note, if enabled) says that the version is unknown |
 
-A vulnerability is ignored when the software is only the platform of the vulnerable product.
+A vulnerability is ignored when the software is only the platform of the vulnerable product, or when it only affects
+another update, edition or platform than the ones in the CPE of the software (`2013:sp1` for `2013:sp2`).
 
 For some (often old) vulnerabilities, NVD declares all the versions affected, without detail. They also match a
 known version. The note counts them, if enabled, and `NVD_SOFTWARE_INCLUDE_UNBOUNDED_MATCHES=false` ignores them.

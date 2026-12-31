@@ -31,7 +31,7 @@ from connectors_sdk.models.enums import (
     SsvcTechnicalImpact,
     TLPLevel,
 )
-from nvd_client import Cpe, CpeMatch, Cve
+from nvd_client import CpeMatch, Cve
 from nvd_client.cpe import ANY, NOT_APPLICABLE, version_key
 from nvd_client.models import CveReference
 
@@ -131,6 +131,7 @@ class StixConverter:
         self.author = OrganizationAuthor(name="NIST NVD")
         self.marking = TLPMarking(level=TLPLevel.CLEAR)
         self._common: dict[str, Any] = dict(author=self.author, markings=[self.marking])
+        self.shared_objects = [self.author, self.marking]
 
     # ------------------------------------------------------------------
     # Software
@@ -139,11 +140,8 @@ class StixConverter:
     def convert_context(
         self, data: SoftwareData, message: EnrichmentMessage
     ) -> list[BaseIdentifiedObject | dict[str, Any]]:
-        """Build everything but the vulnerabilities."""
-        objects: list[BaseIdentifiedObject | dict[str, Any]] = [
-            self.author,
-            self.marking,
-        ]
+        """Build what is about the software itself: its references, and the note."""
+        objects: list[BaseIdentifiedObject | dict[str, Any]] = []
         if software := self._build_software(data, message):
             objects.append(software)
         if self.create_note:
@@ -497,9 +495,7 @@ class StixConverter:
             sentences.append(f"No longer affected from: {', '.join(fixed)}.")
 
         if others := StixConverter._required_products(cve, vulnerable):
-            listed = ", ".join(others[:MAX_OTHER_PRODUCTS])
-            more = "..." if len(others) > MAX_OTHER_PRODUCTS else ""
-            sentences.append(f"Only in combination with: {listed}{more}.")
+            sentences.append(f"Only in combination with: {others}.")
         return " ".join(sentences) or "Linked by NVD."
 
     @staticmethod
@@ -538,27 +534,46 @@ class StixConverter:
         return "; ".join(lists)
 
     @staticmethod
-    def _required_products(cve: Cve, matches: list[CpeMatch]) -> list[str]:
+    def _required_products(cve: Cve, matches: list[CpeMatch]) -> str:
         """Return the products required with the matches for the CVE to apply.
 
-        Empty when at least one configuration of the CVE needs no other product.
+        `a or b` when one of them is enough. Empty when at least one configuration of
+        the CVE needs no other product.
         """
         criteria = {match.criteria for match in matches}
-        others: dict[str, None] = {}
+        combinations: dict[str, None] = {}
         for configuration in cve.configurations:
-            in_configuration = [
-                match.criteria
-                for node in configuration.nodes
-                for match in node.cpe_match
-            ]
-            if criteria.isdisjoint(in_configuration):
+            nodes = configuration.nodes
+            if all(
+                criteria.isdisjoint(match.criteria for match in node.cpe_match)
+                for node in nodes
+            ):
                 continue
             if configuration.operator != "AND":
-                return []
-            for item in in_configuration:
-                if item not in criteria:
-                    others[Cpe.parse(item).product.label] = None
-        return list(others)
+                return ""
+            required = [
+                StixConverter._join_alternatives(
+                    [match.cpe.product.label for match in node.cpe_match]
+                )
+                for node in nodes
+                # Its other criteria are alternatives to the software
+                if criteria.isdisjoint(match.criteria for match in node.cpe_match)
+            ]
+            if not required:
+                return ""
+            if len(required) > 1:
+                required = [
+                    f"({item})" if " or " in item else item for item in required
+                ]
+            combinations[" and ".join(dict.fromkeys(required))] = None
+        return StixConverter._join_alternatives(list(combinations))
+
+    @staticmethod
+    def _join_alternatives(items: list[str]) -> str:
+        """Join the items with `or`, without duplicates, and only the first ones."""
+        items = list(dict.fromkeys(items))
+        more = " or others" if len(items) > MAX_OTHER_PRODUCTS else ""
+        return " or ".join(items[:MAX_OTHER_PRODUCTS]) + more
 
     def _build_course_of_action(self, cve: Cve) -> CourseOfAction:
         due = f"\n\nDue date: {cve.cisa_action_due}" if cve.cisa_action_due else ""

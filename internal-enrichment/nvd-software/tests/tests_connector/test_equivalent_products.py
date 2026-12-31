@@ -45,6 +45,8 @@ def test_a_product_should_be_in_one_group_only():
         ("microsoft", "edge", None, ["microsoft:edge_chromium"]),
         ("microsoft", "edge", "120.0.1", ["microsoft:edge_chromium"]),
         ("microsoft", "edge", "44.18362", []),  # before Chromium
+        ("microsoft", "edge_chromium", "120.0.1", ["microsoft:edge"]),
+        ("microsoft", "edge_chromium", None, []),  # not the versions before Chromium
     ],
 )
 def test_get_equivalents(vendor, product, version, expected):
@@ -90,6 +92,24 @@ def test_all_the_names_should_be_searched_with_the_same_version(software):
         f"cpe:2.3:a:microsoft:{name}:2016{ALL}" for name in names
     ]
     assert {cve.id for cve in data.cves} == set(names.values())
+
+
+def test_a_version_known_with_another_name_should_not_be_a_branch():
+    processor = build_processor()
+    dictionary = {
+        "cpe:2.3:a:oracle:mysql": ["oracle:mysql:8.4.1", "oracle:mysql:8.4.2"],
+        "cpe:2.3:a:oracle:mysql_server": ["oracle:mysql_server:8.4"],
+    }
+    processor.client.get_cpes.side_effect = lambda match_string: [
+        build_record(cpe) for cpe in dictionary.get(match_string, [])
+    ]
+    data = processor.collect(
+        build_message(name="x", cpe=f"cpe:2.3:a:oracle:mysql:8.4{ALL}")
+    )
+    assert data.target.branch_versions == []
+    assert [record.cpe.version for record in data.target.records] == ["8.4"]
+    processor.client.get_cves_by_product.assert_not_called()
+    assert processor.warnings == []
 
 
 def test_a_branch_can_be_known_with_another_name_only():
