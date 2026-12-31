@@ -1,0 +1,28 @@
+{
+  "title": "NIST NVD Software",
+  "slug": "nvd-software",
+  "description": "Enrich Software observables with the NIST National Vulnerability Database (NVD). With a known version, the connector links the vulnerabilities of this version only. Without version, it links the vulnerabilities of all the versions of the product, and says so. Each vulnerability comes with its CVSS v2, v3 and v4 metrics, SSVC decision points, CWE, references and CISA KEV status. The connector also adds the NVD product references, the action required by CISA as a course of action, and an optional summary note.",
+  "short_description": "Enrich Software observables with their NVD vulnerabilities: CVSS, SSVC, CWE, CISA KEV, affected and fixed versions, by version or for the whole product.",
+  "logo": "internal-enrichment/nvd-software/__metadata__/logo.png",
+  "use_cases": [
+    "Vulnerability & Exploit Awareness"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation",
+    "Vulnerability & Exposure Management"
+  ],
+  "license_type": "Free",
+  "contact": null,
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 80,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://nvd.nist.gov/developers/request-an-api-key",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/nvd-software",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-nvd-software",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
