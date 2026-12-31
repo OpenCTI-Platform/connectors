@@ -1,0 +1,23 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_ENRICHMENT'
+  id: 'ChangeMe'
+  name: 'NIST NVD Software' # optional (default: 'NIST NVD Software')
+  scope: 'Software' # optional (default: 'Software')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional, enable/disable auto-enrichment of OpenCTI entities (default: false)
+  max_tlp: 'green' # optional, highest TLP of the entities to enrich, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+
+nvd_software:
+  # api_key: 'ChangeMe' # optional but recommended, see https://nvd.nist.gov/developers/request-an-api-key
+  api_base_url: 'https://services.nvd.nist.gov/rest/json' # optional (default: 'https://services.nvd.nist.gov/rest/json')
+  modified_within_days: 30 # optional, only import the vulnerabilities published or modified in the last X days, 120 at most, 0 to import all of them (default: 30)
+  max_products: 15 # optional, maximum number of NVD products for one software (default: 15)
+  max_vulnerabilities: 2000 # optional, maximum number of vulnerabilities for one software (default: 2000)
+  max_references: 5 # optional, maximum number of external references per vulnerability, besides NVD and CISA KEV (default: 5)
+  include_unbounded_matches: true # optional, import the vulnerabilities declared for all the versions (default: true)
+  create_courses_of_action: true # optional, create the actions required by CISA (default: true)
+  create_note: false # optional, add a summary note to the software (default: false)

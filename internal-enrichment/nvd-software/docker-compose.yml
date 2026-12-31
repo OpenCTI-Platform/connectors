@@ -1,0 +1,26 @@
+version: '3'
+services:
+  connector-nvd-software:
+    image: opencti/connector-nvd-software:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=NIST NVD Software # optional (default: 'NIST NVD Software')
+      # - CONNECTOR_SCOPE=Software # optional (default: 'Software')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false)
+      # - CONNECTOR_MAX_TLP=green # optional, highest TLP of the entities to enrich, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+      # Parameters of the connector
+      # - NVD_SOFTWARE_API_KEY=ChangeMe # optional but recommended, see https://nvd.nist.gov/developers/request-an-api-key
+      # - NVD_SOFTWARE_API_BASE_URL=https://services.nvd.nist.gov/rest/json # optional (default: 'https://services.nvd.nist.gov/rest/json')
+      # - NVD_SOFTWARE_MODIFIED_WITHIN_DAYS=30 # optional, only import the vulnerabilities published or modified in the last X days, 120 at most, 0 to import all of them (default: 30)
+      # - NVD_SOFTWARE_MAX_PRODUCTS=15 # optional, maximum number of NVD products for one software (default: 15)
+      # - NVD_SOFTWARE_MAX_VULNERABILITIES=2000 # optional, maximum number of vulnerabilities for one software (default: 2000)
+      # - NVD_SOFTWARE_MAX_REFERENCES=5 # optional, maximum number of external references per vulnerability, besides NVD and CISA KEV (default: 5)
+      # - NVD_SOFTWARE_INCLUDE_UNBOUNDED_MATCHES=true # optional, import the vulnerabilities declared for all the versions (default: true)
+      # - NVD_SOFTWARE_CREATE_COURSES_OF_ACTION=true # optional, create the actions required by CISA (default: true)
+      # - NVD_SOFTWARE_CREATE_NOTE=false # optional, add a summary note to the software (default: false)
+    restart: always
