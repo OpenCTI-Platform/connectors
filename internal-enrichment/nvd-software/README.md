@@ -113,7 +113,7 @@ Good to know:
   software, run the full connector manually.
 - Software created before the full connector was deployed must be enriched manually once.
 - Each connector applies the rate limit of NVD on its own. When both run at the same time, they can exceed it together,
-  and NVD may refuse some requests. Schedule the periodic one when few software are created.
+  and NVD may refuse some requests.
 
 ## Behavior
 
