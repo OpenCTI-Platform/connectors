@@ -27,6 +27,16 @@ UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 _FREE_FEED_TYPES = {"ip": "ipv4", "ip:port": "ipv4_port"}
 
 
+class Brand(BaseModel):
+    """The brand a fake app pretends to be. The feed names it only when it is proven."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1)
+    country: str = ""
+    """ISO 3166 code, empty for a worldwide brand."""
+
+
 class FeedIndicator(BaseModel):
     """One indicator, whichever feed it came from."""
 
@@ -49,6 +59,11 @@ class FeedIndicator(BaseModel):
     countries: list[str] = Field(default_factory=list)
     apk_sha256: list[str] = Field(default_factory=list)
     """The APKs that use this C2 server, or that this site delivers."""
+    brands: list[Brand] = Field(default_factory=list)
+    evidence_url: str | None = None
+    """The page of the feed with the pictures and the proof."""
+    malwarebazaar_url: str | None = None
+    """The page of the APK on MalwareBazaar, once the file is there."""
     shareable: bool = False
     """TLP:CLEAR if true, TLP:AMBER otherwise."""
 
@@ -69,6 +84,9 @@ class FeedIndicator(BaseModel):
             ended_at=(row.get("last_seen") or row.get("first_seen")) if dead else None,
             countries=row.get("countries") or [],
             apk_sha256=_apks(row, row.get("delivers") or []),
+            brands=_brands(row),
+            evidence_url=row.get("evidence_url"),
+            malwarebazaar_url=row.get("malwarebazaar"),
             shareable=True,
         )
 
@@ -112,6 +130,9 @@ class FeedIndicator(BaseModel):
             valid_until=row.get("valid_until") if status == "live" else None,
             countries=row.get("target_countries") or [],
             apk_sha256=_apks(row, linked),
+            brands=_brands(row),
+            evidence_url=row.get("evidence_url"),
+            malwarebazaar_url=row.get("malwarebazaar"),
             shareable=row.get("tlp") == "clear",
         )
 
@@ -136,6 +157,15 @@ def _family(name: str | None) -> str | None:
     """The feeds say "Unknown" when the family is not identified."""
     name = (name or "").strip()
     return None if name.lower() in ("", "unknown") else name
+
+
+def _brands(row: dict[str, Any]) -> list[Brand]:
+    """The proven brands of a row. Older rows do not have the field."""
+    return [
+        Brand(name=brand["name"], country=brand.get("country") or "")
+        for brand in row.get("impersonates") or []
+        if isinstance(brand, dict) and brand.get("name")
+    ]
 
 
 def _or_default(value: int | None, default: int) -> int:
