@@ -157,6 +157,14 @@ class _BaseConnectorConfig(BaseConfigModel, ABC):
         default="error",
     )
 
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: Any) -> Any:
+        """Lowercase log level names so `CONNECTOR_LOG_LEVEL` is case-insensitive."""
+        if isinstance(value, str):
+            return value.lower()
+        return value
+
     @field_serializer("scope", mode="wrap", when_used="json")
     def _serialize_scope(
         self,
