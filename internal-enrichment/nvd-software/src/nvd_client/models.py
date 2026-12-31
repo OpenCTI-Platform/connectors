@@ -96,6 +96,18 @@ class CpeMatch(NvdModel):
         return Cpe.parse(self.criteria)
 
     @property
+    def key(self) -> tuple[str | bool | None, ...]:
+        """What makes this criteria unique: the same CPE can have several ranges."""
+        return (
+            self.criteria,
+            self.vulnerable,
+            self.version_start_including,
+            self.version_start_excluding,
+            self.version_end_including,
+            self.version_end_excluding,
+        )
+
+    @property
     def is_unbounded(self) -> bool:
         """Whether NVD gives no limit to the affected versions."""
         return self.cpe.attributes[3] in {ANY, NOT_APPLICABLE} and not any(

@@ -644,6 +644,51 @@ def test_the_alternatives_should_not_be_all_required(others, expected):
     )
 
 
+def test_the_required_products_should_be_the_ones_of_the_version_range():
+    processor = build_processor()
+    before_2020 = build_match(SERVER, versionEndExcluding="2020")
+    since_2020 = build_match(SERVER, versionStartIncluding="2020")
+    plugin = build_match("other:plugin", vulnerable=False)
+    configurations = [
+        {
+            "operator": "AND",
+            "nodes": [{"cpeMatch": [before_2020]}, {"cpeMatch": [plugin]}],
+        },
+        # The same CPE, without the plugin, but for other versions
+        {"nodes": [{"cpeMatch": [since_2020]}]},
+    ]
+    processor.client.get_cves_by_version.return_value = [
+        build_cve("CVE-1", configurations=configurations)
+    ]
+    objects = processor.process(build_message(**VERSION_2019))
+    assert "Only in combination with: other:plugin." in (
+        one(objects, Relationship).description
+    )
+
+
+@pytest.mark.parametrize("is_tagged_first", [True, False])
+def test_the_best_tags_of_a_duplicated_reference_should_be_kept(is_tagged_first):
+    processor = build_processor()
+    patch = [
+        {"url": "https://patch", "source": "a", "tags": ["Patch"]},
+        {"url": "https://patch", "source": "b"},
+    ]
+    exploit = {"url": "https://exploit", "source": "a", "tags": ["Exploit"]}
+    processor.client.get_cves_by_version.return_value = [
+        build_cve(
+            "CVE-1",
+            build_match(f"{SERVER}:2019"),
+            references=[*(patch if is_tagged_first else patch[::-1]), exploit],
+        )
+    ]
+    objects = processor.process(build_message(**VERSION_2019))
+    references = one(objects, Vulnerability).external_references
+    assert [(item.url, item.description) for item in references[1:]] == [
+        ("https://patch", "Patch"),
+        ("https://exploit", "Exploit"),
+    ]
+
+
 def test_several_required_products_should_be_joined():
     processor = build_processor()
     nodes = [[f"{SERVER}:2019"], ["a:windows", "b:linux"], ["c:plugin"]]

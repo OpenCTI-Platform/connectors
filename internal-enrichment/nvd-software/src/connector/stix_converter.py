@@ -446,8 +446,11 @@ class StixConverter:
         ranked: dict[str, tuple[int, CveReference]] = {}
         for reference in cve.references:
             rank = self._rank_reference(reference)
-            if rank is not None and reference.url not in known_urls:
-                ranked.setdefault(reference.url, (rank, reference))
+            if rank is None or reference.url in known_urls:
+                continue
+            # The same URL can have tags only once: keep the most useful one
+            if reference.url not in ranked or rank < ranked[reference.url][0]:
+                ranked[reference.url] = (rank, reference)
         # The references without tag are only used when there is nothing better
         untagged_rank = len(USEFUL_REFERENCE_TAGS)
         tagged = [item for item in ranked.values() if item[0] < untagged_rank]
@@ -540,13 +543,12 @@ class StixConverter:
         `a or b` when one of them is enough. Empty when at least one configuration of
         the CVE needs no other product.
         """
-        criteria = {match.criteria for match in matches}
+        keys = {match.key for match in matches}
         combinations: dict[str, None] = {}
         for configuration in cve.configurations:
             nodes = configuration.nodes
             if all(
-                criteria.isdisjoint(match.criteria for match in node.cpe_match)
-                for node in nodes
+                keys.isdisjoint(match.key for match in node.cpe_match) for node in nodes
             ):
                 continue
             if configuration.operator != "AND":
@@ -557,7 +559,7 @@ class StixConverter:
                 )
                 for node in nodes
                 # Its other criteria are alternatives to the software
-                if criteria.isdisjoint(match.criteria for match in node.cpe_match)
+                if keys.isdisjoint(match.key for match in node.cpe_match)
             ]
             if not required:
                 return ""
