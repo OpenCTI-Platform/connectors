@@ -3,6 +3,9 @@
 Automatio opens the page, so neither OpenCTI nor the analyst contacts the
 address. The connector adds a note with the title and the text of the page, and
 attaches a screenshot to the observable. It gives no verdict: no score, no label.
+
+Automatio keeps a screenshot for 30 days at a public address, so an observable
+above TLP:CLEAR gets the note only.
 """
 
 import ipaddress
@@ -13,8 +16,23 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from automatio_client import AutomatioClient, AutomatioUnreadablePageError, PageText
+from connector.markings import (
+    TLP_RANK,
+    SourceMarkings,
+    UnknownMarkingError,
+    source_markings,
+    strictest_tlp,
+)
 from connector.settings import ConnectorSettings
-from connectors_sdk import ApiClientError, BaseEnrichmentProcessor, EnrichmentMessage
+from connectors_sdk import (
+    ApiClientError,
+    BaseEnrichmentProcessor,
+    EnrichmentMessage,
+    InternalEnrichmentConnector,
+)
+from connectors_sdk.connectors.internal_enrichment.exceptions import (
+    UnsupportedEntityError,
+)
 from connectors_sdk.exceptions.error import DataRetrievalError
 from connectors_sdk.models import (
     AssociatedFile,
@@ -23,10 +41,6 @@ from connectors_sdk.models import (
     Reference,
     TLPMarking,
 )
-from connectors_sdk.models.enums import TLPLevel
-
-# Rank of the TLP levels (`TLPLevel` values), the least restrictive first.
-TLP_RANK = {"clear": 0, "white": 0, "green": 1, "amber": 2, "amber+strict": 3, "red": 4}
 
 HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
 # Names that exist only inside a network or a machine, or never (RFC 2606, 6761,
@@ -50,24 +64,7 @@ class CollectedPage:
     text: PageText | None
     screenshot: bytes | None
     collected_at: datetime
-
-
-def strictest_tlp(configured: str, source_levels: list[str]) -> str:
-    """The most restrictive of the configured TLP and the TLP of the observable.
-
-    The note and the screenshot show the address, so they must not be readable by
-    more people than the observable itself. A level that is not a known TLP is
-    ignored: the SDK does not let such an entity reach the processor.
-    """
-    strictest = configured
-    for level in source_levels:
-        try:
-            name = TLPLevel(level).value
-        except ValueError:
-            continue
-        if TLP_RANK[name] > TLP_RANK[strictest]:
-            strictest = name
-    return strictest
+    markings: SourceMarkings
 
 
 def is_public_host(host: str) -> bool:
@@ -150,6 +147,7 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         self.client = AutomatioClient(
             base_url=str(config.api_base_url),
             api_key=config.api_key.get_secret_value(),
+            screenshot_hosts=config.screenshot_hosts,
         )
         self.author = OrganizationAuthor(
             name="Automatio",
@@ -159,6 +157,34 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             ),
         )
 
+    def _allowed_markings(self, message: EnrichmentMessage) -> SourceMarkings:
+        """The markings of the observable, when they let it be sent to Automatio.
+
+        The SDK has compared the stored TLP with `max_tlp`. In a playbook the
+        received bundle can hold a stricter one, so both are compared here.
+
+        Raises:
+            UnsupportedEntityError: If a TLP is above `max_tlp`, or if a marking is
+                defined neither in OpenCTI nor in the bundle. The entity is skipped.
+        """
+        max_tlp = self.settings.connector.max_tlp
+        try:
+            markings = source_markings(message)
+        except UnknownMarkingError:
+            reason = "A marking of the entity is not defined in the bundle"
+        else:
+            if InternalEnrichmentConnector.is_entity_tlp_allowed(
+                markings.tlp_levels, max_tlp
+            ):
+                return markings
+            reason = f"Entity TLP is not allowed (max TLP: {max_tlp.value})"
+        self.logger.warning(f"{reason}, skipping", meta=message.to_log_metadata())
+        raise UnsupportedEntityError(reason)
+
+    def _output_tlp(self, markings: SourceMarkings) -> str:
+        """The TLP of what the connector adds: never below the one of the observable."""
+        return strictest_tlp(self.settings.automatio.tlp_level, markings.tlp_levels)
+
     def collect(self, message: EnrichmentMessage) -> CollectedPage | None:
         """Read the page and take its screenshot.
 
@@ -167,6 +193,7 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             when Automatio cannot open it (there is no such site, for example).
 
         Raises:
+            UnsupportedEntityError: If the markings do not let the address be sent.
             DataRetrievalError: If neither the text nor the screenshot could be
                 fetched because of a failure. The message holds the HTTP status
                 or the type of the failure at most.
@@ -182,6 +209,15 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             )
             return None
 
+        markings = self._allowed_markings(message)
+        take_screenshot = self.settings.automatio.take_screenshot
+        if take_screenshot and TLP_RANK[self._output_tlp(markings)] > 0:
+            take_screenshot = False
+            self.logger.info(
+                "No screenshot above TLP:CLEAR, it would be kept at a public address",
+                meta=message.to_log_metadata(),
+            )
+
         text: PageText | None = None
         screenshot: bytes | None = None
         failures: list[ApiClientError] = []
@@ -192,7 +228,7 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             if err.status_code in (401, 402, 403, 429):
                 # The key or the account is refused: the second call would be too.
                 raise DataRetrievalError(f"Automatio: {err}") from err
-        if self.settings.automatio.take_screenshot:
+        if take_screenshot:
             try:
                 screenshot = self.client.take_screenshot(address)
             except ApiClientError as err:
@@ -209,6 +245,7 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 text=text,
                 screenshot=screenshot,
                 collected_at=datetime.now(timezone.utc),
+                markings=markings,
             )
         for failure in failures:
             if not isinstance(failure, AutomatioUnreadablePageError):
@@ -225,23 +262,22 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         """Convert the page to STIX objects.
 
         Returns:
-            The author, the marking, the note and the observable with its
+            The author, the markings, the note and the observable with its
             screenshot, or `[]` when there is nothing to add.
         """
         if data is None:
             return []
-        marking = TLPMarking(
-            level=strictest_tlp(
-                self.settings.automatio.tlp_level, message.enrichment_entity.tlp_levels
-            )
-        )
-        objects: list[Any] = [self.author, marking]
+        tlp = TLPMarking(level=self._output_tlp(data.markings))
+        # What restricts the observable, such as a distribution statement, also
+        # restricts what is added: both show its address.
+        markings = [tlp, *(Reference(id=other) for other in data.markings.other_ids)]
+        objects: list[Any] = [self.author, tlp, *data.markings.definitions]
         if data.text is not None:
-            objects.append(self._build_note(data.address, data.text, message, marking))
+            objects.append(self._build_note(data.address, data.text, message, markings))
         if data.screenshot is not None:
             objects.append(
                 self._attach_screenshot(
-                    data.screenshot, data.collected_at, message, marking
+                    data.screenshot, data.collected_at, message, markings
                 )
             )
         return objects
@@ -251,16 +287,20 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         address: str,
         page: PageText,
         message: EnrichmentMessage,
-        marking: TLPMarking,
+        markings: list[TLPMarking | Reference],
     ) -> Note:
         """Build the note with the title and the text of the page.
 
-        The note has no date in its text, so the same page gives the same note id.
+        The id of a note comes from its abstract and its content. There is no date in
+        them, so the same page gives the same note. The type is in them, because a
+        domain name and a hostname can have the same value.
         """
         limit = self.settings.automatio.max_text_length
         title = " ".join(INVISIBLE.sub("", page.title or "").split())
         text = INVISIBLE.sub("", page.content).strip()
         lines = [
+            f"**Type:** {message.stix_entity.type}",
+            "",
             "**Title:**",
             "",
             code_block(title[:MAX_TITLE_LENGTH]) if title else "(none)",
@@ -275,14 +315,16 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         ]
         if len(text) > limit:
             lines += ["", f"The first {limit} of {len(text)} characters are shown."]
+        # The abstract is read as Markdown: the address is cut first, then put in a
+        # code span that is always closed. `defanged()` leaves no backtick in it.
+        start = "Automatio: web page of "
+        value = defanged(message.stix_entity.value)[: MAX_TITLE_LENGTH - len(start) - 2]
         return Note(
-            abstract=f"Automatio: web page of {defanged(message.stix_entity.value)}"[
-                :MAX_TITLE_LENGTH
-            ],
+            abstract=f"{start}`{value}`",
             content="\n".join(lines),
             objects=[Reference(id=message.stix_entity.id)],
             author=self.author,
-            markings=[marking],
+            markings=markings,
         )
 
     @staticmethod
@@ -290,7 +332,7 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         screenshot: bytes,
         collected_at: datetime,
         message: EnrichmentMessage,
-        marking: TLPMarking,
+        markings: list[TLPMarking | Reference],
     ) -> dict[str, Any]:
         """Return the observable as it was received, with the screenshot as a file.
 
@@ -303,11 +345,13 @@ class PageProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             description="Screenshot of the web page, taken by Automatio.",
             content=screenshot,
             mime_type="image/png",
-            markings=[marking],
+            markings=markings,
         )
         observable = message.stix_entity.model_dump()
         observable["x_opencti_files"] = [
             *(observable.get("x_opencti_files") or []),
-            dict(picture.to_stix2_object()),
+            # The picture shows an untrusted page: OpenCTI must not give it to the
+            # import connectors by itself. The SDK model has no field for this.
+            {**picture.to_stix2_object(), "no_trigger_import": True},
         ]
         return observable

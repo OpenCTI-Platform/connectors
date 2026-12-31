@@ -15,7 +15,8 @@ services:
       # Custom parameters for connector-automatio
       - AUTOMATIO_API_KEY=ChangeMe
       # - AUTOMATIO_API_BASE_URL=https://automatio.ai # optional (default: 'https://automatio.ai'), https only, no query string or fragment
-      # - AUTOMATIO_TLP_LEVEL=clear # optional, marking of the note and the screenshot (default: 'clear')
-      # - AUTOMATIO_TAKE_SCREENSHOT=true # optional (default: true)
+      # - AUTOMATIO_TLP_LEVEL=clear # optional, marking of the note and the screenshot (default: 'clear'), no screenshot is taken above 'clear'
+      # - AUTOMATIO_TAKE_SCREENSHOT=true # optional (default: true), only for observables that are TLP:CLEAR or have no TLP
+      # - AUTOMATIO_SCREENSHOT_HOSTS=ue3kcebnzhso5m0y.public.blob.vercel-storage.com # optional, the only hosts a screenshot is downloaded from, separated by commas (default: the Automatio storage)
       # - AUTOMATIO_MAX_TEXT_LENGTH=5000 # optional (default: 5000), from 100 to 50000
     restart: always

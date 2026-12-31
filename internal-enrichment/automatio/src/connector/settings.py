@@ -4,6 +4,7 @@ The values come from environment variables or from `config.yml` (see
 `config.yml.sample`) and are validated when the connector starts.
 """
 
+import re
 from typing import Annotated, Literal
 
 from connectors_sdk import (
@@ -93,7 +94,7 @@ class AutomatioConfig(BaseConfigModel):
             description=(
                 "TLP marking applied to the note and the screenshot the connector "
                 "creates. If the enriched observable has a stricter TLP, that one is "
-                "used instead."
+                "used instead. Above `clear`, no screenshot is taken."
             ),
             default="clear",
         )
@@ -102,9 +103,19 @@ class AutomatioConfig(BaseConfigModel):
         description=(
             "Take a screenshot of the page and attach it to the observable. "
             "Automatio also keeps the picture for 30 days at a public address that "
-            "is hard to guess."
+            "is hard to guess, so no screenshot is taken when the observable or "
+            "`AUTOMATIO_TLP_LEVEL` is above TLP:CLEAR."
         ),
         default=True,
+    )
+    # The whole name of the store: anybody can own another one under
+    # `public.blob.vercel-storage.com`.
+    screenshot_hosts: ListFromString = Field(
+        description=(
+            "The only hosts a screenshot is downloaded from. Names, with no scheme "
+            "and no wildcard. The default is the storage of Automatio."
+        ),
+        default=["ue3kcebnzhso5m0y.public.blob.vercel-storage.com"],
     )
     max_text_length: int = Field(
         description="The number of characters of the page text kept in the note.",
@@ -121,6 +132,15 @@ class AutomatioConfig(BaseConfigModel):
         if not key or not key.isascii() or not key.isprintable():
             raise ValueError("The API key must be a non empty printable ASCII string.")
         return SecretStr(key)
+
+    @field_validator("screenshot_hosts")
+    @classmethod
+    def _clean_hosts(cls, value: list[str]) -> list[str]:
+        """Refuse what is not a plain host name, such as an address or a wildcard."""
+        hosts = [host.lower() for host in value]
+        if not all(re.fullmatch(r"[a-z0-9.-]+(:\d+)?", host) for host in hosts):
+            raise ValueError("Each host must be a name such as `storage.example.com`.")
+        return hosts
 
 
 class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):

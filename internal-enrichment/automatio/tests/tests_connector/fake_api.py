@@ -1,13 +1,30 @@
 """Stands in for `requests`, below the client of the connector."""
 
+import base64
 import io
 import json
 from typing import Any
 
 import requests
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"picture"
-PICTURE_URL = "https://storage.test/page-screenshots/1.png"
+# A real picture of 3 x 2 pixels, saved by Pillow.
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHElEQVR42mMUqTjBwMDAwMDAxMDA"
+    "8LrdnIGBAQAgcQMBIWtGBgAAAABJRU5ErkJggg=="
+)
+SCREENSHOT_HOST = "ue3kcebnzhso5m0y.public.blob.vercel-storage.com"
+PICTURE_URL = f"https://{SCREENSHOT_HOST}/page-screenshots/1.png"
+
+
+class Body(io.BytesIO):
+    """The body of an answer. It counts what is read, as the network would."""
+
+    taken = 0
+
+    def read(self, *args):
+        chunk = super().read(*args)
+        self.taken += len(chunk)
+        return chunk
 
 
 def reply(status: int = 200, body: Any = None, content: bytes | None = None):
@@ -16,8 +33,7 @@ def reply(status: int = 200, body: Any = None, content: bytes | None = None):
     if content is None:
         response.headers["Content-Type"] = "application/json"
         content = json.dumps(body).encode()
-    response._content = content
-    response.raw = io.BytesIO(content)  # read by `iter_content()`
+    response.raw = Body(content)
     return response
 
 
@@ -59,7 +75,14 @@ class FakeApi:
             answer = self.storage
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        # A new response each time: a streamed body can be read only once.
+        response = requests.Response()
+        response.status_code = answer.status_code
+        response.headers = answer.headers
+        response.raw = answer.raw
+        response.raw.seek(0)
+        response.raw.close = lambda: None
+        return response
 
     @property
     def urls(self) -> list[str]:

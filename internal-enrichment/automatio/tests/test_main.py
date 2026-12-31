@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-from conftest import message_data
+from conftest import bundled_marking, message_data, stored_marking
 from connector.enrichment_processors import PageProcessor
 from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from pycti import OpenCTIConnectorHelper
@@ -46,7 +46,9 @@ def test_an_observable_is_enriched(connector, api):
 
 
 def test_an_observable_above_the_max_tlp_is_never_sent(connector, api):
-    outcome = connector.callback(message_data("https://example.com", tlp="TLP:AMBER"))
+    outcome = connector.callback(
+        message_data("https://example.com", stored=[stored_marking("TLP:AMBER")])
+    )
 
     assert "TLP is not allowed" in outcome
     assert api.calls == []
@@ -58,4 +60,20 @@ def test_a_playbook_gets_its_bundle_back_when_nothing_is_added(connector, api):
     api.read = api.picture = reply(400, {})
     connector.callback(message_data("https://no-such-site.com"))
 
+    connector._helper.send_stix2_bundle.assert_called_once()
+
+
+def test_a_playbook_gets_its_bundle_back_when_its_marking_is_stricter(connector, api):
+    """A step before this one marked the observable: OpenCTI does not have it yet."""
+    connector._helper.playbook = {"id": "playbook"}
+    outcome = connector.callback(
+        message_data(
+            "https://example.com",
+            stored=[stored_marking("TLP:CLEAR")],
+            bundled=[bundled_marking("TLP:RED")],
+        )
+    )
+
+    assert "TLP is not allowed" in outcome
+    assert api.calls == []
     connector._helper.send_stix2_bundle.assert_called_once()

@@ -41,6 +41,9 @@ def test_defaults(env):
     assert settings.automatio.tlp_level == "clear"
     assert settings.automatio.take_screenshot is True
     assert settings.automatio.max_text_length == 5000
+    assert settings.automatio.screenshot_hosts == [
+        "ue3kcebnzhso5m0y.public.blob.vercel-storage.com"
+    ]
 
 
 def test_options_from_environment_variables(env):
@@ -48,6 +51,7 @@ def test_options_from_environment_variables(env):
     env.setenv("AUTOMATIO_API_BASE_URL", "https://proxy.test/automatio")
     env.setenv("AUTOMATIO_TAKE_SCREENSHOT", "false")
     env.setenv("AUTOMATIO_MAX_TEXT_LENGTH", "100")
+    env.setenv("AUTOMATIO_SCREENSHOT_HOSTS", "Proxy.test, storage.test:8443")
 
     options = ConnectorSettings().automatio
 
@@ -55,6 +59,7 @@ def test_options_from_environment_variables(env):
     assert str(options.api_base_url) == "https://proxy.test/automatio"
     assert options.take_screenshot is False
     assert options.max_text_length == 100
+    assert options.screenshot_hosts == ["proxy.test", "storage.test:8443"]
 
 
 def test_the_api_key_is_secret(settings):
@@ -88,6 +93,9 @@ def test_a_bad_key_stops_the_start_up_and_is_not_printed(env, key):
         ("AUTOMATIO_MAX_TEXT_LENGTH", "99"),
         ("AUTOMATIO_MAX_TEXT_LENGTH", "50001"),
         ("AUTOMATIO_TLP_LEVEL", "purple"),
+        ("AUTOMATIO_SCREENSHOT_HOSTS", "https://storage.test"),
+        ("AUTOMATIO_SCREENSHOT_HOSTS", "*.storage.test"),
+        ("AUTOMATIO_SCREENSHOT_HOSTS", "user@storage.test"),
     ],
 )
 def test_a_bad_option_stops_the_start_up(env, name, value):

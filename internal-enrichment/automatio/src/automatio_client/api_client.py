@@ -4,18 +4,29 @@
 - `POST /api/v1/tools/web_screenshot`: a picture of a web page.
 """
 
-import copy
+import json
+from collections.abc import Iterable
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
 import requests
 from automatio_client.models import PageScreenshot, PageText
-from connectors_sdk import ApiClientError, BaseClientApi
+from automatio_client.png import is_whole_png
+from connectors_sdk import (
+    ApiClientError,
+    ApiForbiddenError,
+    ApiNotFoundError,
+    ApiRateLimitError,
+    ApiServerError,
+    ApiUnauthorizedError,
+    BaseClientApi,
+)
 from pydantic import BaseModel, ValidationError
 
 TOOLS_PATH = "/api/v1/tools"
-MAX_PICTURE_BYTES = 10 * 1024 * 1024
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# More than any answer or picture of the API. The body is read piece by piece, so
+# nothing larger is ever held in memory.
+MAX_BODY_BYTES = 10 * 1024 * 1024
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -37,18 +48,31 @@ class AutomatioUnreadablePageError(ApiClientError):
     """Automatio cannot open this address (HTTP 400): there is no such site, for example."""
 
 
-def _status_only(error: ApiClientError, path: str) -> ApiClientError:
-    """A copy of an API error that holds the HTTP status only.
+ERROR_CLASSES: dict[int, type[ApiClientError]] = {
+    400: AutomatioUnreadablePageError,
+    401: ApiUnauthorizedError,
+    403: ApiForbiddenError,
+    404: ApiNotFoundError,
+    429: ApiRateLimitError,
+}
 
-    The SDK errors keep the response body, and an excerpt of it in the exception
-    chain. The copy has the same class, no body and no chain.
-    """
-    clean = copy.copy(error)
-    clean.args = (f"HTTP {error.status_code} on POST {path}",)
-    clean.response_body = None
-    clean.__cause__ = None
-    clean.__context__ = None
-    return clean
+
+def _status_error(status: int, path: str) -> ApiClientError:
+    """The error of an HTTP status. The body of the answer is not read at all."""
+    default = ApiServerError if status >= 500 else ApiClientError
+    return ERROR_CLASSES.get(status, default)(
+        f"HTTP {status} on POST {path}", status_code=status
+    )
+
+
+def _read_body(response: requests.Response) -> bytes | None:
+    """Read a streamed body, `None` when it is larger than `MAX_BODY_BYTES`."""
+    body = bytearray()
+    for chunk in response.iter_content(chunk_size=65536):
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            return None
+    return bytes(body)
 
 
 class AutomatioClient(BaseClientApi):
@@ -58,18 +82,25 @@ class AutomatioClient(BaseClientApi):
     the type of the failure at most: never the API key, never the response.
     """
 
-    def __init__(self, base_url: str, api_key: str):
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        screenshot_hosts: Iterable[str],
+    ):
         """Create the client.
 
         Args:
             base_url: The Automatio base URL.
             api_key: The Automatio API key.
+            screenshot_hosts: The only hosts a screenshot is downloaded from.
         """
         # No automatic retry: every answered request can cost credits, and the
         # SDK would wait for the whole `Retry-After` of a 429. A failed
         # enrichment is reported and can be run again.
         super().__init__(base_url=base_url, timeout=120, max_retries=0)
         self._api_key = api_key
+        self._screenshot_hosts = frozenset(screenshot_hosts)
 
     @property
     def session_headers(self) -> dict[str, str]:
@@ -105,59 +136,64 @@ class AutomatioClient(BaseClientApi):
         """
         path = f"{TOOLS_PATH}/{tool}"
         failure: ApiClientError | None = None
-        parsed: Any = None
+        answer: bytes | None = None
         try:
-            response = self._raw_request("POST", path, json=body, allow_redirects=False)
-            if response.status_code == 400:
-                raise AutomatioUnreadablePageError("", status_code=400)
-            if 300 <= response.status_code < 400:
-                raise ApiClientError("", status_code=response.status_code)
-            if not response.ok:
-                self._raise_for_status(response, "POST", path)
-            parsed = self._parse_response(response)
-        except ApiClientError as err:
-            failure = _status_only(err, path)
+            with self._raw_request(
+                "POST", path, json=body, allow_redirects=False, stream=True
+            ) as response:
+                if response.status_code != 200:
+                    failure = _status_error(response.status_code, path)
+                else:
+                    answer = _read_body(response)
         except (requests.RequestException, ValueError) as err:
             failure = AutomatioTransportError(type(err).__name__)
         # Raised outside the `except` blocks: the error has no chain, so the
         # original exception and its text never reach the logs.
         if failure is not None:
             raise failure
+        if answer is None:
+            raise ApiClientError(f"The answer is too large on POST {path}")
         try:
-            return model.model_validate(parsed["data"])
-        except (ValidationError, KeyError, TypeError):
+            return model.model_validate(json.loads(answer)["data"])
+        except (ValidationError, ValueError, KeyError, TypeError, RecursionError):
             pass
         raise ApiClientError(
-            f"Unexpected response format on POST {path}",
-            status_code=response.status_code,
+            f"Unexpected response format on POST {path}", status_code=200
         )
 
     def _download_picture(self, url: str) -> bytes:
         """Download the picture from the storage of Automatio.
 
-        The storage is another host, so the request is made outside the API
-        session: it does not carry the API key.
+        Only a known storage host is contacted, over https and with no redirect:
+        the address comes from an answer, and the connector can run where internal
+        services are reachable. The request is made outside the API session, so it
+        does not carry the API key.
         """
         failure: str | None = None
-        content = b""
+        picture: bytes | None = None
         try:
-            if urlsplit(url).scheme != "https":
-                raise ValueError("not https")
-            with requests.get(
-                url, timeout=60, allow_redirects=False, stream=True
-            ) as response:
-                if response.status_code != 200:
-                    failure = f"HTTP {response.status_code}"
-                else:
-                    for chunk in response.iter_content(chunk_size=65536):
-                        content += chunk
-                        if len(content) > MAX_PICTURE_BYTES:
+            parts = urlsplit(url)
+            # The whole network location is compared: a user name, a password or
+            # another port makes it different from the name of the host.
+            if (
+                parts.scheme != "https"
+                or parts.netloc.lower() not in self._screenshot_hosts
+            ):
+                failure = "not an address of a trusted host"
+            else:
+                with requests.get(
+                    parts.geturl(), timeout=60, allow_redirects=False, stream=True
+                ) as response:
+                    if response.status_code != 200:
+                        failure = f"HTTP {response.status_code}"
+                    else:
+                        picture = _read_body(response)
+                        if picture is None:
                             failure = "the picture is too large"
-                            break
         except (requests.RequestException, ValueError) as err:
             failure = type(err).__name__
-        if failure is None and not content.startswith(PNG_SIGNATURE):
-            failure = "not a PNG picture"
-        if failure is not None:
-            raise ApiClientError(f"Picture download failed ({failure})")
-        return content
+        if failure is None and picture is not None and is_whole_png(picture):
+            return picture
+        raise ApiClientError(
+            f"Picture download failed ({failure or 'not a whole PNG picture'})"
+        )

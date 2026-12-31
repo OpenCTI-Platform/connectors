@@ -85,7 +85,7 @@
     },
     "AUTOMATIO_TLP_LEVEL": {
       "default": "clear",
-      "description": "TLP marking applied to the note and the screenshot the connector creates. If the enriched observable has a stricter TLP, that one is used instead.",
+      "description": "TLP marking applied to the note and the screenshot the connector creates. If the enriched observable has a stricter TLP, that one is used instead. Above `clear`, no screenshot is taken.",
       "enum": [
         "clear",
         "white",
@@ -98,8 +98,18 @@
     },
     "AUTOMATIO_TAKE_SCREENSHOT": {
       "default": true,
-      "description": "Take a screenshot of the page and attach it to the observable. Automatio also keeps the picture for 30 days at a public address that is hard to guess.",
+      "description": "Take a screenshot of the page and attach it to the observable. Automatio also keeps the picture for 30 days at a public address that is hard to guess, so no screenshot is taken when the observable or `AUTOMATIO_TLP_LEVEL` is above TLP:CLEAR.",
       "type": "boolean"
+    },
+    "AUTOMATIO_SCREENSHOT_HOSTS": {
+      "default": [
+        "ue3kcebnzhso5m0y.public.blob.vercel-storage.com"
+      ],
+      "description": "The only hosts a screenshot is downloaded from. Names, with no scheme and no wildcard. The default is the storage of Automatio.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "AUTOMATIO_MAX_TEXT_LENGTH": {
       "default": 5000,

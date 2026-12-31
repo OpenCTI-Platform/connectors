@@ -13,6 +13,7 @@ connector:
 automatio:
   api_key: 'ChangeMe'
   api_base_url: 'https://automatio.ai' # optional (default: 'https://automatio.ai'), https only, no query string or fragment
-  tlp_level: 'clear' # optional, marking of the note and the screenshot, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
-  take_screenshot: true # optional (default: true), attach a screenshot of the page to the observable
+  tlp_level: 'clear' # optional, marking of the note and the screenshot, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear'), no screenshot is taken above 'clear'
+  take_screenshot: true # optional (default: true), attach a screenshot of the page to an observable that is TLP:CLEAR or has no TLP
+  screenshot_hosts: 'ue3kcebnzhso5m0y.public.blob.vercel-storage.com' # optional, the only hosts a screenshot is downloaded from, separated by commas (default: the Automatio storage)
   max_text_length: 5000 # optional (default: 5000), characters of the page text kept in the note, from 100 to 50000

@@ -1,25 +1,40 @@
 import base64
+import re
 import traceback
 
 import pytest
 import requests
-from conftest import API_KEY, SETTINGS_DICT, build_message, build_settings
+from conftest import (
+    API_KEY,
+    SETTINGS_DICT,
+    build_message,
+    build_settings,
+    bundled_marking,
+    stored_marking,
+)
 from connector.enrichment_processors import PageProcessor
 from connector.enrichment_processors.page_processor import (
     code_block,
     defanged,
     is_public_host,
     page_address,
-    strictest_tlp,
+)
+from connector.markings import strictest_tlp
+from connectors_sdk.connectors.internal_enrichment.exceptions import (
+    UnsupportedEntityError,
 )
 from connectors_sdk.exceptions.error import DataRetrievalError
 from pycti import Note as PyctiNote
 from tests_connector.fake_api import PNG, page, reply
 
 
-def build_processor(**options) -> PageProcessor:
+def build_processor(connector=SETTINGS_DICT["connector"], **options) -> PageProcessor:
     settings = build_settings(
-        {**SETTINGS_DICT, "automatio": {**SETTINGS_DICT["automatio"], **options}}
+        {
+            **SETTINGS_DICT,
+            "connector": connector,
+            "automatio": {**SETTINGS_DICT["automatio"], **options},
+        }
     )
     processor = PageProcessor()
     processor.inject_dependencies(settings=settings)
@@ -147,7 +162,8 @@ def test_a_page_gives_a_note_and_a_screenshot(processor, api):
     ]
     author, marking, note, observable = objects
     assert author["name"] == "Automatio"
-    assert note["abstract"] == "Automatio: web page of hxxps://example[.]com/a"
+    assert note["abstract"] == "Automatio: web page of `hxxps://example[.]com/a`"
+    assert note["content"].startswith("**Type:** url\n")
     assert "```text\nExample Domain\n```" in note["content"]
     assert "```text\nSome text.\n```" in note["content"]
     assert note["object_refs"] == [message.stix_entity.id]
@@ -160,6 +176,7 @@ def test_a_page_gives_a_note_and_a_screenshot(processor, api):
     assert observable["id"] == message.stix_entity.id
     assert base64.b64decode(picture["data"]) == PNG
     assert picture["mime_type"] == "image/png"
+    assert picture["no_trigger_import"] is True
     assert picture["name"].startswith("automatio-screenshot-2")
     assert picture["name"].endswith("Z.png")
     assert picture["object_marking_refs"] == [marking["id"]]
@@ -174,7 +191,16 @@ def test_a_name_is_read_over_https(processor, api, entity_type, stix_type):
 
     assert api.calls[0][2] == {"url": "https://example.com/"}
     assert one(objects, stix_type)["x_opencti_files"]
-    assert one(objects, "note")["abstract"] == "Automatio: web page of example[.]com"
+    assert one(objects, "note")["abstract"] == "Automatio: web page of `example[.]com`"
+
+
+def test_a_domain_name_and_a_hostname_with_one_value_have_two_notes(processor, api):
+    ids = {
+        one(enrich(processor, build_message("example.com", kind)), "note")["id"]
+        for kind in ("Domain-Name", "Hostname")
+    }
+
+    assert len(ids) == 2
 
 
 def test_the_observable_keeps_everything_it_had(processor, api):
@@ -182,7 +208,7 @@ def test_the_observable_keeps_everything_it_had(processor, api):
     kept = {
         "x_opencti_score": 80,
         "x_opencti_labels": ["phishing"],
-        "object_marking_refs": ["marking-definition--1"],
+        "object_marking_refs": [bundled_marking("TLP:CLEAR")["id"]],
         "extensions": {"extension-definition--1": {"score": 80}},
     }
     message = build_message("https://example.com", x_opencti_files=[first], **kept)
@@ -300,6 +326,23 @@ def test_the_address_in_the_abstract_is_not_a_link(address, expected):
     assert defanged(address) == expected
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://example.com/*a*_b_![x](https://tracker.test/p.png)<img src=x>",
+        "https://example.com/`[a](https://tracker.test)`",
+        "https://example.com/" + "[a](//tracker.test)" * 30,
+        "https://example.com/" + "`" * 300,
+    ],
+)
+def test_the_abstract_holds_the_address_in_one_closed_code_span(processor, api, value):
+    value = value.replace(" ", "/")
+    note = one(enrich(processor, build_message(value)), "note")
+
+    assert re.fullmatch(r"Automatio: web page of `[^`\s]+`", note["abstract"])
+    assert len(note["abstract"]) <= 255
+
+
 def test_invisible_characters_are_removed(processor, api):
     api.read = page(content="a\x00b\u202ec\td\ne")
     content = one(enrich(processor, build_message("https://example.com")), "note")[
@@ -309,7 +352,19 @@ def test_invisible_characters_are_removed(processor, api):
     assert "```text\nabc\td\ne\n```" in content
 
 
-# TLP
+# Markings
+
+PAP = "PAP:GREEN"
+
+
+def names(objects, marked) -> set[str]:
+    """What the markings of an object are, read from the definitions sent with it."""
+    definitions = {
+        obj["id"]: obj.get("x_opencti_definition") or obj["name"]
+        for obj in objects
+        if obj["type"] == "marking-definition"
+    }
+    return {definitions[marking] for marking in marked["object_marking_refs"]}
 
 
 @pytest.mark.parametrize(
@@ -320,21 +375,157 @@ def test_invisible_characters_are_removed(processor, api):
         ("green", ["TLP:CLEAR"], "green"),
         ("clear", ["TLP:GREEN", "TLP:AMBER+STRICT"], "amber+strict"),
         ("amber", ["tlp:green"], "amber"),
-        ("clear", ["TLP:EX:CUSTOM"], "clear"),
+        ("clear", ["TLP:RED", "green"], "red"),
     ],
 )
 def test_strictest_tlp(configured, source, expected):
     assert strictest_tlp(configured, source) == expected
 
 
-def test_the_note_and_the_picture_take_the_stricter_tlp(processor, api):
-    objects = enrich(processor, build_message("https://example.com", tlp="TLP:GREEN"))
+@pytest.mark.parametrize(
+    "stored, bundled",
+    [("TLP:GREEN", None), (None, "TLP:GREEN"), ("TLP:CLEAR", "TLP:GREEN")],
+)
+def test_the_note_takes_the_stricter_tlp_of_both_sides(processor, api, stored, bundled):
+    objects = enrich(
+        processor,
+        build_message(
+            "https://example.com",
+            stored=[stored_marking(stored)] if stored else None,
+            bundled=[bundled_marking(bundled)] if bundled else None,
+        ),
+    )
 
-    marking = one(objects, "marking-definition")
-    assert marking["name"] == "TLP:GREEN"
-    assert one(objects, "note")["object_marking_refs"] == [marking["id"]]
+    assert names(objects, one(objects, "note")) == {"TLP:GREEN"}
+
+
+@pytest.mark.parametrize("level", ["TLP:GREEN", "TLP:AMBER", "TLP:RED"])
+def test_no_screenshot_above_tlp_clear(api, level):
+    settings = {**SETTINGS_DICT["connector"], "max_tlp": "red"}
+    processor = build_processor(connector=settings)
+    objects = enrich(
+        processor, build_message("https://example.com", stored=[stored_marking(level)])
+    )
+
+    assert [url.rsplit("/", 1)[1] for url in api.urls] == ["web_read_url"]
+    assert [obj["type"] for obj in objects] == [
+        "identity",
+        "marking-definition",
+        "note",
+    ]
+
+
+def test_no_screenshot_when_the_configured_tlp_is_above_clear(api):
+    objects = enrich(
+        build_processor(tlp_level="green"), build_message("https://example.com")
+    )
+
+    assert len(api.calls) == 1
+    assert names(objects, one(objects, "note")) == {"TLP:GREEN"}
+
+
+@pytest.mark.parametrize("level", ["TLP:CLEAR", "TLP:WHITE"])
+def test_a_screenshot_of_a_clear_observable(processor, api, level):
+    message = build_message(
+        "https://example.com",
+        stored=[stored_marking(level)],
+        bundled=[bundled_marking(level)],
+    )
+
+    assert one(enrich(processor, message), "url")["x_opencti_files"]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        bundled_marking("TLP:AMBER"),
+        {"x_opencti_definition_type": "TLP", "x_opencti_definition": "TLP:AMBER"},
+        {"definition_type": "tlp", "definition": {"tlp": "amber"}},
+        {"name": "TLP:AMBER"},
+        {"definition_type": "TLP", "definition": "TLP:EX:CUSTOM"},
+        {"definition_type": "statement", "definition": {"statement": "TLP:SECRET"}},
+        {"definition_type": "TLP", "name": "SECRET"},
+        {},
+    ],
+)
+def test_a_restricted_bundle_is_not_sent(processor, api, definition):
+    """The observable stored in OpenCTI is clear, the one of the bundle is not."""
+    marking = {
+        "type": "marking-definition",
+        "id": "marking-definition--b1a5e4f0-7d55-4f5e-9a3b-0d8b5a8f7c11",
+        **definition,
+    }
+    message = build_message(
+        "https://example.com", stored=[stored_marking("TLP:CLEAR")], bundled=[marking]
+    )
+
+    with pytest.raises(UnsupportedEntityError):
+        processor.process(message)
+
+    assert api.calls == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        build_message(
+            "https://example.com",
+            object_marking_refs=[bundled_marking("TLP:RED")["id"]],
+        ),
+        build_message(
+            "https://example.com", object_marking_refs=[bundled_marking(PAP)["id"]]
+        ),
+        build_message(
+            "https://example.com", stored=[stored_marking(PAP, standard_id=None)]
+        ),
+        build_message("https://example.com", stored=[stored_marking("TLP:EX:CUSTOM")]),
+    ],
+    ids=["known id", "unknown id", "no id", "custom TLP"],
+)
+def test_a_marking_that_is_only_an_id_is_not_guessed(processor, api, message):
+    with pytest.raises(UnsupportedEntityError):
+        processor.process(message)
+
+    assert api.calls == []
+
+
+@pytest.mark.parametrize("in_bundle", [True, False])
+def test_the_other_markings_are_kept(processor, api, in_bundle):
+    marking = stored_marking(PAP)
+    # What pycti puts in the bundle for a marking that is not a TLP.
+    bundled = {
+        **bundled_marking(PAP),
+        "definition_type": "pap",
+        "definition": {"pap": "pap:green"},
+    }
+    objects = enrich(
+        processor,
+        build_message(
+            "https://example.com",
+            stored=[marking],
+            bundled=[bundled] if in_bundle else None,
+        ),
+    )
+
+    note = one(objects, "note")
     (picture,) = one(objects, "url")["x_opencti_files"]
-    assert picture["object_marking_refs"] == [marking["id"]]
+    assert names(objects, note) == {"TLP:CLEAR", PAP}
+    assert picture["object_marking_refs"] == note["object_marking_refs"]
+    # The definition is the stored one, so that OpenCTI keeps it as it is.
+    (definition,) = [obj for obj in objects if obj["id"] == marking["standard_id"]]
+    assert definition["x_opencti_definition_type"] == "PAP"
+    assert definition["x_opencti_definition"] == PAP
+    assert definition["x_opencti_order"] == marking["x_opencti_order"]
+    assert definition["x_opencti_color"] == marking["x_opencti_color"]
+
+
+def test_a_marking_that_only_the_bundle_has_is_kept(processor, api):
+    marking = bundled_marking(PAP)
+    objects = enrich(processor, build_message("https://example.com", bundled=[marking]))
+
+    assert marking["id"] in one(objects, "note")["object_marking_refs"]
+    # The bundle that is sent holds it already.
+    assert marking["id"] not in [obj["id"] for obj in objects]
 
 
 # Failures

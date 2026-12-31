@@ -7,16 +7,31 @@ from automatio_client import (
     AutomatioTransportError,
     AutomatioUnreadablePageError,
 )
-from automatio_client.api_client import MAX_PICTURE_BYTES
+from automatio_client.api_client import MAX_BODY_BYTES
 from connectors_sdk import ApiClientError, ApiRateLimitError, ApiUnauthorizedError
-from tests_connector.fake_api import PICTURE_URL, PNG, page, reply, screenshot
+from tests_connector.fake_api import (
+    PICTURE_URL,
+    PNG,
+    SCREENSHOT_HOST,
+    page,
+    reply,
+    screenshot,
+)
 
 KEY = "CANARY-KEY"
 
 
+def build_client(screenshot_hosts) -> AutomatioClient:
+    return AutomatioClient(
+        base_url="https://automatio.test/",
+        api_key=KEY,
+        screenshot_hosts=screenshot_hosts,
+    )
+
+
 @pytest.fixture
 def client() -> AutomatioClient:
-    return AutomatioClient(base_url="https://automatio.test/", api_key=KEY)
+    return build_client([SCREENSHOT_HOST])
 
 
 def test_read_page(client, api):
@@ -58,6 +73,7 @@ def test_redirects_are_never_followed(client, api):
 
     assert len(api.options) == 3
     assert all(options["allow_redirects"] is False for options in api.options)
+    assert all(options["stream"] is True for options in api.options)
 
 
 def test_nothing_is_retried(client):
@@ -88,6 +104,7 @@ def test_an_http_error_holds_the_status_only(client, api, status, error):
     assert raised.value.response_body is None
     assert str(status) in str(raised.value)
     assert "CANARY" not in printed
+    assert api.read.raw.taken == 0
 
 
 @pytest.mark.parametrize(
@@ -129,6 +146,15 @@ def test_an_unexpected_answer_is_an_error_without_the_answer(client, api, answer
     assert "CANARY" not in "".join(traceback.format_exception(raised.value))
 
 
+def test_an_answer_that_is_too_large_is_not_read_to_the_end(client, api):
+    api.read = page(content="x" * (3 * MAX_BODY_BYTES))
+
+    with pytest.raises(ApiClientError, match="too large"):
+        client.read_page("https://example.com")
+
+    assert MAX_BODY_BYTES < api.read.raw.taken <= MAX_BODY_BYTES + 65536
+
+
 def test_malformed_json_is_an_error_without_the_answer(client, api):
     api.read = reply(content=b"{CANARY")
     api.read.headers["Content-Type"] = "application/json"
@@ -144,9 +170,10 @@ def test_malformed_json_is_an_error_without_the_answer(client, api):
     [
         (reply(404, content=b"CANARY"), "HTTP 404"),
         (reply(302, content=b""), "HTTP 302"),
-        (reply(content=b"<html>CANARY"), "not a PNG picture"),
-        (reply(content=b""), "not a PNG picture"),
-        (reply(content=PNG + b"0" * MAX_PICTURE_BYTES), "too large"),
+        (reply(content=b"<html>CANARY"), "not a whole PNG picture"),
+        (reply(content=b""), "not a whole PNG picture"),
+        (reply(content=PNG[:-20]), "not a whole PNG picture"),
+        (reply(content=PNG + b"0" * MAX_BODY_BYTES), "too large"),
         (requests.ConnectionError("CANARY"), "ConnectionError"),
     ],
 )
@@ -160,11 +187,38 @@ def test_a_picture_that_cannot_be_used_is_an_error(client, api, storage, reason)
     assert "CANARY" not in "".join(traceback.format_exception(raised.value))
 
 
-@pytest.mark.parametrize("url", ["http://storage.test/1.png", "file:///etc/passwd", ""])
-def test_a_picture_address_that_is_not_https_is_not_fetched(client, api, url):
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://{SCREENSHOT_HOST}/1.png",
+        f"https://{SCREENSHOT_HOST}:8443/1.png",
+        f"https://user:secret@{SCREENSHOT_HOST}/1.png",
+        f"https://{SCREENSHOT_HOST}@10.0.0.1/1.png",
+        f"https://10.0.0.1\\@{SCREENSHOT_HOST}/1.png",
+        f"https://{SCREENSHOT_HOST}.example.com/1.png",
+        "https://another.public.blob.vercel-storage.com/1.png",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://storage.example.com/1.png",
+        "https://[bad/1.png",
+        "file:///etc/passwd",
+        "",
+    ],
+)
+def test_only_the_storage_of_automatio_is_contacted(client, api, url):
     api.picture = screenshot(url)
 
-    with pytest.raises(ApiClientError):
+    with pytest.raises(ApiClientError, match="Picture download failed"):
         client.take_screenshot("https://example.com")
 
     assert len(api.calls) == 1
+
+
+def test_the_storage_host_can_be_changed(api):
+    client = build_client(["storage.example.com:8443"])
+
+    api.picture = screenshot("https://storage.example.com:8443/1.png")
+    assert client.take_screenshot("https://example.com") == PNG
+
+    api.picture = screenshot(PICTURE_URL)
+    with pytest.raises(ApiClientError, match="trusted host"):
+        client.take_screenshot("https://example.com")
