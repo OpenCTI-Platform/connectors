@@ -83,6 +83,7 @@ class OrchestratorReport(BaseOrchestrator):
                     subentities = await self.client_api.fetch_subentities(
                         entity_name="entity_id",
                         entity_id=report.id,
+                        collection_type="report",
                         subentity_types=self._filter_subentity_types(
                             subentity_types, report
                         ),
