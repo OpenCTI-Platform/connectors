@@ -359,3 +359,52 @@ class TestPaymentCardDescriptionPropagation:
         pc.set_description("Stolen card")
         pc.generate_stix_objects()
         assert pc.stix_main_object["x_opencti_description"] == "Stolen card"
+
+
+# --- Missing source dates ----------------------------------------------------
+
+
+class TestIndicatorWithoutSourceDate:
+    def test_yara_without_valid_from_is_generated_without_valid_until(self):
+        ind = Indicator(
+            name="Rule_X",
+            c_type="yara",
+            context="rule Rule_X { condition: true }",
+        )
+        ind.is_ioc = True
+        ind.set_valid_from(None)
+        ind.set_valid_until(None)
+        ind.generate_stix_objects()
+        assert "valid_until" not in ind.stix_main_object
+
+    def test_base_indicator_without_valid_from_is_generated(self):
+        ip = IPAddress(name="192.0.2.1", c_type="ipv4-addr")
+        ip.is_ioc = True
+        ip.generate_stix_objects()
+        assert "valid_until" not in ip.stix_main_object
+
+    def test_valid_until_after_valid_from_is_kept(self):
+        ind = Indicator(
+            name="Rule_X",
+            c_type="yara",
+            context="rule Rule_X { condition: true }",
+        )
+        ind.is_ioc = True
+        _arm_indicator(ind)
+        ind.set_valid_until(datetime(2030, 1, 1, tzinfo=timezone.utc))
+        ind.generate_stix_objects()
+        assert ind.stix_main_object.valid_until == datetime(
+            2030, 1, 1, tzinfo=timezone.utc
+        )
+
+    def test_valid_until_not_after_valid_from_is_dropped(self):
+        ind = Indicator(
+            name="Rule_X",
+            c_type="yara",
+            context="rule Rule_X { condition: true }",
+        )
+        ind.is_ioc = True
+        _arm_indicator(ind)
+        ind.set_valid_until(_VALID_FROM)
+        ind.generate_stix_objects()
+        assert "valid_until" not in ind.stix_main_object
