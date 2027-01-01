@@ -324,6 +324,7 @@ class DectraxConnector:
 
         telemetry_records: List[Dict[str, Any]] = []
         errors: List[str] = []
+        sources_succeeded = 0
 
         # 1. Query structured telemetry endpoint
         telemetry_url = f"{self.dectrax_api_url}{self.dectrax_telemetry_endpoint}"
@@ -348,6 +349,7 @@ class DectraxConnector:
                 raise ValueError(
                     f"Malformed telemetry JSON response format from {telemetry_url}"
                 )
+            sources_succeeded += 1
         except Exception as e:
             self.helper.connector_logger.error(
                 f"Could not reach telemetry endpoint {telemetry_url}: {e}",
@@ -383,6 +385,7 @@ class DectraxConnector:
                             "techniques": ["T1046", "T1110"],
                         }
                     )
+            sources_succeeded += 1
         except Exception as e:
             self.helper.connector_logger.error(
                 f"Could not reach EDL endpoint {edl_url}: {e}",
@@ -390,9 +393,15 @@ class DectraxConnector:
             )
             errors.append(f"EDL endpoint error: {e}")
 
-        if errors:
+        if sources_succeeded == 0:
             raise RuntimeError(
                 f"DECTRAX telemetry retrieval failure: {'; '.join(errors)}"
+            )
+
+        if errors:
+            self.helper.connector_logger.warning(
+                f"DECTRAX partial sync succeeded with degraded source(s): {'; '.join(errors)}",
+                {"errors": errors, "records_collected": len(telemetry_records)},
             )
 
         return telemetry_records

@@ -375,11 +375,74 @@ class TestHTTPFailureAndErrorHandling:
             connector.collect()
 
     @patch("requests.get")
-    def test_collect_malformed_json_raises(self, mock_get: MagicMock) -> None:
+    def test_collect_malformed_telemetry_with_healthy_edl_partial_succeeds(
+        self, mock_get: MagicMock
+    ) -> None:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.json.return_value = "invalid payload string"
+        mock_resp.text = ""
         mock_get.return_value = mock_resp
+
+        connector = DectraxConnector(
+            config=_base_config(), helper=MockConnectorHelper()
+        )
+        # EDL still returns HTTP 200 empty text -> partial sync succeeds (empty list)
+        assert connector.collect() == []
+
+    @patch("requests.get")
+    def test_collect_partial_telemetry_failure_returns_edl_records(
+        self, mock_get: MagicMock
+    ) -> None:
+        telemetry_resp = MagicMock()
+        telemetry_resp.raise_for_status.side_effect = requests.HTTPError(
+            "503 Service Unavailable"
+        )
+        edl_resp = MagicMock()
+        edl_resp.raise_for_status.return_value = None
+        edl_resp.text = "# comment\n198.51.100.42\n"
+        mock_get.side_effect = [telemetry_resp, edl_resp]
+
+        connector = DectraxConnector(
+            config=_base_config(), helper=MockConnectorHelper()
+        )
+        records = connector.collect()
+        assert len(records) == 1
+        assert records[0]["attacker_ip"] == "198.51.100.42"
+        assert records[0]["decoy_service"] == "EDL_INTERDICTION"
+
+    @patch("requests.get")
+    def test_collect_partial_edl_failure_returns_telemetry_records(
+        self, mock_get: MagicMock
+    ) -> None:
+        telemetry_resp = MagicMock()
+        telemetry_resp.raise_for_status.return_value = None
+        telemetry_resp.json.return_value = [
+            {"attacker_ip": "198.51.100.77", "decoy_service": "RDP", "dest_port": 3389}
+        ]
+        edl_resp = MagicMock()
+        edl_resp.raise_for_status.side_effect = requests.HTTPError(
+            "503 Service Unavailable"
+        )
+        mock_get.side_effect = [telemetry_resp, edl_resp]
+
+        connector = DectraxConnector(
+            config=_base_config(), helper=MockConnectorHelper()
+        )
+        records = connector.collect()
+        assert len(records) == 1
+        assert records[0]["attacker_ip"] == "198.51.100.77"
+
+    @patch("requests.get")
+    def test_collect_both_endpoints_malformed_or_failed_raises(
+        self, mock_get: MagicMock
+    ) -> None:
+        telemetry_resp = MagicMock()
+        telemetry_resp.status_code = 200
+        telemetry_resp.json.return_value = "invalid payload string"
+        edl_resp = MagicMock()
+        edl_resp.raise_for_status.side_effect = requests.HTTPError("502 Bad Gateway")
+        mock_get.side_effect = [telemetry_resp, edl_resp]
 
         connector = DectraxConnector(
             config=_base_config(), helper=MockConnectorHelper()
