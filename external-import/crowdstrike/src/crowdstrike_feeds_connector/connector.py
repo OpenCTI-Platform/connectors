@@ -91,6 +91,7 @@ class CrowdStrike:
 
         indicator_start_timestamp = self.config.crowdstrike.indicator_start_timestamp
         indicator_exclude_types = self.config.crowdstrike.indicator_exclude_types
+        indicator_include_actors = self.config.crowdstrike.indicator_include_actors
 
         default_x_opencti_score = self.config.crowdstrike.default_x_opencti_score
         indicator_low_score = self.config.crowdstrike.indicator_low_score
@@ -223,6 +224,7 @@ class CrowdStrike:
                 scopes=set(scopes),
                 attack_lookup=self.attack_lookup,
                 max_records_per_run=self.config.crowdstrike.indicator_max_records_per_run,
+                include_actors=indicator_include_actors,
             )
 
             indicator_importer = IndicatorImporter(indicator_importer_config)

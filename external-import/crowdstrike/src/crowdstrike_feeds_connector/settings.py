@@ -204,6 +204,16 @@ class CrowdstrikeConfig(BaseConfigModel):
         ],
         description="Comma-separated list of indicator types to exclude from import.",
     )
+    indicator_include_actors: ListFromString = Field(
+        default=[],
+        description=(
+            "Comma-separated list of actor names, as they appear in the 'actors' field "
+            "of CrowdStrike indicators (e.g., 'FANCYBEAR,WICKEDPANDA'). "
+            "When set, only indicators attributed to at least one of these actors are imported, "
+            "and indicators without an actor are excluded. Leave empty to import indicators of all actors. "
+            "Intrusion Set links still require the 'actor' scope."
+        ),
+    )
     indicator_ip_max_age: timedelta | None = Field(
         default=None,
         description=(
@@ -326,6 +336,12 @@ class CrowdstrikeConfig(BaseConfigModel):
                 f"The provided timestamp value '{value}' is in the future."
             )
         return value
+
+    @field_validator("indicator_include_actors", mode="after")
+    @classmethod
+    def drop_blank_actors(cls, value: list[str]) -> list[str]:
+        """Drop blank names: an empty name in the filter would match no indicator."""
+        return [actor for item in value if (actor := item.strip())]
 
     @field_validator("attack_version", mode="after")
     @classmethod

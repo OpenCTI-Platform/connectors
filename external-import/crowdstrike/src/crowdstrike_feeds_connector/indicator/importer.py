@@ -48,6 +48,7 @@ class IndicatorImporterConfig(NamedTuple):
     scopes: set[str]
     attack_lookup: Optional[AttackTechniqueLookup]
     max_records_per_run: Optional[int] = None
+    include_actors: Optional[List[str]] = None
 
 
 class IndicatorImporter(BaseImporter):
@@ -95,6 +96,7 @@ class IndicatorImporter(BaseImporter):
         self.create_indicators = config.create_indicators
         self.default_latest_timestamp = config.default_latest_timestamp
         self.exclude_types = config.exclude_types
+        self.include_actors = config.include_actors or []
         self.report_status = config.report_status
         self.report_type = config.report_type
         self.default_x_opencti_score = config.default_x_opencti_score
@@ -251,10 +253,20 @@ class IndicatorImporter(BaseImporter):
         marker (with its unique suffix) pins the resume cursor to the
         exact boundary indicator instead of all indicators that share
         the same second.
+
+        When ``include_actors`` is set, the ``actors:['A','B']`` clause
+        keeps only the indicators attributed to at least one of these
+        actors, so indicators without an actor are left out.
         """
         fql_filter = f"_marker:>='{marker}'"
         if self.exclude_types:
             fql_filter = f"{fql_filter}+type:!{self.exclude_types}"
+        if self.include_actors:
+            actors = ",".join(
+                "'{}'".format(actor.replace("\\", "\\\\").replace("'", "\\'"))
+                for actor in self.include_actors
+            )
+            fql_filter = f"{fql_filter}+actors:[{actors}]"
         return fql_filter
 
     def _paginated_query_indicators(
