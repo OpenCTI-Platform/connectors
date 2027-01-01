@@ -1,0 +1,28 @@
+{
+  "title": "Rogue22 Feed",
+  "slug": "rogue22-feed",
+  "description": "Rogue22 publishes live lists of the addresses attacking SSH, built from its own sensors and servers. This connector imports the current list into OpenCTI on a schedule (hourly by default): for each address an observable with Rogue22's confidence as its score, an indicator based on it, and the based-on relationship, all marked TLP:AMBER+STRICT. You choose how strict the list is: the minimum confidence (default 80), the minimum number of independent sensors that saw the address (default 3), how many days back to look, and a cap on the number of addresses per run, highest confidence first. The addresses are labelled ssh-bruteforce. For one address at a time, with the sighting, network, country and MITRE T1110, use the Rogue22 enrichment connector. Requires a Rogue22 API key with realtime data (https://rogue22.com). Rogue22 is a commercial service that is free for now: a free API key currently includes realtime data.",
+  "short_description": "Imports Rogue22's live list of SSH attacker addresses on a schedule: observable, indicator and relationship, filtered by confidence and sensor count, marked TLP:AMBER+STRICT.",
+  "logo": "external-import/rogue22-feed/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Adversary & Campaign Insights"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@rogue22.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://rogue22.com",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/rogue22-feed",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-rogue22-feed",
+  "container_type": "EXTERNAL_IMPORT"
+}

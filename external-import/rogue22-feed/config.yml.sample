@@ -1,0 +1,22 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe'
+  name: 'Rogue22 Feed' # optional (default: 'Rogue22 Feed')
+  scope: 'Indicator,IPv4-Addr,IPv6-Addr' # optional (default: 'Indicator,IPv4-Addr,IPv6-Addr')
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT1H' # optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+
+rogue22_feed:
+  api_base_url: 'https://api.rogue22.net/v1' # optional (default: 'https://api.rogue22.net/v1')
+  api_key: 'ChangeMe' # needs realtime data
+  window_days: 1 # optional, days back the list looks, 1 to 90 (default: 1)
+  min_attempts: 3 # optional, minimum login attempts (default: 3)
+  min_sensors: 3 # optional, minimum independent sensors that saw the address (default: 3)
+  min_confidence: 80 # optional, minimum Rogue22 confidence, 0 to 100 (default: 80)
+  max_indicators: 5000 # optional, most addresses per run, highest confidence first (default: 5000)
+  indicator_ttl_hours: 48 # optional, hours each indicator is valid, 1 to 720 (default: 48)
+  tlp_level: 'amber+strict' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'amber+strict')
