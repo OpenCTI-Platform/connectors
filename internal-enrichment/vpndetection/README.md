@@ -63,7 +63,7 @@ Each enrichment is one lookup of the address. It adds:
 - labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `isp-proxy`, `mobile-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on vpndetection.io
 - an `anonymization` Infrastructure for each VPN, relay or proxy provider named, which `consists-of` the address
 - the autonomous system (`belongs-to`) and the country (`located-at`)
-- a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the organization, the location and the hostname
+- a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the organization, the location, the hostname and the day of the lookup (UTC). The same answer on the same day adds no second note; on a later day it adds one with that day
 
 A detection the answer leaves out reads "Not checked" in the note and adds no label: it does not mean the address is clean. Private and reserved addresses and networks are skipped. A key past its quota is refused, so the enrichment fails rather than record less.
 

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -163,8 +164,29 @@ def test_transform_nothing(processor):
     assert processor.transform(None, build_message("45.83.91.1")) == []
 
 
-def test_note_id_is_stable(processor):
+def test_a_note_per_answer_and_day(processor):
+    # OpenCTI keeps one note per id, the first one sent: an answer that comes back
+    # on a later day must not fall onto the note of the day it was first given.
     message = build_message("45.83.91.1")
-    first = of_type(processor.transform(IPAnswer(**KEYLESS_VPN), message), Note)
-    second = of_type(processor.transform(IPAnswer(**KEYLESS_VPN), message), Note)
-    assert first[0].id == second[0].id
+    notes = {}
+
+    def look_up(day, hour, is_tor):
+        answer = IPAnswer(ip="45.83.91.1", is_tor=is_tor)
+        now = datetime(2026, 12, day, hour, tzinfo=timezone.utc)
+        with patch(
+            "connector.enrichment_processors.ip_processor.datetime", create=True
+        ) as clock:
+            clock.now.return_value = now
+            [note] = of_type(processor.transform(answer, message), Note)
+        notes.setdefault(note.to_stix2_object().id, note)
+
+    look_up(29, 12, True)
+    look_up(30, 12, False)
+    look_up(31, 1, True)
+    assert len(notes) == 3
+    newest = list(notes.values())[-1]
+    assert "| Tor | Yes |" in newest.content
+    assert "- **Looked up**: 2026-12-31" in newest.content
+    # The same answer later that day is the same note.
+    look_up(31, 23, True)
+    assert len(notes) == 3
