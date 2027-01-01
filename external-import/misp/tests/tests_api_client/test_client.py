@@ -22,6 +22,43 @@ _HTTP_200_JSON = (
 )
 
 
+@pytest.mark.parametrize("only_published", [True, False])
+def test_published_filter_is_sent_to_restsearch_only_when_enabled(only_published):
+    client = MISPClient(
+        url=HttpUrl("https://misp.example"), key="synthetic", timeout=1.0
+    )
+    client._pymisp = MagicMock()
+    client._pymisp.search.return_value = []
+    client._pymisp.build_complex_query.return_value = {}
+    options = {"published": True} if only_published else {}
+
+    assert (
+        list(
+            client.search_events(
+                date_field_filter="timestamp",
+                date_value_filter=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                datetime_attribute="timestamp",
+                keyword="",
+                included_tags=[],
+                excluded_tags=[],
+                included_org_creators=[],
+                excluded_org_creators=[],
+                enforce_warning_list=False,
+                with_attachments=False,
+                limit=100,
+                **options,
+            )
+        )
+        == []
+    )
+
+    params = client._pymisp.search.call_args.kwargs
+    if only_published:
+        assert params["published"] is True
+    else:
+        assert "published" not in params
+
+
 @contextmanager
 def _delayed_tcp_server(delay_seconds: float):
     """
