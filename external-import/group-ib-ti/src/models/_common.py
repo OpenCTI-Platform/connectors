@@ -194,6 +194,18 @@ class BaseEntity(StixPayloadUtils):
         if valid_until:
             self.valid_until = valid_until
 
+    def _indicator_valid_until(self) -> datetime | None:
+        """Return ``valid_until`` only when stix2 will accept it.
+
+        Without a ``valid_from``, stix2 sets it to the creation time of the
+        object, which is later than the default ``valid_until``, so stix2
+        rejects the indicator. Leave ``valid_until`` unset in that case (and
+        when it is not after ``valid_from``) so OpenCTI applies its own default.
+        """
+        if self.valid_from is None or self.valid_until <= self.valid_from:
+            return None
+        return self.valid_until
+
     def _generate_relationship(
         self, source_id: str, target_id: str, relation_type: str = "based-on"
     ) -> Any:
@@ -330,7 +342,7 @@ class _BaseIndicator(BaseEntity):
             description=self.description,
             pattern_type="stix",
             valid_from=self.valid_from,
-            valid_until=self.valid_until,
+            valid_until=self._indicator_valid_until(),
             pattern=self._create_pattern(self.name),
             created_by_ref=self.author.id,
             object_marking_refs=self.get_markings(),
