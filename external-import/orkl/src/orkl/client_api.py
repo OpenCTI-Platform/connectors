@@ -129,9 +129,9 @@ class OrklClient(BaseClientApi):
         # a third-party API we don't control, that signal alone is not trusted:
         # two guards defend against a misbehaving server (e.g. one that ignores
         # `offset` and serves a cached full page forever) -- a hard MAX_PAGES
-        # cap, and stall detection on repeated ids. Either tripping logs a
-        # warning and stops cleanly (never raises), so a partial run still
-        # sends what it collected rather than being silently truncated.
+        # cap, and stall detection on repeated ids. Either guard must fail
+        # the run: a normal return would let collect() advance its full-sync
+        # checkpoint even though the library walk was incomplete.
         for page_number in range(1, MAX_PAGES + 1):
             params = {
                 "limit": page_size,
@@ -152,7 +152,9 @@ class OrklClient(BaseClientApi):
                     "to avoid an unbounded request loop",
                     meta={"offset": offset, "pages_yielded": page_number - 1},
                 )
-                break
+                raise ApiClientError(
+                    "ORKL library entries pagination stalled; full sync is incomplete"
+                )
             previous_ids = current_ids
 
             yield entries
@@ -168,6 +170,9 @@ class OrklClient(BaseClientApi):
                 "loop (server may be misbehaving or the corpus may have grown "
                 "beyond this connector's expectations)",
                 meta={"max_pages": MAX_PAGES},
+            )
+            raise ApiClientError(
+                "ORKL library entries pagination hit the page cap; full sync is incomplete"
             )
 
     def get_library_version(self) -> int:

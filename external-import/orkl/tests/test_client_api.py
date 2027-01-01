@@ -238,7 +238,9 @@ class TestIterLibraryEntriesGuards:
 
         client_with_mocked_get._get.side_effect = fake_get
 
-        pages = list(client_with_mocked_get.iter_library_entries(page_size=100))
+        pages = []
+        with pytest.raises(ApiClientError, match="pagination hit the page cap"):
+            pages.extend(client_with_mocked_get.iter_library_entries(page_size=100))
 
         assert len(pages) == MAX_PAGES
         assert client_with_mocked_get._get.call_count == MAX_PAGES
@@ -251,10 +253,12 @@ class TestIterLibraryEntriesGuards:
         stalled_page = [{"id": str(i)} for i in range(100)]
         client_with_mocked_get._get.return_value = stalled_page
 
-        pages = list(client_with_mocked_get.iter_library_entries(page_size=100))
+        pages = []
+        with pytest.raises(ApiClientError, match="pagination stalled"):
+            pages.extend(client_with_mocked_get.iter_library_entries(page_size=100))
 
         # First occurrence is legitimately yielded; the repeat is detected
-        # and stops the generator before a third request is even made.
+        # and fails the generator before a third request is even made.
         assert len(pages) == 1
         assert pages[0] == stalled_page
         assert client_with_mocked_get._get.call_count == 2
