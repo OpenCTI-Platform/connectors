@@ -41,7 +41,7 @@ Values come from environment variables or from `config.yml` (see `config.yml.sam
 |----------------------|------------|---------|-------------|
 | `OPENCTI_URL` | `opencti.url` | | URL of the OpenCTI platform. Mandatory. |
 | `OPENCTI_TOKEN` | `opencti.token` | | API token. Mandatory. |
-| `CONNECTOR_ID` | `connector.id` | | Unique UUIDv4 of this connector instance. |
+| `CONNECTOR_ID` | `connector.id` | `6f1c2a7e-3b9d-4c58-9a41-2d7e5b0c8f13` | Unique UUIDv4 of this connector instance. |
 | `CONNECTOR_NAME` | `connector.name` | `NRD Lookup Table` | Name shown in OpenCTI. |
 | `CONNECTOR_SCOPE` | `connector.scope` | `Domain-Name,Hostname` | Entity types to enrich. |
 | `CONNECTOR_AUTO` | `connector.auto` | `false` | Enrich new observables automatically. |
@@ -67,11 +67,13 @@ python main.py
 
 ## Table files
 
-The tables are rebuilt about every hour. The connector loads them on the first enrichment and looks for a new version every 6 hours; a file is downloaded only when its checksum changed, and is verified against that checksum. If a refresh fails, the connector keeps using the copy it has.
+The tables are rebuilt about every hour. The connector loads them on the first enrichment and looks for a new version every 6 hours; a file is downloaded only when its checksum changed, and is verified against that checksum. The three files are replaced together. If a refresh fails, the connector keeps using the copy it has.
 
 The table files are published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). To check a list of domains outside OpenCTI, and for the accuracy figures, see <https://github.com/domainkits/nrd-lookup-table>.
 
 ## Troubleshooting
 
 - **The work ends with "The NRD Lookup Table is not available"**: the connector could not download the files. Check outbound HTTPS to `domainkits.com`. The next attempt is made 10 minutes after a failure.
+- **The work ends with "The daily download limit of the NRD Lookup Table is reached"**: table downloads are limited per IP address and day. A running connector stays well below the limit, but every restart downloads the three files again.
+- **The work ends with "The NRD Lookup Table files are not valid"**: the download was altered or incomplete. Check whether a proxy replaces the response of `domainkits.com`.
 - **A domain gets no label**: it is older than 60 days, it was registered after the current table was built, or its suffix is not covered. The table covers nearly 1,400 gTLDs and ccTLDs.

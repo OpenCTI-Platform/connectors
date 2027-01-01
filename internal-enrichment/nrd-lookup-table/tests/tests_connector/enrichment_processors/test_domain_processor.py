@@ -1,9 +1,17 @@
 """Tests of `DomainProcessor`."""
 
+from urllib.error import HTTPError
+
 import pytest
 from conftest import FakeServer, make_message, make_table
 from connector.enrichment_processors import DomainProcessor
-from connectors_sdk import ProviderApiConnectionError
+from connectors_sdk import (
+    ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiUnknownError,
+)
 from connectors_sdk.models import DomainName, Hostname
 from nrd_table import NrdTables
 
@@ -62,3 +70,40 @@ def test_unavailable_table_is_an_error(connector_settings, domain_message):
 
     with pytest.raises(ProviderApiConnectionError):
         processor.collect(domain_message)
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        (429, ProviderApiRateLimitError),
+        (503, ProviderApiServerError),
+        (403, ProviderApiUnknownError),
+    ],
+)
+def test_refused_download_is_reported_by_its_status(
+    connector_settings, domain_message, status, expected
+):
+    processor = make_processor(connector_settings, "fresh-shop.com")
+
+    def refuse(url: str) -> bytes:
+        raise HTTPError(url, status, "refused", None, None)
+
+    processor.tables._fetch = refuse
+
+    with pytest.raises(expected):
+        processor.collect(domain_message)
+
+
+@pytest.mark.parametrize("manifest", [b"<html>", b"{}", b"[]", b'{"sha256": "0"}'])
+def test_invalid_files_are_reported_as_an_invalid_response(
+    connector_settings, domain_message, manifest
+):
+    processor = make_processor(connector_settings, "fresh-shop.com")
+    server = processor.tables._fetch
+    processor.tables._fetch = lambda url: (
+        manifest if url.endswith(".json") else server(url)
+    )
+
+    for _ in range(2):  # the second call does not download again
+        with pytest.raises(ProviderApiInvalidResponseError):
+            processor.collect(domain_message)

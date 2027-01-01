@@ -13,7 +13,8 @@ USER_AGENT = "opencti-connector-nrd-lookup-table/1.0"
 WINDOWS = (7, 30, 60)
 REFRESH_SECONDS = 6 * 3600
 RETRY_SECONDS = 600
-DOWNLOAD_ERRORS = (OSError, HTTPException, ValueError, KeyError)
+CONNECTION_ERRORS = (OSError, HTTPException)
+DOWNLOAD_ERRORS = (*CONNECTION_ERRORS, ValueError, KeyError, TypeError)
 
 _MASK = 0xFFFFFFFFFFFFFFFF
 _extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
@@ -80,9 +81,17 @@ def _cells(layer: dict, digest: int) -> list[int]:
 
 
 def load_table(raw: bytes) -> tuple[dict, memoryview]:
-    """Split a table file into its JSON header line and its data, without a copy."""
+    """Split a table file into its JSON header line and its data, without a copy.
+
+    Raises:
+        ValueError: If the data is shorter or longer than the two layers.
+    """
     end = raw.index(b"\n")
-    return json.loads(raw[:end]), memoryview(raw)[end + 1 :]
+    header, body = json.loads(raw[:end]), memoryview(raw)[end + 1 :]
+    expected = header["layer1"]["cells"] + (header["layer2"]["cells"] + 7) // 8
+    if len(body) != expected:
+        raise ValueError(f"table data has {len(body)} bytes instead of {expected}")
+    return header, body
 
 
 def in_table(domain: str, table: tuple[dict, memoryview]) -> bool:
@@ -102,22 +111,27 @@ def in_table(domain: str, table: tuple[dict, memoryview]) -> bool:
 
 
 class NrdTables:
-    """The three table files, kept in memory and checked for a new version."""
+    """The three table files, kept in memory and checked for a new version.
+
+    They are replaced together, so the windows always come from the same refresh.
+    """
 
     def __init__(self, fetch=http_get) -> None:
-        self.error: str | None = None
+        self.error: Exception | None = None
         self._fetch = fetch
         self._files: dict[int, tuple[dict, memoryview]] = {}
-        self._checksums: dict[int, str] = {}
+        self._latest: dict[int, tuple[str, tuple[dict, memoryview]]] = {}
         self._due = 0.0
 
     def window(self, domain: str) -> int | None:
         """Return 7, 30 or 60, the narrowest window that lists the domain, or `None`.
 
-        Raises:
-            OSError: If the files cannot be downloaded and there is no earlier copy.
+        Without an earlier copy of the files, the error of the last download is
+        raised: one of `DOWNLOAD_ERRORS`.
         """
         self._refresh()
+        # A wider window includes the narrower ones, so a match has to be in the
+        # wider tables too.
         match = None
         for days in reversed(WINDOWS):
             if not in_table(domain, self._files[days]):
@@ -131,22 +145,22 @@ class NrdTables:
             try:
                 for days in WINDOWS:
                     self._download(days)
+                self._files = {days: self._latest[days][1] for days in WINDOWS}
                 self.error = None
                 self._due = now + REFRESH_SECONDS
             except DOWNLOAD_ERRORS as err:
-                self.error = str(err)
-                complete = len(self._files) == len(WINDOWS)
-                self._due = now + (REFRESH_SECONDS if complete else RETRY_SECONDS)
-        if len(self._files) < len(WINDOWS):
-            raise OSError(self.error or "the tables are not downloaded yet")
+                self.error = err.with_traceback(None)
+                self._due = now + (REFRESH_SECONDS if self._files else RETRY_SECONDS)
+        if self.error and not self._files:
+            raise self.error.with_traceback(None)
 
     def _download(self, days: int) -> None:
+        """Put the latest version of a table aside, unless it is already there."""
         url = f"{BASE_URL}/NRDS-{days}d"
         checksum = json.loads(self._fetch(f"{url}.json"))["sha256"]
-        if self._checksums.get(days) == checksum:
+        if days in self._latest and self._latest[days][0] == checksum:
             return
         raw = self._fetch(f"{url}.bin")
         if hashlib.sha256(raw).hexdigest() != checksum:
             raise ValueError(f"checksum mismatch on the {days}-day table")
-        self._files[days] = load_table(raw)
-        self._checksums[days] = checksum
+        self._latest[days] = checksum, load_table(raw)

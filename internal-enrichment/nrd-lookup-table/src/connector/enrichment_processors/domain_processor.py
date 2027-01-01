@@ -1,13 +1,40 @@
 """Label domain names and hostnames that were registered recently."""
 
+from urllib.error import HTTPError
+
 from connector.settings import ConnectorSettings
 from connectors_sdk import (
     BaseEnrichmentProcessor,
     EnrichmentMessage,
     ProviderApiConnectionError,
+    ProviderApiError,
+    ProviderApiInvalidResponseError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiUnknownError,
 )
 from connectors_sdk.models import BaseIdentifiedObject, DomainName, Hostname
-from nrd_table import DOWNLOAD_ERRORS, NrdTables, registered_domain
+from nrd_table import (
+    CONNECTION_ERRORS,
+    DOWNLOAD_ERRORS,
+    NrdTables,
+    registered_domain,
+)
+
+
+def to_provider_error(err: Exception) -> ProviderApiError:
+    """Pick the standard error for a failed download of the tables."""
+    if isinstance(err, HTTPError):
+        if err.code == 429:
+            return ProviderApiRateLimitError(
+                "The daily download limit of the NRD Lookup Table is reached"
+            )
+        if err.code >= 500:
+            return ProviderApiServerError("The NRD Lookup Table server failed")
+        return ProviderApiUnknownError("The NRD Lookup Table download was refused")
+    if isinstance(err, CONNECTION_ERRORS):
+        return ProviderApiConnectionError("The NRD Lookup Table is not available")
+    return ProviderApiInvalidResponseError("The NRD Lookup Table files are not valid")
 
 
 class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
@@ -22,7 +49,7 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         """Return the window the domain was registered in: 7, 30, 60 or `None`.
 
         Raises:
-            ProviderApiConnectionError: If the tables cannot be downloaded.
+            ProviderApiError: If the tables cannot be downloaded or are not valid.
         """
         domain = registered_domain(message.stix_entity.value)
         if not domain:
@@ -30,13 +57,11 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         try:
             days = self.tables.window(domain)
         except DOWNLOAD_ERRORS as err:
-            raise ProviderApiConnectionError(
-                "The NRD Lookup Table is not available"
-            ) from err
+            raise to_provider_error(err) from err
         if self.tables.error:
             self.logger.warning(
                 "Table refresh failed, using the previous copy",
-                meta={"error": self.tables.error},
+                meta={"error": str(self.tables.error)},
             )
         return days
 

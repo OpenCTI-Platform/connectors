@@ -78,7 +78,33 @@ def test_previous_copy_is_used_when_a_refresh_fails():
     tables._due = 0
 
     assert tables.window("a.com") == 7
-    assert tables.error == "unreachable"
+    assert str(tables.error) == "unreachable"
+
+
+def test_the_three_files_are_replaced_together():
+    server = three_tables("old.com", "old.com", "old.com")
+    unreachable = set()
+
+    def fetch(url: str) -> bytes:
+        if url.rsplit("/", 1)[1] in unreachable:
+            raise OSError("unreachable")
+        return server(url)
+
+    tables = NrdTables(fetch=fetch)
+    tables.window("old.com")
+    server.tables = three_tables("new.com", "new.com", "new.com").tables
+    unreachable.add("NRDS-60d.bin")
+    tables._due = 0
+
+    assert tables.window("old.com") == 7
+    assert tables.window("new.com") is None
+
+    unreachable.clear()
+    tables._due = 0
+
+    assert tables.window("new.com") == 7
+    assert tables.error is None
+    assert bin_downloads(server) == 6
 
 
 def test_failure_without_a_copy_is_not_retried_at_once():
@@ -102,5 +128,18 @@ def test_checksum_mismatch_is_rejected():
         data = server(url)
         return data + b"x" if url.endswith(".bin") else data
 
-    with pytest.raises(OSError, match="checksum"):
+    with pytest.raises(ValueError, match="checksum"):
         NrdTables(fetch=tampered).window("a.com")
+
+
+@pytest.mark.parametrize("change", [lambda raw: raw[:-1], lambda raw: raw + b"x"])
+def test_table_of_the_wrong_length_does_not_replace_the_copy(change):
+    server = three_tables("a.com", "a.com", "a.com")
+    tables = NrdTables(fetch=server)
+    tables.window("a.com")
+
+    server.tables[7] = change(make_table("b.com"))
+    tables._due = 0
+
+    assert tables.window("a.com") == 7
+    assert isinstance(tables.error, ValueError)
