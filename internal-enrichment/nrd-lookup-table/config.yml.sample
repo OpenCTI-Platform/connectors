@@ -1,0 +1,12 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_ENRICHMENT'
+  id: 'ChangeMe'
+  name: 'NRD Lookup Table' # optional (default: 'NRD Lookup Table')
+  scope: 'Domain-Name,Hostname' # optional (default: 'Domain-Name,Hostname')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional, enable/disable auto-enrichment (default: false)
+  max_tlp: 'red' # optional (default: 'red'), the lookup runs inside the connector
