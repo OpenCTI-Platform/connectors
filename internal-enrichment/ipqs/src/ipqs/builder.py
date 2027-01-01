@@ -12,6 +12,7 @@ from stix2 import (
     IPv4Address,
     Relationship,
 )
+from stix2.exceptions import InvalidValueError
 
 from .constants import RiskColor, RiskCriticality, to_bool
 
@@ -247,18 +248,31 @@ class IPQSBuilder:
 
         object_marking_refs = self._get_object_marking_refs()
 
-        indicator = Indicator(
-            id=indicator_id,
-            created_by_ref=self.author,
-            name=indicator_name,
-            description=description,
-            confidence=self.helper.connect_confidence_level,
-            pattern=pattern,
-            pattern_type="stix",
-            custom_properties=custom_properties,
-            labels=indicator_labels,
-            object_marking_refs=object_marking_refs,
-        )
+        try:
+            indicator = Indicator(
+                id=indicator_id,
+                created_by_ref=self.author,
+                name=indicator_name,
+                description=description,
+                confidence=self.helper.connect_confidence_level,
+                pattern=pattern,
+                pattern_type="stix",
+                custom_properties=custom_properties,
+                labels=indicator_labels,
+                object_marking_refs=object_marking_refs,
+            )
+        except InvalidValueError as error:
+            # stix2 validates the pattern, including the format of a hash
+            # value, and InvalidValueError is not a ValueError. Skip only
+            # this indicator so the rest of the enrichment is still sent.
+            meta = {"indicator_id": indicator_id, "pattern": log_pattern}
+            if not sensitive:
+                # The stix2 message quotes the rejected value.
+                meta["error"] = str(error)
+            self.helper.connector_logger.warning(
+                "[IPQS] Invalid STIX indicator, skipping it", meta=meta
+            )
+            return
         relationship = Relationship(
             id=StixCoreRelationship.generate_id(
                 "based-on",

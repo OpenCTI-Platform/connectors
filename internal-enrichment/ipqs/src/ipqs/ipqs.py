@@ -27,8 +27,19 @@ from .constants import (
 
 
 def _stix_quote(value: str) -> str:
-    """Escape a value for inclusion in a single-quoted STIX pattern literal."""
-    return (value or "").replace("\\", "\\\\").replace("'", "\\'")
+    """Escape a value for inclusion in a single-quoted STIX pattern literal.
+
+    The backslash is escaped first, otherwise the backslash added in front of
+    a quote would be escaped again and the quote would end the literal. CR and
+    LF are replaced with a space so the pattern stays on a single line.
+    """
+    return (
+        (value or "")
+        .replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
 
 
 _DEFAULT_FILE_SCORE = 50
@@ -693,7 +704,7 @@ class IPQSConnector:
 
         file_sha256 = flat_response.get("file_hash")
         if file_sha256:
-            pattern = f"[file:hashes.'SHA-256' = '{file_sha256}']"
+            pattern = f"[file:hashes.'SHA-256' = '{_stix_quote(str(file_sha256))}']"
             labels = builder.malware_file_detection(detected)
             builder.create_indicator_based_on(
                 labels,
