@@ -801,6 +801,15 @@ def test_deduplicate_and_import_windows():
     )
 
 
+def test_window_accepts_missing_claims_and_rejects_malformed_claims():
+    connector = make_connector()
+    now = datetime(2026, 2, 10, tzinfo=timezone.utc)
+
+    assert connector._window(now, {}) == (now - timedelta(days=7), now)
+    with pytest.raises(ValueError, match=r"Invalid RansomLook claims state.*NoneType"):
+        connector._window(now, {"claims": None})
+
+
 def test_revision_ledger_advances_changed_content_and_replays_stably():
     connector = make_connector()
     observed = datetime(2026, 8, 1, tzinfo=timezone.utc)
@@ -913,10 +922,14 @@ def test_retry_compaction_marks_claim_cursor_unsafe_for_pending_claim_overflow(s
         "a": {
             "status": "pending",
             "first_failed_at": "2026-01-01T00:00:00Z",
+            "discovered": "2026-01-01T00:00:00Z",
+            "start": "2026-01-01",
         },
         "b": {
             "status": "pending",
             "first_failed_at": "2026-01-02T00:00:00Z",
+            "discovered": "2026-01-02T00:00:00Z",
+            "start": "2026-01-02",
         },
         "c": {
             "status": "blocked",
@@ -1608,6 +1621,24 @@ def test_process_message_without_data_advances_state_without_empty_work():
     connector.helper.api.work.to_processed.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "state", [{"enrichment": {}}, {"claims": None}, {"claims": []}]
+)
+def test_process_message_rejects_invalid_loaded_claims(state):
+    connector = make_connector()
+    connector._load_state = MagicMock(return_value=state)
+    connector.client.get_posts = MagicMock()
+
+    claims_type = type(state.get("claims")).__name__
+    with pytest.raises(
+        ValueError, match=f"Invalid RansomLook claims state.*{claims_type}"
+    ):
+        connector.process_message()
+
+    connector.client.get_posts.assert_not_called()
+    connector.helper.set_state.assert_not_called()
+
+
 def test_process_message_retains_claim_cursor_when_retry_overflows():
     connector = make_connector()
     connector._collect_cycle = MagicMock(return_value=CollectionCycle([], [], {}))
@@ -1947,6 +1978,15 @@ def test_run_and_terminate_delegates_to_sdk_scheduler():
         message_callback=connector.process_message,
         duration_period=3600.0,
     )
+
+
+def test_empty_delivery_does_not_create_work():
+    connector = make_connector()
+
+    with pytest.raises(ValueError, match="contains no objects"):
+        connector._deliver_objects([], "empty")
+
+    connector.helper.api.work.initiate_work.assert_not_called()
 
 
 def test_large_logical_delivery_uses_bounded_helper_sends_and_fails_atomically():
@@ -3115,7 +3155,7 @@ def test_deferred_window_state_is_bounded_retried_and_resolved():
     assert connector._next_deferred_windows(first, resolved_cycle, now) == {}
 
 
-def test_deferred_window_children_inherit_parent_attempts_and_date_keys():
+def test_deferred_window_children_track_their_own_attempts_and_date_keys():
     connector = make_connector(max_claim_retries=3)
     now = datetime(2026, 1, 3, tzinfo=timezone.utc)
     parent_key = connector._deferred_window_key(
@@ -3147,7 +3187,7 @@ def test_deferred_window_children_inherit_parent_attempts_and_date_keys():
     assert parent_key not in result
     assert result[child_key]["start"] == "2026-01-01"
     assert result[child_key]["end"] == "2026-01-01"
-    assert result[child_key]["attempts"] == 2
+    assert result[child_key]["attempts"] == 1
 
 
 def test_route_registry_prunes_invalid_old_and_excess_entries():
