@@ -1,6 +1,7 @@
 """Enrich IPv4 and IPv6 addresses with VPNDetection."""
 
 import ipaddress
+from datetime import datetime, timezone
 
 import requests
 from connector.settings import ConnectorSettings
@@ -233,7 +234,11 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         return [country, self._relationship(RelationshipType.LOCATED_AT, ip, country)]
 
     def _build_note(self, data: IPAnswer, ip: IPV4Address | IPV6Address) -> Note:
-        """A note with every detection: yes, no, or not checked when the answer left it out."""
+        """A note with every detection: yes, no, or not checked when the answer left it out.
+
+        The note's id comes from its text, so the day of the lookup is part of it:
+        an answer that comes back on a later day gets a note of its own.
+        """
         rows = [
             "| Detection | Answer | Provider | Confidence | Last seen |",
             "|---|---|---|---|---|",
@@ -280,9 +285,9 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             )
             facts.append(("Location", place))
         facts.append(("Hostname", data.hostname))
+        facts.append(("Looked up", datetime.now(timezone.utc).date().isoformat()))
         facts_lines = [f"- **{title}**: {value}" for title, value in facts if value]
-        if facts_lines:
-            lines += [""] + facts_lines
+        lines += [""] + facts_lines
         return Note(
             abstract=f"VPNDetection lookup of {data.ip}",
             content="\n".join(lines),
