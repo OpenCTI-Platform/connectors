@@ -1,8 +1,8 @@
 {
-  "title": "FIRST EPSS Bulk",
+  "title": "FIRST EPSS Bulk (Deprecated)",
   "slug": "first-epss-bulk",
-  "description": "FIRST EPSS (Exploit Prediction Scoring System) is a data-driven effort for estimating the likelihood that a software vulnerability will be exploited in the wild. The EPSS model produces a probability score between 0 and 1, helping organizations prioritize vulnerability remediation based on actual exploitation likelihood.\n\nThis connector performs a bulk import of EPSS scores for all CVEs from the FIRST EPSS dataset and updates the corresponding Vulnerability objects in OpenCTI with their current EPSS score and percentile.",
-  "short_description": "Bulk imports EPSS (Exploit Prediction Scoring System) scores from FIRST for all CVEs and updates the corresponding Vulnerability objects in OpenCTI with exploitation likelihood scores.",
+  "description": "DEPRECATED: This connector is deprecated and will be removed in a future release. Use the FIRST EPSS internal-enrichment connector instead.\n\nFIRST EPSS (Exploit Prediction Scoring System) is a data-driven effort for estimating the likelihood that a software vulnerability will be exploited in the wild. The EPSS model produces a probability score between 0 and 1, helping organizations prioritize vulnerability remediation based on actual exploitation likelihood.\n\nThis connector performs a bulk import of EPSS scores for all CVEs from the FIRST EPSS dataset and updates the corresponding Vulnerability objects in OpenCTI with their current EPSS score and percentile.",
+  "short_description": "DEPRECATED, use the FIRST EPSS enrichment connector. Bulk imports EPSS (Exploit Prediction Scoring System) scores from FIRST for all CVEs and updates the corresponding Vulnerability objects in OpenCTI with exploitation likelihood scores.",
   "logo": "external-import/first-epss-bulk/__metadata__/logo.png",
   "use_cases": [
     "Vulnerability & Exploit Awareness"

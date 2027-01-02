@@ -3,6 +3,7 @@
 import sys
 from datetime import datetime
 
+from deprecation_notice import log_deprecation
 from pycti import OpenCTIConnectorHelper
 from pytz import UTC
 
@@ -21,6 +22,7 @@ class FirstEPSSConnector:
         # Load configuration file and connection helper
         self.config = ConfigConnector()
         self.helper = OpenCTIConnectorHelper(self.config.load, playbook_compatible=True)
+        log_deprecation(self.helper.connector_logger)
         self.client = ConnectorClient(self.helper, self.config)
         self.converter_to_stix = ConverterToStix(self.helper)
 
@@ -96,6 +98,7 @@ class FirstEPSSConnector:
 
     def process_message(self) -> None:
         """Get the current state and check if connector is already running"""
+        log_deprecation(self.helper.connector_logger)
         try:
             now_utc = datetime.now(UTC)
             connector_start_timestamp = int(now_utc.timestamp())

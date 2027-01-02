@@ -1,4 +1,9 @@
-# OpenCTI FIRST EPSS Connector
+# OpenCTI FIRST EPSS Connector (Deprecated)
+
+> [!CAUTION]
+> **This connector is DEPRECATED.** It will be removed in a future release.
+> Migrate to **[first-epss](../../internal-enrichment/first-epss)** (internal enrichment).
+> See the [deprecation notice](#deprecation-notice) and [DEPRECATION.md](./DEPRECATION.md).
 
 | Status | Date | Comment |
 |--------|------|---------|
@@ -10,8 +15,9 @@ The FIRST EPSS connector imports EPSS (Exploit Prediction Scoring System) scores
 
 ## Table of Contents
 
-- [OpenCTI FIRST EPSS Connector](#opencti-first-epss-connector)
+- [OpenCTI FIRST EPSS Connector (Deprecated)](#opencti-first-epss-connector-deprecated)
   - [Table of Contents](#table-of-contents)
+  - [Deprecation notice](#deprecation-notice)
   - [Introduction](#introduction)
   - [Installation](#installation)
     - [Requirements](#requirements)
@@ -26,6 +32,15 @@ The FIRST EPSS connector imports EPSS (Exploit Prediction Scoring System) scores
   - [Behavior](#behavior)
   - [Debugging](#debugging)
   - [Additional information](#additional-information)
+
+## Deprecation notice
+
+This connector is deprecated and will be removed in a future release. The
+removal date will be announced in advance. Until then it keeps running and
+logs a `[DEPRECATED]` warning at startup and at every run.
+
+Use the [FIRST EPSS internal-enrichment connector](../../internal-enrichment/first-epss)
+instead. Migration steps are in [DEPRECATION.md](./DEPRECATION.md).
 
 ## Introduction
 
