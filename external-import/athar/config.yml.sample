@@ -1,0 +1,15 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe' # a UUIDv4
+  name: 'Athar' # optional (default: 'Athar')
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'P1D' # optional, ISO-8601 interval between two runs (default: 'P1D')
+
+athar:
+  git_ref: 'main' # optional, branch, tag or commit of Athar-HQ/Athar (default: 'main')
+  categories: 'c2,malware-panel,phishing-kit,offensive-tool' # optional
+  import_attack_patterns: true # optional (default: true)
+  tlp_level: 'clear' # optional (default: 'clear')

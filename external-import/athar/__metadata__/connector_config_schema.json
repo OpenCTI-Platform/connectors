@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/athar_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Athar",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "Indicator"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "P1D",
+      "description": "Time to wait between two runs, as an ISO 8601 duration.",
+      "format": "duration",
+      "type": "string"
+    },
+    "ATHAR_GIT_REF": {
+      "default": "main",
+      "description": "Branch, tag or commit of Athar-HQ/Athar to import rules from. Set a commit SHA to freeze the rules.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "ATHAR_CATEGORIES": {
+      "default": [
+        "c2",
+        "malware-panel",
+        "phishing-kit",
+        "offensive-tool"
+      ],
+      "description": "Rule categories to import, comma-separated. Possible values: c2, offensive-tool, phishing-kit, malware-panel, remote-access, ai-infrastructure, network-appliance, ics, iot, cms, web-server, database.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ATHAR_IMPORT_ATTACK_PATTERNS": {
+      "default": true,
+      "description": "Link indicators to the ATT&CK techniques tagged on their rule.",
+      "type": "boolean"
+    },
+    "ATHAR_TLP_LEVEL": {
+      "description": "TLP marking applied to every imported object.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "clear"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN"
+  ],
+  "additionalProperties": true
+}
