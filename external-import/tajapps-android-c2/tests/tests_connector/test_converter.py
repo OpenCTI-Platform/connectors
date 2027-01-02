@@ -317,3 +317,67 @@ def test_a_bad_port_or_type_is_refused():
         stix_pattern("ipv4_port", "192.0.2.1:http")
     with pytest.raises(ValueError):
         stix_pattern("asn", "AS1")
+
+
+COPEC = {"slug": "copec", "name": "Copec", "country": "CL", "sector": "energy"}
+WALLET = {"slug": "trust-wallet", "name": "Trust Wallet", "country": ""}
+EVIDENCE = "https://tajapps.com/research/samples/" + APK + ".html"
+
+
+@pytest.mark.parametrize("source", ["free", "real-time"])
+def test_the_brand_a_fake_app_copies_is_named_with_its_proof(source):
+    changes = {"impersonates": [COPEC, WALLET], "evidence_url": EVIDENCE}
+    if source == "free":
+        indicator = FeedIndicator.from_free_feed(free_row(**changes))
+    else:
+        indicator = FeedIndicator.from_real_time(real_time_row(**changes))
+    converted = only(convert(indicator), Indicator)
+
+    assert "pretends to be Copec (Chile), Trust Wallet." in converted.description
+    (reference,) = converted.external_references
+    assert reference.url == EVIDENCE
+    assert "Copec (Chile)" in reference.description
+    assert converted.to_stix2_object()
+
+
+@pytest.mark.parametrize("brands", [None, [], [{"slug": "x"}], ["copec"]])
+def test_a_row_without_a_proven_brand_is_unchanged(brands):
+    row = free_row(impersonates=brands, evidence_url=None)
+    converted = only(convert(FeedIndicator.from_free_feed(row)), Indicator)
+    before = only(convert(FeedIndicator.from_free_feed(free_row())), Indicator)
+
+    assert converted.description == before.description
+    assert not converted.external_references
+
+
+def test_a_withdrawn_indicator_names_no_brand():
+    row = real_time_row(revoked=True, impersonates=[COPEC], evidence_url=EVIDENCE)
+    converted = only(convert(FeedIndicator.from_real_time(row)), Indicator)
+
+    assert "Copec" not in converted.description
+    assert not converted.external_references
+
+
+BAZAAR = "https://bazaar.abuse.ch/sample/" + APK + "/"
+
+
+@pytest.mark.parametrize("source", ["free", "real-time"])
+def test_an_apk_links_to_its_file_on_malwarebazaar(source):
+    changes = {"value": APK, "malwarebazaar": BAZAAR}
+    if source == "free":
+        row = free_row(**{**changes, "type": "sha256", "class": "payload"})
+        indicator = FeedIndicator.from_free_feed(row)
+    else:
+        changes |= {"value_type": "sha256", "indicator_class": "payload"}
+        indicator = FeedIndicator.from_real_time(real_time_row(**changes))
+    converted = only(convert(indicator), Indicator)
+
+    (reference,) = converted.external_references
+    assert reference.url == BAZAAR
+    assert converted.to_stix2_object()
+
+
+def test_a_server_gets_no_malwarebazaar_link():
+    indicator = FeedIndicator.from_free_feed(free_row(malwarebazaar=BAZAAR))
+
+    assert not only(convert(indicator), Indicator).external_references
