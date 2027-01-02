@@ -327,17 +327,16 @@ class ReportHub:
             return None
 
     def _import_reports(self, headers, report_ids, failed):
-        """Import reports. Returns the ones imported with all their files and
-        the ones to retry as {report id: attempts}."""
+        """Import reports. Returns the finished ones as {report id: whether all
+        files were attached} and the ones to retry as {report id: attempts}."""
         lang = self._downloader_config["language"]
-        complete = set()
+        done = {}
         failed = dict(failed)
         for report_id in report_ids:
             has_all_files = self._import_report(headers, report_id, lang)
             if has_all_files is not None:
                 failed.pop(report_id, None)
-                if has_all_files:
-                    complete.add(report_id)
+                done[report_id] = has_all_files
                 continue
             failed[report_id] = failed.get(report_id, 0) + 1
             if failed[report_id] > MAX_REPORT_RETRIES:
@@ -346,7 +345,9 @@ class ReportHub:
                     meta={"report_id": report_id, "retries": MAX_REPORT_RETRIES},
                 )
                 del failed[report_id]
-        return complete, failed
+                # finished too: it is tried again only if RST Cloud changes it
+                done[report_id] = True
+        return done, failed
 
     @staticmethod
     def _api_error(ex, status):
@@ -415,6 +416,8 @@ class ReportHub:
         imported = state.get("imported_reports", {})
         if not isinstance(imported, dict):
             imported = dict.fromkeys(imported)
+        # imported, but a file was missing
+        incomplete = state.get("incomplete_reports", [])
         failed = state.get("failed_reports", {})
         headers = {
             "User-Agent": "opencti_rst_report_hub",
@@ -450,25 +453,34 @@ class ReportHub:
         # reports which failed in the previous runs, of any day
         retries = [item for item in failed if item not in new_ids]
         attempted = retries + new_ids
-        complete, failed = self._import_reports(headers, attempted, failed)
+        done, failed = self._import_reports(headers, attempted, failed)
 
         # Without a hash, a report is imported again the next day: the API did not
-        # return a hash, the import failed or a file was missing
+        # return a hash or the import failed
         imported = {item: imported.get(item) for item in hashes}
         for item in attempted:
             if item in imported:
-                imported[item] = hashes[item] if item in complete else None
+                imported[item] = hashes[item] if item in done else None
+        incomplete = [
+            item for item in hashes if not done.get(item, item not in incomplete)
+        ]
 
         if import_date_parsed < today:
             # next time start downloading the next day
             import_date = (import_date_parsed + timedelta(days=1)).strftime("%Y%m%d")
             # the list of the next day has the reports changed today too
-            imported = {item: value for item, value in imported.items() if value}
+            imported = {
+                item: value
+                for item, value in imported.items()
+                if value and item not in incomplete
+            }
+            incomplete = []
         # saved after the import, an interrupted run is repeated
         self.helper.set_state(
             {
                 "import_date": import_date,
                 "imported_reports": imported,
+                "incomplete_reports": incomplete,
                 "failed_reports": failed,
             }
         )

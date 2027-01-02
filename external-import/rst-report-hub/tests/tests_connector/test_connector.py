@@ -7,13 +7,22 @@ import pytest
 import requests
 from connector import ConnectorSettings, ReportHub
 from connector.connector import MAX_REPORT_RETRIES
-from connectors_sdk import ProviderApiError
+from connectors_sdk import (
+    ProviderApiAuthenticationError,
+    ProviderApiAuthorizationError,
+    ProviderApiConnectionError,
+    ProviderApiError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+    ProviderApiUnknownError,
+)
 
 TODAY = datetime.now().strftime("%Y%m%d")
 YESTERDAY = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
 
 
-def bundle(report_id):
+def bundle(report_id, objects=()):
     now = "2026-12-31T00:00:00.000Z"
     author = "identity--7b82b010-b1c0-4dae-981f-7756374a17df"
     return {
@@ -29,20 +38,26 @@ def bundle(report_id):
                 "name": report_id,
                 "published": now,
                 "labels": ["keep_me", "drop-me"],
-                "object_refs": [author],
-            }
+                "object_refs": [author, *(item["id"] for item in objects)],
+            },
+            *objects,
         ],
     }
 
 
 class FakeApi:
     """RST Cloud API: `broken` maps (report id, format) to a status code,
-    `hashes` maps a report id to its content hash."""
+    `hashes` maps a report id to its content hash, `objects` are added to the
+    STIX bundle of every report."""
 
-    def __init__(self, reports, broken=None, hashes=None):
+    def __init__(
+        self, reports, broken=None, hashes=None, objects=(), empty_files=False
+    ):
         self.reports = reports
         self.hashes = hashes or {}
         self.broken = broken or {}
+        self.objects = objects
+        self.empty_files = empty_files
         self.calls = []
 
     def __call__(self, url, headers, params, timeout, proxies):
@@ -66,7 +81,9 @@ class FakeApi:
             response.status_code = self.broken[(report_id, file_format)]
             response._content = b"{}"
         elif file_format == "stix":
-            response._content = json.dumps(bundle(report_id)).encode()
+            response._content = json.dumps(bundle(report_id, self.objects)).encode()
+        elif self.empty_files:
+            response._content = b""
         else:
             response._content = f"{report_id} {file_format}".encode()
         return response
@@ -167,6 +184,7 @@ def test_failed_report_of_a_past_day_is_retried(make):
     assert store["state"] == {
         "import_date": TODAY,
         "imported_reports": {},
+        "incomplete_reports": [],
         "failed_reports": {"b": 1},
     }
 
@@ -298,6 +316,43 @@ def test_report_with_a_missing_file_is_imported_again_the_next_day(make, status)
     assert store["state"]["imported_reports"] == {"a": "1"}
 
 
+def test_correction_of_a_report_with_a_missing_file_is_imported(make):
+    """The correction is imported on the next run, not only on the next day."""
+    api = FakeApi(["a"], {("a", "pdf"): 404}, {"a": "1"})
+    connector, helper, store = make(api, {"import_date": TODAY})
+    connector._fetch_and_process_data()
+    connector._fetch_and_process_data()
+    assert len(sent_reports(helper)) == 1
+    assert store["state"]["incomplete_reports"] == ["a"]
+
+    api.hashes["a"] = "2"
+    api.broken = {}
+    connector._fetch_and_process_data()
+    connector._fetch_and_process_data()
+    assert len(sent_reports(helper)) == 2
+    assert store["state"]["imported_reports"] == {"a": "2"}
+    assert store["state"]["incomplete_reports"] == []
+
+
+def test_exhausted_report_is_tried_again_only_if_it_changes(make):
+    api = FakeApi(["a"], {("a", "stix"): 500}, {"a": "1"})
+    state = {"import_date": YESTERDAY, "failed_reports": {"a": MAX_REPORT_RETRIES}}
+    connector, helper, store = make(api, state)
+    connector._fetch_and_process_data()
+    assert store["state"]["import_date"] == TODAY
+    assert store["state"]["failed_reports"] == {}
+
+    # still in the list of the next day
+    api.calls.clear()
+    connector._fetch_and_process_data()
+    assert ("a", "stix") not in api.calls
+
+    api.hashes["a"] = "2"
+    api.broken = {}
+    connector._fetch_and_process_data()
+    assert len(sent_reports(helper)) == 1
+
+
 def test_hash_is_saved_only_after_the_import(make):
     api = FakeApi(["a"], {("a", "stix"): 500}, {"a": "1"})
     connector, helper, store = make(api, {"import_date": TODAY})
@@ -347,3 +402,183 @@ def test_proxy(make, proxy, expected):
     connector, _, _ = make(api, proxy=proxy)
     connector._fetch_and_process_data()
     assert api.proxies == expected
+
+
+def stix_id(object_type, number):
+    return f"{object_type}--7b82b010-b1c0-4dae-981f-{number:012d}"
+
+
+def indicator(number, observable_type, pattern):
+    return {
+        "type": "indicator",
+        "spec_version": "2.1",
+        "id": stix_id("indicator", number),
+        "created": "2026-12-31T00:00:00.000Z",
+        "modified": "2026-12-31T00:00:00.000Z",
+        "valid_from": "2026-12-31T00:00:00Z",
+        "pattern_type": "stix",
+        "pattern": pattern,
+        "labels": ["c2"],
+        "x_opencti_score": 50,
+        "x_opencti_main_observable_type": observable_type,
+    }
+
+
+def attack_pattern(number, **extra):
+    return {
+        "type": "attack-pattern",
+        "spec_version": "2.1",
+        "id": stix_id("attack-pattern", number),
+        "created": "2026-12-31T00:00:00.000Z",
+        "modified": "2026-12-31T00:00:00.000Z",
+        "name": f"TTP {number}",
+        **extra,
+    }
+
+
+def relationship(number, relationship_type, source, target):
+    return {
+        "type": "relationship",
+        "spec_version": "2.1",
+        "id": stix_id("relationship", number),
+        "created": "2026-12-31T00:00:00.000Z",
+        "modified": "2026-12-31T00:00:00.000Z",
+        "relationship_type": relationship_type,
+        "source_ref": source["id"],
+        "target_ref": target["id"],
+    }
+
+
+def sent_objects(helper):
+    """The objects of the only bundle sent, as {id: object}."""
+    helper.send_stix2_bundle.assert_called_once()
+    content = json.loads(helper.send_stix2_bundle.call_args.kwargs["bundle"])
+    return {item["id"]: item for item in content["objects"]}
+
+
+@pytest.mark.parametrize(
+    "observable_type, pattern, expected",
+    [
+        ("IPv4-Addr", "[ipv4-addr:value = '192.0.2.1']", {"value": "192.0.2.1"}),
+        ("Domain-Name", "[domain-name:value = 'a.test']", {"value": "a.test"}),
+        ("Url", "[url:value = 'http://a.test/x']", {"value": "http://a.test/x"}),
+        ("Email-Addr", "[email-addr:value = 'a@a.test']", {"value": "a@a.test"}),
+        (
+            "StixFile",
+            f"[file:hashes.MD5 = '{'a' * 32}' OR file:hashes.'SHA-256' = '{'b' * 64}']",
+            {"hashes": {"MD5": "a" * 32, "SHA-256": "b" * 64}},
+        ),
+    ],
+)
+def test_observables_are_created(make, observable_type, pattern, expected):
+    source = indicator(1, observable_type, pattern)
+    connector, helper, _ = make(
+        FakeApi(["r"], objects=[source]), create_observables=True
+    )
+    connector._fetch_and_process_data()
+
+    objects = sent_objects(helper)
+    (based_on,) = [item for item in objects.values() if item["type"] == "relationship"]
+    assert based_on["relationship_type"] == "based-on"
+    assert based_on["source_ref"] == source["id"]
+    observable = objects[based_on["target_ref"]]
+    assert {key: observable[key] for key in expected} == expected
+    assert observable["x_opencti_score"] == 50
+    assert observable["x_opencti_labels"] == ["c2"]
+    (report,) = [item for item in objects.values() if item["type"] == "report"]
+    assert {based_on["id"], observable["id"], source["id"]} <= set(
+        report["object_refs"]
+    )
+
+
+def test_indicator_without_supported_observable_is_kept(make):
+    source = indicator(1, "Mutex", "[mutex:name = 'x']")
+    connector, helper, _ = make(
+        FakeApi(["r"], objects=[source]), create_observables=True
+    )
+    connector._fetch_and_process_data()
+    objects = sent_objects(helper)
+    assert source["id"] in objects
+    assert {item["type"] for item in objects.values()} == {"report", "indicator"}
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_detection_flag(make, flag):
+    source = indicator(1, "Domain-Name", "[domain-name:value = 'a.test']")
+    connector, helper, _ = make(
+        FakeApi(["r"], objects=[source]), set_detection_flag=flag
+    )
+    connector._fetch_and_process_data()
+    sent = sent_objects(helper)[source["id"]]
+    assert sent.get("x_opencti_detection", False) is flag
+
+
+def test_related_to_relationships_can_be_removed(make):
+    first, second = attack_pattern(1), attack_pattern(2)
+    related = relationship(1, "related-to", first, second)
+    uses = relationship(2, "uses", first, second)
+    api = FakeApi(["r"], objects=[first, second, related, uses])
+    connector, helper, _ = make(api, create_related_to=False)
+    connector._fetch_and_process_data()
+    objects = sent_objects(helper)
+    assert related["id"] not in objects
+    assert uses["id"] in objects
+    (report,) = [item for item in objects.values() if item["type"] == "report"]
+    assert related["id"] not in report["object_refs"]
+    assert uses["id"] in report["object_refs"]
+
+
+def test_custom_ttps_can_be_removed(make):
+    custom = attack_pattern(1)
+    known = attack_pattern(2, x_mitre_id="T1566")
+    source = indicator(1, "Domain-Name", "[domain-name:value = 'a.test']")
+    to_custom = relationship(1, "indicates", source, custom)
+    to_known = relationship(2, "indicates", source, known)
+    api = FakeApi(["r"], objects=[custom, known, source, to_custom, to_known])
+    connector, helper, _ = make(api, create_custom_ttps=False)
+    connector._fetch_and_process_data()
+    objects = sent_objects(helper)
+    assert custom["id"] not in objects
+    assert to_custom["id"] not in objects
+    assert {known["id"], source["id"], to_known["id"]} <= set(objects)
+    (report,) = [item for item in objects.values() if item["type"] == "report"]
+    assert custom["id"] not in report["object_refs"]
+
+
+def test_empty_file_is_not_attached(make):
+    connector, helper, _ = make(FakeApi(["r"], empty_files=True))
+    connector._fetch_and_process_data()
+    assert "x_opencti_files" not in sent_reports(helper)[0]
+
+
+def test_invalid_label_is_skipped(make):
+    connector, helper, _ = make(
+        FakeApi(["r"]), report_labels_disabled="Not Valid,,drop-me"
+    )
+    connector._fetch_and_process_data()
+    assert sent_reports(helper)[0]["labels"] == ["keep_me"]
+    helper.connector_logger.warning.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "error, status, expected",
+    [
+        (requests.exceptions.HTTPError(), 401, ProviderApiAuthenticationError),
+        (requests.exceptions.HTTPError(), 403, ProviderApiAuthorizationError),
+        (requests.exceptions.HTTPError(), 429, ProviderApiRateLimitError),
+        (requests.exceptions.HTTPError(), 503, ProviderApiServerError),
+        (requests.exceptions.HTTPError(), 400, ProviderApiUnknownError),
+        (requests.exceptions.ReadTimeout(), None, ProviderApiTimeoutError),
+        (requests.exceptions.ConnectionError(), None, ProviderApiConnectionError),
+    ],
+)
+def test_api_error_tells_the_reason(error, status, expected):
+    assert ReportHub._api_error(error, status) is expected
+
+
+def test_run_schedules_the_import(make):
+    connector, helper, _ = make(FakeApi([]))
+    connector.run()
+    helper.schedule_process.assert_called_once_with(
+        message_callback=connector._fetch_and_process_data, duration_period=300
+    )
