@@ -104,6 +104,8 @@ graph LR
 | Delivery site or URL       | Indicator, label `malware-delivery`, phase *initial-access* |
 | APK                        | Indicator on the SHA-256, label `malware-payload` |
 | Family, when identified    | Malware (family) |
+| Brand the fake app copies, when proven | In the description, with its country, and an external reference to the page with the pictures and the proof |
+| APK file on MalwareBazaar, once it is there | External reference on the indicator of the APK |
 | Targeted countries         | Country, with the names of OpenCTI's own list. A country that is already in the platform is not modified |
 | Confidence                 | Score of the indicator and of the observable |
 

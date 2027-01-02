@@ -157,6 +157,7 @@ class StixConverter:
             labels=[LABELS[indicator.indicator_class]],
             author=self.author,
             markings=[self._marking(indicator)],
+            external_references=_references(indicator),
         )
 
     def _observable(self, indicator: FeedIndicator) -> Any:
@@ -328,12 +329,48 @@ def _host(indicator: FeedIndicator) -> str:
     return indicator.value
 
 
+def _brand_names(indicator: FeedIndicator) -> str:
+    """The brands with their countries: "Copec (Chile), SMBC (Japan)"."""
+    names = []
+    for brand in indicator.brands:
+        country = country_name(brand.country) if brand.country else None
+        names.append(f"{brand.name} ({country})" if country else brand.name)
+    return ", ".join(names)
+
+
+def _references(indicator: FeedIndicator) -> list[ExternalReference] | None:
+    """The proof of the copied brand, and the APK file on MalwareBazaar."""
+    if indicator.status == "withdrawn":
+        return None
+    references = []
+    if indicator.brands and indicator.evidence_url:
+        references.append(
+            ExternalReference(
+                source_name="TajApps Android C2 Feed: brand evidence",
+                description=f"The fake app pretends to be {_brand_names(indicator)}.",
+                url=indicator.evidence_url,
+            )
+        )
+    # A network indicator can name the APK's page too: only the APK itself gets it.
+    if indicator.indicator_class == "payload" and indicator.malwarebazaar_url:
+        references.append(
+            ExternalReference(
+                source_name="MalwareBazaar",
+                description="The APK file on MalwareBazaar.",
+                url=indicator.malwarebazaar_url,
+            )
+        )
+    return references or None
+
+
 def _description(indicator: FeedIndicator) -> str:
     """Say what it is, and whether it can be used for blocking."""
     if indicator.status == "withdrawn":
         return "Withdrawn by TAJ APPS. Do not use it for detection or blocking."
     family = f" ({indicator.family})" if indicator.family else ""
     text = DESCRIPTIONS[indicator.indicator_class].format(family=family)
+    if indicator.brands:
+        text += f" The fake app pretends to be {_brand_names(indicator)}."
     if indicator.first_seen:
         text += f" First seen on {indicator.first_seen:%Y-%m-%d}."
     if indicator.status == "dead":
