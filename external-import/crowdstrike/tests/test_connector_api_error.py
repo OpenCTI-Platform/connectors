@@ -4,11 +4,13 @@ from unittest.mock import MagicMock
 import pytest
 from crowdstrike_feeds_connector.actor.importer import ActorImporter
 from crowdstrike_feeds_connector.connector import CrowdStrike
+from crowdstrike_feeds_connector.indicator.importer import IndicatorImporter
 from crowdstrike_feeds_connector.malware.importer import MalwareImporter
 from crowdstrike_feeds_connector.report.importer import ReportImporter
 from crowdstrike_feeds_connector.vulnerability.importer import VulnerabilityImporter
 from crowdstrike_feeds_services.client.actors import ActorsAPI
 from crowdstrike_feeds_services.client.base_api import BaseCrowdstrikeClient
+from crowdstrike_feeds_services.client.indicators import IndicatorsAPI
 from crowdstrike_feeds_services.client.malware import MalwareAPI
 from crowdstrike_feeds_services.client.reports import ReportsAPI
 from crowdstrike_feeds_services.client.vulnerabilities import VulnerabilitiesAPI
@@ -95,6 +97,7 @@ class _UnauthorizedIntel:
     "importer_cls, api_attr, api_cls",
     [
         (ActorImporter, "actors_api_cs", ActorsAPI),
+        (IndicatorImporter, "indicators_api_cs", IndicatorsAPI),
         (MalwareImporter, "malware_api_cs", MalwareAPI),
         (ReportImporter, "reports_api_cs", ReportsAPI),
         (VulnerabilityImporter, "vulnerabilities_api_cs", VulnerabilitiesAPI),
@@ -110,6 +113,8 @@ def test_paginated_importers_raise_api_error(importer_cls, api_attr, api_cls):
     importer.default_latest_timestamp = 0
     importer.include_types = None
     importer.target_industries = None
+    importer.exclude_types = []
+    importer.report_fetcher = MagicMock()
     setattr(importer, api_attr, api)
 
     with pytest.raises(CrowdStrikeAPIError, match=r"^Unauthorized \(401\)$"):
