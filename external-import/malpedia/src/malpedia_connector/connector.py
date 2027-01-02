@@ -26,12 +26,27 @@ from malpedia_services.constants import (
 )
 from pycti import OpenCTIConnectorHelper
 from pydantic.v1 import ValidationError
+from stix2.exceptions import InvalidValueError
 
 # At startup, the API key check retries longer than a normal request, in case
 # Malpedia or the network is briefly down. The wait between two retries is
 # backoff_factor * 2^(n-1) seconds, at most 120: here 0, 30, 60, 120, 120.
 API_KEY_CHECK_MAX_RETRIES = 5
 API_KEY_CHECK_BACKOFF_FACTOR = 15
+
+
+def _sha256_pattern(sample_hash: str) -> str:
+    """Build the STIX pattern that matches a SHA-256.
+
+    stix2 escapes the value, backslashes first and single quotes second. A raw
+    value placed between single quotes gives an invalid pattern, or a pattern
+    that matches another value, when it holds one of them.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path("file:hashes.'SHA-256'"),
+        stix2.StringConstant(sample_hash),
+    )
+    return f"[{comparison}]"
 
 
 class MalpediaConnector:
@@ -413,7 +428,7 @@ class MalpediaConnector:
                 if sample["sha256"] == "" or len(sample["sha256"]) != 64:
                     continue
                 sample_hash = sample["sha256"].lower()
-                pattern_hash = "[file:hashes.'SHA-256' = '" + sample_hash + "']"
+                pattern_hash = _sha256_pattern(sample_hash)
                 stix_observable_id = None
                 if self.config.malpedia.create_observables:
                     self.helper.connector_logger.info(
@@ -478,6 +493,14 @@ class MalpediaConnector:
                             )
                         )
                         self.stix_relationships.append(indicator_to_malware)
+                    except InvalidValueError as e:
+                        # stix2 rejects the hash in the pattern: skip only this indicator.
+                        self.helper.metric.inc("error_count")
+                        self.helper.connector_logger.warning(
+                            "[SAMPLE] Indicator rejected by stix2, skipping it",
+                            {"pattern": pattern_hash, "error": str(e)},
+                        )
+                        continue
                     except Exception as e:
                         self.helper.metric.inc("error_count")
                         self.helper.connector_logger.error(
