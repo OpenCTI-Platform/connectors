@@ -214,8 +214,6 @@ class DnsTwistConnector:
                             description = (
                                 description + "\n" + f"- **MX_RECORDS**: {mx_record}"
                             )
-                            stix_objects.append(mx_object)
-                            stix_objects.append(mx_relation_object)
                 domain_object = DomainName(
                     type="domain-name",
                     value=item.get("domain"),
