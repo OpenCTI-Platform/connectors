@@ -5,9 +5,11 @@ from datetime import timedelta
 from unittest.mock import MagicMock, PropertyMock
 
 import stix2
-from pycti import Identity
+from pycti import Identity, Indicator
 from virustotal.processors.file import FileProcessor
+from virustotal.processors.hostname import HostnameProcessor
 from virustotal.processors.ip_address import IPProcessor
+from virustotal.processors.url import URLProcessor
 from virustotal.virustotal import VirusTotalConnector
 
 
@@ -346,4 +348,71 @@ class TestFileEnrichWithoutSha256(unittest.TestCase):
         self.connector.helper.connector_logger.warning.assert_called_once_with(
             "[VirusTotal] No valid hash available, indicator not created",
             meta={"hash": " " + "a" * 64},
+        )
+
+
+class TestIndicatorPatternEscaping(unittest.TestCase):
+    """The observable value is escaped in the pattern given to the builder."""
+
+    def setUp(self):
+        self.connector = _make_connector()
+        self.connector.domain_add_relationships = False
+        self.connector.ip_add_relationships = False
+
+    def _pattern(self, processor_class, entity_type: str, value: str) -> str:
+        processor = processor_class(
+            self.connector,
+            [],
+            {"id": "x"},
+            {"entity_type": entity_type, "observable_value": value},
+            False,
+        )
+        builder = MagicMock()
+        processor._enrich(builder, {"data": {"attributes": {}}})
+        builder.create_indicator_based_on.assert_called_once()
+        return builder.create_indicator_based_on.call_args.args[1]
+
+    def _assert_accepted_by_stix2(self, pattern: str, expected: str) -> None:
+        self.assertEqual(pattern, expected)
+        # stix2 parses the pattern and raises InvalidValueError when it is invalid.
+        indicator = stix2.Indicator(
+            id=Indicator.generate_id(pattern), pattern=pattern, pattern_type="stix"
+        )
+        self.assertEqual(indicator.pattern, expected)
+
+    def test_url_with_quote_and_backslash(self):
+        pattern = self._pattern(URLProcessor, "Url", r"https://example.com/a'b\c")
+        self._assert_accepted_by_stix2(
+            pattern, r"[url:value = 'https://example.com/a\'b\\c']"
+        )
+
+    def test_domain_name_with_quote_and_backslash(self):
+        pattern = self._pattern(HostnameProcessor, "Domain-Name", r"bad'exa\mple.com")
+        self._assert_accepted_by_stix2(
+            pattern, r"[domain-name:value = 'bad\'exa\\mple.com']"
+        )
+
+    def test_ipv4_addr_with_quote_and_backslash(self):
+        pattern = self._pattern(IPProcessor, "IPv4-Addr", r"1.2.3.4'\x")
+        self._assert_accepted_by_stix2(pattern, r"[ipv4-addr:value = '1.2.3.4\'\\x']")
+
+    def test_backslash_before_quote(self):
+        pattern = self._pattern(URLProcessor, "Url", r"https://example.com/a\'b")
+        self._assert_accepted_by_stix2(
+            pattern, r"[url:value = 'https://example.com/a\\\'b']"
+        )
+
+    def test_plain_values_keep_their_pattern(self):
+        """The pattern, and so the Indicator ID, of a plain value is unchanged."""
+        self.assertEqual(
+            self._pattern(URLProcessor, "Url", "https://example.com/a?b=c"),
+            "[url:value = 'https://example.com/a?b=c']",
+        )
+        self.assertEqual(
+            self._pattern(HostnameProcessor, "Domain-Name", "example.com"),
+            "[domain-name:value = 'example.com']",
+        )
+        self.assertEqual(
+            self._pattern(IPProcessor, "IPv4-Addr", "1.2.3.4"),
+            "[ipv4-addr:value = '1.2.3.4']",
         )

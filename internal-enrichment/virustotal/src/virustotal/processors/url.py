@@ -52,7 +52,7 @@ class URLProcessor(EntityProcessor):
         if not self.is_indicator:
             builder.create_indicator_based_on(
                 self.connector.url_indicator_config,
-                f"""[url:value = '{self.opencti_entity["observable_value"]}']""",
+                self._observable_pattern("url:value"),
             )
 
         builder.create_notes()
