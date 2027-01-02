@@ -1,3 +1,4 @@
+import logging
 from typing import Dict, Generator
 
 from censys_enrichment.errors import EntityHasNoUsableHashError
@@ -8,6 +9,10 @@ from censys_platform import (
     SearchQueryInputBody,
     V3GlobaldataSearchQueryResponse,
 )
+
+# httpx logs every request URL at INFO, and the Censys SDK sends the organisation
+# id in the query string: keep it out of the connector log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class Client:
@@ -68,7 +73,11 @@ class Client:
                 search_query_input_body=search_query
             )
             if res.result.result:
-                for hit in res.result.result.hits:
+                for hit in (
+                    res.result.result.hits
+                    if isinstance(res.result.result.hits, list)
+                    else []
+                ):
                     if hit.certificate_v1:
                         yield hit.certificate_v1.resource
 
@@ -89,7 +98,11 @@ class Client:
                 search_query_input_body=search_query
             )
             if res.result.result:
-                for hit in res.result.result.hits:
+                for hit in (
+                    res.result.result.hits
+                    if isinstance(res.result.result.hits, list)
+                    else []
+                ):
                     if hit.host_v1:
                         yield hit.host_v1.resource
 
@@ -112,6 +125,10 @@ class Client:
                 search_query_input_body=search_query
             )
             if res.result.result:
-                for hit in res.result.result.hits:
+                for hit in (
+                    res.result.result.hits
+                    if isinstance(res.result.result.hits, list)
+                    else []
+                ):
                     if hit.certificate_v1:
                         yield hit.certificate_v1.resource
