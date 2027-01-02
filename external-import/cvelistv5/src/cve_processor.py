@@ -117,8 +117,10 @@ class CVEProcessor:
             return []
 
         external_references = self._extract_external_references(cna)
-        labels = self._extract_labels(cna)
+        cwe_ids = self._extract_cwe_ids(cna, adp_containers)
         custom_properties = self._extract_cvss_properties(cna, adp_containers)
+        if cwe_ids:
+            custom_properties["x_opencti_cwe"] = cwe_ids
 
         vulnerability = stix2.Vulnerability(
             id=Vulnerability.generate_id(cve_id),
@@ -129,7 +131,7 @@ class CVEProcessor:
             external_references=external_references or None,
             created_by_ref=self.author["id"],
             custom_properties=custom_properties,
-            labels=labels or None,
+            labels=cwe_ids or None,
             allow_custom=True,
         )
         stix_objects: list[Any] = [self.author, vulnerability]
@@ -423,27 +425,28 @@ class CVEProcessor:
             references.append(stix2.ExternalReference(source_name=source_name, url=url))
         return references
 
-    @staticmethod
-    def _extract_labels(cna: dict[str, Any]) -> list[str]:
-        labels: list[str] = []
-        seen: set[str] = set()
-        for problem_type in cna.get("problemTypes") or []:
-            for entry in problem_type.get("descriptions") or []:
-                cwe_id = entry.get("cweId")
-                description = entry.get("description") or ""
-                if not cwe_id:
-                    match = CWE_PATTERN.search(description)
-                    if match:
-                        cwe_id = match.group(0)
-                if cwe_id and cwe_id not in seen:
-                    seen.add(cwe_id)
-                    labels.append(cwe_id)
-                if description:
-                    clean = CWE_PATTERN.sub("", description).strip(" :-")
-                    if clean and clean not in seen:
-                        seen.add(clean)
-                        labels.append(clean)
-        return labels
+    @classmethod
+    def _extract_cwe_ids(
+        cls,
+        cna: dict[str, Any],
+        adp_containers: list[dict[str, Any]],
+    ) -> list[str]:
+        """Return the distinct CWE ids of the problem types.
+
+        The ids of the CNA come first: like the CVSS metrics, the ones of an ADP
+        are only used when the CNA gives none. The rest of a description is left
+        out: many CNAs write a whole sentence there, not a reusable label.
+        """
+        for container in (cna, *adp_containers):
+            cwe_ids: list[str] = []
+            for problem_type in container.get("problemTypes") or []:
+                for entry in problem_type.get("descriptions") or []:
+                    if entry.get("cweId"):
+                        cwe_ids.append(entry["cweId"])
+                    cwe_ids += CWE_PATTERN.findall(entry.get("description") or "")
+            if cwe_ids:
+                return list(dict.fromkeys(cwe_ids))
+        return []
 
     @classmethod
     def _extract_cvss_properties(
