@@ -72,6 +72,7 @@ _SDK_LOGGER_CLASSES = {
     "BaseEnrichmentProcessor",
     "ExternalImportConnector",
     "ExternalImportConnectorState",
+    "HuntApiClient",
     "InternalEnrichmentConnector",
     "SpamhausClient",
 }

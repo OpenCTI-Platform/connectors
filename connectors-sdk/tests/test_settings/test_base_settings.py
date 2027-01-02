@@ -16,6 +16,8 @@ from connectors_sdk.settings.base_settings import (
     BaseInternalEnrichmentConnectorSettings,
     BaseInternalExportFileConnectorConfig,
     BaseInternalExportFileConnectorSettings,
+    BaseInternalHuntConnectorConfig,
+    BaseInternalHuntConnectorSettings,
     BaseInternalImportFileConnectorConfig,
     BaseInternalImportFileConnectorSettings,
     BaseStreamConnectorConfig,
@@ -780,6 +782,16 @@ PER_TYPE_SETTINGS = [
         "CONNECTOR_AUTO",
         {},
         id="internal-import-file",
+    ),
+    # This config adds no field of its own: `CONNECTOR_TYPE` is the type-specific
+    # variable checked.
+    pytest.param(
+        BaseInternalHuntConnectorSettings,
+        BaseInternalHuntConnectorConfig,
+        "INTERNAL_HUNT",
+        "CONNECTOR_TYPE",
+        {},
+        id="internal-hunt",
     ),
 ]
 
