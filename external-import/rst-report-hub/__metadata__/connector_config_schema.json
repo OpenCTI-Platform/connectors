@@ -17,12 +17,15 @@
       "writeOnly": true
     },
     "CONNECTOR_NAME": {
-      "default": "RstReportHub",
+      "default": "RST Report Hub",
       "description": "The name of the connector.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
-      "default": [],
+      "default": [
+        "application/json",
+        "application/pdf"
+      ],
       "description": "The scope of the connector.",
       "items": {
         "type": "string"
@@ -47,14 +50,14 @@
       "type": "string"
     },
     "CONNECTOR_DURATION_PERIOD": {
-      "default": "PT1H",
+      "default": "PT5M",
       "description": "The period of time to await between two runs of the connector.",
       "format": "duration",
       "type": "string"
     },
     "RST_REPORT_HUB_BASE_URL": {
       "default": "https://api.rstcloud.net/v1",
-      "description": "RST Report Hub Base URL. By default, use https://api.rstcloud.net/v1. In some cases, you may want to use a local API endpoint.",
+      "description": "RST Cloud API base URL. In some cases, you may want to use a local API endpoint.",
       "type": "string"
     },
     "RST_REPORT_HUB_API_KEY": {
@@ -66,22 +69,34 @@
     "RST_REPORT_HUB_CONNECTION_TIMEOUT": {
       "default": 30,
       "description": "Connection timeout to the API in seconds.",
+      "exclusiveMinimum": 0,
       "type": "integer"
     },
     "RST_REPORT_HUB_READ_TIMEOUT": {
       "default": 60,
-      "description": "Read timeout for each feed in seconds.",
+      "description": "Read timeout of one API request in seconds.",
+      "exclusiveMinimum": 0,
       "type": "integer"
     },
     "RST_REPORT_HUB_RETRY_DELAY": {
       "default": 30,
       "description": "How long to wait in seconds before next attempt to connect to the API.",
+      "minimum": 0,
       "type": "integer"
     },
     "RST_REPORT_HUB_RETRY_ATTEMPTS": {
       "default": 5,
-      "description": "Download retry count (number of attempts).",
+      "description": "How many times to try to get the list of reports, including the first try.",
+      "minimum": 1,
       "type": "integer"
+    },
+    "RST_REPORT_HUB_PROXY": {
+      "default": null,
+      "description": "Proxy URL for the requests to RST Cloud only. When empty, the standard `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables are used.",
+      "examples": [
+        "http://proxy.example.com:8080"
+      ],
+      "type": "string"
     },
     "RST_REPORT_HUB_IMPORT_START_DATE": {
       "default": "",
@@ -89,13 +104,14 @@
       "type": "string"
     },
     "RST_REPORT_HUB_FETCH_INTERVAL": {
-      "default": 300,
-      "description": "Fetch interval in seconds.",
+      "default": null,
+      "deprecated": true,
+      "description": "Use CONNECTOR_DURATION_PERIOD instead.",
       "type": "integer"
     },
     "RST_REPORT_HUB_LANGUAGE": {
       "default": "eng",
-      "description": "Language of the RST Report Hub content. Reach out to support@rstcloud.net if you want to update this parameter.",
+      "description": "Language of the RST Report Hub content. Reach out to support@rstcloud.com if you want to update this parameter.",
       "type": "string"
     },
     "RST_REPORT_HUB_CREATE_OBSERVABLES": {
@@ -123,9 +139,19 @@
       "description": "Whether indicators from reports should be set for detection or not.",
       "type": "boolean"
     },
+    "RST_REPORT_HUB_REPORT_FILES": {
+      "default": [
+        "pdf"
+      ],
+      "description": "Versions of the report to attach: `pdf`, `md` (Markdown), or both as `pdf,md`. A missing file is skipped with a log message.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "RST_REPORT_HUB_NO_FILE_TRIGGER_IMPORT": {
       "default": true,
-      "description": "Whether the PDF attached to imported reports should not trigger file import connectors. Set to false to trigger them.",
+      "description": "Whether the files attached to imported reports should not trigger file import connectors. Set to false to trigger them.",
       "type": "boolean"
     }
   },

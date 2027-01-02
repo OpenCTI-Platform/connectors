@@ -1,12 +1,15 @@
 from datetime import timedelta
+from typing import Any
 
 from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from dateutil.parser import parse
+from pydantic import Field, SecretStr, field_validator
 
 
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
@@ -21,15 +24,15 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     )
     name: str = Field(
         description="The name of the connector.",
-        default="RstReportHub",
+        default="RST Report Hub",
     )
     scope: ListFromString = Field(
         description="The scope of the connector.",
-        default=[],
+        default=["application/json", "application/pdf"],
     )
     duration_period: timedelta = Field(
         description="The period of time to await between two runs of the connector.",
-        default=timedelta(hours=1),
+        default=timedelta(minutes=5),
     )
 
 
@@ -40,38 +43,54 @@ class RstReportHubConfig(BaseConfigModel):
 
     base_url: str = Field(
         default="https://api.rstcloud.net/v1",
-        description="RST Report Hub Base URL. By default, use https://api.rstcloud.net/v1. In some cases, you may want to use a local API endpoint.",
+        description="RST Cloud API base URL. In some cases, you may want to use a local API endpoint.",
     )
     api_key: SecretStr = Field(
         description="Your API Key for accessing RST Cloud.",
     )
     connection_timeout: int = Field(
         default=30,
+        gt=0,
         description="Connection timeout to the API in seconds.",
     )
     read_timeout: int = Field(
         default=60,
-        description="Read timeout for each feed in seconds.",
+        gt=0,
+        description="Read timeout of one API request in seconds.",
     )
     retry_delay: int = Field(
         default=30,
+        ge=0,
         description="How long to wait in seconds before next attempt to connect to the API.",
     )
     retry_attempts: int = Field(
         default=5,
-        description="Download retry count (number of attempts).",
+        ge=1,
+        description="How many times to try to get the list of reports, including the first try.",
+    )
+    proxy: str | None = Field(
+        default=None,
+        description=(
+            "Proxy URL for the requests to RST Cloud only. When empty, the standard "
+            "`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables are used."
+        ),
+        examples=["http://proxy.example.com:8080"],
     )
     import_start_date: str = Field(
         default="",
         description='Date from which you want to retrieve the reports in the format "%Y%m%d" (for example, 20240527). By default, this start date is calculated as 7 days ago.',
     )
-    fetch_interval: int = Field(
-        default=300,
-        description="Fetch interval in seconds.",
+    fetch_interval: int | None = DeprecatedField(
+        default=None,
+        description="Time to wait between two runs of the connector, in seconds.",
+        deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
+        new_namespace="connector",
+        new_namespaced_var="duration_period",
+        new_value_factory=lambda x: timedelta(seconds=int(x)),
     )
     language: str = Field(
         default="eng",
-        description="Language of the RST Report Hub content. Reach out to support@rstcloud.net if you want to update this parameter.",
+        description="Language of the RST Report Hub content. Reach out to support@rstcloud.com if you want to update this parameter.",
     )
     create_observables: bool = Field(
         default=False,
@@ -93,13 +112,27 @@ class RstReportHubConfig(BaseConfigModel):
         default=False,
         description="Whether indicators from reports should be set for detection or not.",
     )
+    report_files: ListFromString = Field(
+        default=["pdf"],
+        description=(
+            "Versions of the report to attach: `pdf`, `md` (Markdown), or both as "
+            "`pdf,md`. A missing file is skipped with a log message."
+        ),
+    )
     no_file_trigger_import: bool = Field(
         default=True,
         description=(
-            "Whether the PDF attached to imported reports should not trigger "
+            "Whether the files attached to imported reports should not trigger "
             "file import connectors. Set to false to trigger them."
         ),
     )
+
+    @field_validator("import_start_date", mode="before")
+    @classmethod
+    def _check_import_start_date(cls, value: Any) -> str:
+        """Accept a date, also as a YAML number, and return it as `%Y%m%d`."""
+        value = str(value or "").strip()
+        return parse(value).strftime("%Y%m%d") if value else ""
 
 
 class ConnectorSettings(BaseConnectorSettings):
