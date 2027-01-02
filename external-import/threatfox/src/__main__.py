@@ -31,6 +31,7 @@ from pycti import (
 from pycti import __version__ as pycti_version
 from src.models.configs.config_loader import ConfigLoader
 from stix2.base import _Observable as Observable
+from stix2.exceptions import InvalidValueError
 
 ALL_TYPES = "all_types"
 BASE_PATH = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +48,20 @@ RFC3339_UTC = "%Y-%m-%dT%H:%M:%SZ"
 
 class ThreatFoxDownloadError(DataRetrievalError):
     """Download of the ThreatFox export failed; the message never holds the URL."""
+
+
+def _value_pattern(object_path: str, value: str) -> str:
+    """Build the STIX pattern that matches a value.
+
+    stix2 escapes the value, backslashes first and single quotes second. A raw
+    value placed between single quotes gives an invalid pattern, or a pattern
+    that matches another value, when it holds one of them.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path(object_path),
+        stix2.StringConstant(value),
+    )
+    return f"[{comparison}]"
 
 
 # pylint:disable=too-many-instance-attributes
@@ -499,7 +514,7 @@ class ThreatFox:
         if ioc.type == "ip:port":
             ioc.value, port = ioc.value.split(":", maxsplit=1)
             description = f"Traffic seen on port {port}"
-            pattern_value = f"[ipv4-addr:value = '{ioc.value}']"
+            pattern_value = _value_pattern("ipv4-addr:value", ioc.value)
             indicator_type = "ipv4"
             observable_type = "IPv4-Addr"
             stix_observable = stix2.IPv4Address(
@@ -515,7 +530,7 @@ class ThreatFox:
                 },
             )
         elif ioc.type == "domain":
-            pattern_value = f"[domain-name:value = '{ioc.value}']"
+            pattern_value = _value_pattern("domain-name:value", ioc.value)
             indicator_type = "domain"
             observable_type = "Domain-Name"
             stix_observable = stix2.DomainName(
@@ -531,7 +546,7 @@ class ThreatFox:
                 },
             )
         elif ioc.type == "url":
-            pattern_value = f"[url:value = '{ioc.value}']"
+            pattern_value = _value_pattern("url:value", ioc.value)
             indicator_type = "url"
             observable_type = "Url"
             stix_observable = stix2.URL(
@@ -547,7 +562,7 @@ class ThreatFox:
                 },
             )
         elif ioc.type == "md5_hash":
-            pattern_value = f"[file:hashes.MD5 = '{ioc.value}']"
+            pattern_value = _value_pattern("file:hashes.MD5", ioc.value)
             indicator_type = "md5"
             observable_type = "StixFile"
             stix_observable = stix2.File(
@@ -563,7 +578,7 @@ class ThreatFox:
                 },
             )
         elif ioc.type == "sha1_hash":
-            pattern_value = f"[file:hashes.SHA1 = '{ioc.value}']"
+            pattern_value = _value_pattern("file:hashes.SHA1", ioc.value)
             indicator_type = "sha1"
             observable_type = "StixFile"
             stix_observable = stix2.File(
@@ -579,7 +594,7 @@ class ThreatFox:
                 },
             )
         elif ioc.type == "sha256_hash":
-            pattern_value = f"[file:hashes.'SHA-256' = '{ioc.value}']"
+            pattern_value = _value_pattern("file:hashes.'SHA-256'", ioc.value)
             indicator_type = "sha256"
             observable_type = "StixFile"
             stix_observable = stix2.File(
@@ -610,24 +625,34 @@ class ThreatFox:
             ext_refs = []
 
         if self.create_indicators:
-            stix_indicator = stix2.Indicator(
-                name=ioc.value,
-                description=description,
-                id=Indicator.generate_id(pattern_value),
-                indicator_types=[indicator_type],
-                pattern_type="stix",
-                pattern=pattern_value,
-                labels=ioc.tags,
-                object_marking_refs=[stix2.TLP_WHITE],
-                created_by_ref=self.identity["standard_id"],
-                confidence=ioc.confidence_level,
-                external_references=ext_refs,
-                custom_properties={
-                    "x_opencti_main_observable_type": observable_type,
-                    "x_opencti_score": self.get_x_opencti_score(observable_type),
-                },
-            )
-            self.helper.log_debug(f"Indicator created: {stix_indicator}")
+            try:
+                stix_indicator = stix2.Indicator(
+                    name=ioc.value,
+                    description=description,
+                    id=Indicator.generate_id(pattern_value),
+                    indicator_types=[indicator_type],
+                    pattern_type="stix",
+                    pattern=pattern_value,
+                    labels=ioc.tags,
+                    object_marking_refs=[stix2.TLP_WHITE],
+                    created_by_ref=self.identity["standard_id"],
+                    confidence=ioc.confidence_level,
+                    external_references=ext_refs,
+                    custom_properties={
+                        "x_opencti_main_observable_type": observable_type,
+                        "x_opencti_score": self.get_x_opencti_score(observable_type),
+                    },
+                )
+                self.helper.log_debug(f"Indicator created: {stix_indicator}")
+            except InvalidValueError as err:
+                if err.prop_name != "pattern":
+                    raise
+                # Skip only the indicator, the observable is still imported.
+                self.helper.connector_logger.warning(
+                    "Invalid STIX pattern, indicator skipped",
+                    meta={"id": ioc.id, "pattern": pattern_value, "error": str(err)},
+                )
+                stix_indicator = None
         else:
             stix_indicator = None
 
@@ -714,7 +739,8 @@ class FeedRow:
         Raises:
             KeyError: A required field is missing (`id`, `ioc`, `ioc_type`,
                 `first_seen`).
-            ValueError: A date or the confidence is not valid.
+            ValueError: A date or the confidence is not valid, or `ioc` is not a
+                string.
         """
 
         def utc_text(value: Optional[str]) -> str:
@@ -724,6 +750,9 @@ class FeedRow:
             if moment.tzinfo is not None:
                 moment = moment.astimezone(UTC)
             return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+        if not isinstance(item["ioc"], str):
+            raise ValueError(f"`ioc` is not a string: {item['ioc']!r}")
 
         tags = item.get("tags") or []
         if not isinstance(tags, str):
