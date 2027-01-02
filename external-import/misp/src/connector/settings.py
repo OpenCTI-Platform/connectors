@@ -35,10 +35,14 @@ def comma_separated_dict(value: str | dict[str, str]) -> dict[str, str]:
     if isinstance(value, str):
         parsed_dict = {}
         if len(value):
-            parsed_dict = {
-                x.split("=")[0].lower(): str(x.split("=")[1])
-                for x in value.replace(" ", "").split(",")
-            }
+            for entry in value.split(","):
+                entry_key, separator, entry_value = entry.partition("=")
+                if not separator:
+                    raise ValueError(
+                        f"Invalid entry '{entry.strip()}': expected '<key>=<value>'."
+                    )
+                # Spaces inside a value matter (e.g. "Internal reference").
+                parsed_dict[entry_key.strip().lower()] = entry_value.strip()
         return parsed_dict
     return value
 

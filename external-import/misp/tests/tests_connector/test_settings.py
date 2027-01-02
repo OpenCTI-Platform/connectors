@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connector.settings import parse_threat_level_score_mapping
+from connector.settings import MispConfig, parse_threat_level_score_mapping
 from connectors_sdk import BaseConfigModel, ConfigValidationError
 
 
@@ -555,3 +555,60 @@ def test_parse_threat_level_score_mapping_raises_for_invalid_input(raw, error_fr
     with pytest.raises(ValueError) as err:
         parse_threat_level_score_mapping(raw)
     assert error_fragment in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        pytest.param("", {}, id="empty"),
+        pytest.param(
+            "type=comment,category=Internal reference",
+            {"type": "comment", "category": "Internal reference"},
+            id="space_inside_value",
+        ),
+        pytest.param(
+            " Type = comment , category = Internal reference ",
+            {"type": "comment", "category": "Internal reference"},
+            id="spaces_around_keys_and_values",
+        ),
+        pytest.param(
+            "value=https://test.com/?a=1&b=2",
+            {"value": "https://test.com/?a=1&b=2"},
+            id="equal_sign_inside_value",
+        ),
+    ],
+)
+def test_settings_should_parse_report_description_attribute_filter(raw, expected):
+    """Only the spaces around keys and values are removed, and only the first
+    ``=`` separates the key from the value.
+    """
+    misp_config = MispConfig(
+        url="http://test.com",
+        key="test-api-key",
+        report_description_attribute_filter=raw,
+    )
+    assert misp_config.report_description_attribute_filters == expected
+
+
+@pytest.mark.parametrize("raw", ["type", "type=comment,", "type=comment,category"])
+def test_settings_should_raise_when_attribute_filter_entry_has_no_value(raw):
+    """An entry without ``=`` is a configuration error, not an ``IndexError``."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {},
+                    "misp": {
+                        "url": "http://test.com",
+                        "key": "test-api-key",
+                        "report_description_attribute_filter": raw,
+                    },
+                }
+            )
+
+    with pytest.raises(ConfigValidationError) as err:
+        FakeConnectorSettings()
+    assert "expected '<key>=<value>'" in str(err.value.__cause__)
