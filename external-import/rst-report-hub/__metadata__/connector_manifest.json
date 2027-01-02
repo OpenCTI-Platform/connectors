@@ -1,8 +1,8 @@
 {
-  "title": "Rst Report Hub",
+  "title": "RST Report Hub",
   "slug": "rst-report-hub",
-  "description": "The RST Report Hub Connector integrates various APT reports, blogs, articles from government bodies, security companies, research groups, cyber communities, and individuals into OpenCTI. RST Cloud manages the conversion of human-readable texts into STIX 2.1 bundles. This connector retrieves data from RST Cloud, importing the PDF version of each report along with a corresponding summary, key ideas, and facts into OpenCTI. It also includes extracted objects and relationships between them, such as Intrusion Sets (threat actors), campaigns, malware, TTPs, tools, geographic data, sectors, CVEs, indicators, and other relevant objects. This integration enhances the capabilities of OpenCTI by providing valuable structured threat intelligence data, enabling CTI analysts to streamline APT report processing through automation via the RST Report Hub integration, ultimately saving time.\nNo need to manually copy and paste indicators from articles anymore, or extract them from images, or check if they are well-known benign values. If an article includes indicators that are 'noisy' or incorrectly specified by the authors as indicators of compromise, for example, legitimate but temporarily compromised resources, public DNS servers, CDNs, hashes of widely used software, or well-known domains, these indicators are only created as Observables. As the aliases are tracked at the cloud-level, objects with multiple names, such as malware and adversaries, are automatically mapped to a single entity, allowing for the automatic tracking of the same entities across various taxonomies used in different countries and created by different security companies. Definitions of malware and tools and adversary profiles are available as a part of RST Threat Library.",
-  "short_description": "Imports structured APT reports, blogs, and articles from the RST Report Hub into OpenCTI as STIX 2.1 bundles, including threat actors, campaigns, malware, TTPs, CVEs, and IOCs extracted via RST Cloud automation.",
+  "description": "RST Report Hub turns published threat research into structured data. Reports, blogs and articles from security companies, government bodies, research groups and individuals are converted to STIX 2.1 by RST Cloud, and this connector imports them into OpenCTI. There is no need to copy indicators out of articles or images by hand.\n\nWhat you get:\n\n- One report per publication, with a summary, key ideas and facts, and the original as PDF, Markdown or both\n- The threats it describes: intrusion sets, campaigns, malware, tools, TTPs and CVEs, with sectors and countries, linked by relationships\n- Indicators from the text and images. Noisy or benign values, such as public DNS servers, CDNs and well-known domains, are created as observables only\n- Names mapped to one entity: different names of the same group or malware lead to the same object\n\nThe first run starts 7 days back by default, then the connector checks for new reports every 5 minutes. You can choose whether to create observables, `related-to` relationships and custom attack patterns, and whether indicators are set for detection.\n\nBy default, attached files are for reading only: OpenCTI import connectors do not process them.\n\nThreat profiles with descriptions and aliases are provided by the RST Threat Library connector. An RST Cloud API key with access to Report Hub is required.",
+  "short_description": "Threat reports, blogs and articles as structured data: summaries, threat actors, campaigns, malware, TTPs, CVEs and indicators, linked together, with the original report attached as PDF or Markdown.",
   "logo": "external-import/rst-report-hub/__metadata__/logo.png",
   "use_cases": [
     "Adversary & Campaign Insights"
@@ -11,13 +11,13 @@
     "Threat Intelligence Feed"
   ],
   "license_type": "Commercial",
-  "contact": null,
+  "contact": "trial@rstcloud.com",
   "verified": false,
   "last_verified_date": null,
   "playbook_supported": false,
   "max_confidence_level": 50,
-  "support_version": ">=5.12.0",
-  "subscription_link": null,
+  "support_version": ">=7.261229.0",
+  "subscription_link": "https://www.rstcloud.com/rst-report-hub/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/rst-report-hub",
   "manager_supported": true,
   "error_observability": false,

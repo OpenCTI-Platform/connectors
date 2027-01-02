@@ -216,3 +216,74 @@ def test_settings_should_parse_no_file_trigger_import(rst_config, expected):
     settings = FakeConnectorSettings()
 
     assert settings.rst_report_hub.no_file_trigger_import is expected
+
+
+@pytest.mark.parametrize(
+    "connector, rst_config, expected",
+    [
+        ({}, {}, 300),
+        ({"duration_period": "PT1H"}, {}, 3600),
+        ({}, {"fetch_interval": "600"}, 600),
+        ({"duration_period": "PT1H"}, {"fetch_interval": 600}, 3600),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:Deprecated setting")
+def test_fetch_interval_is_migrated(connector, rst_config, expected):
+    """The old interval in seconds is used unless `duration_period` is set."""
+    settings_dict = {
+        "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+        "connector": connector,
+        "rst_report_hub": {"api_key": "ChangeMe", **rst_config},
+    }
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(settings_dict)
+
+    period = FakeConnectorSettings().connector.duration_period
+    assert period.total_seconds() == expected
+
+
+def load(**rst_config):
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "t"},
+                    "connector": {},
+                    "rst_report_hub": {"api_key": "ChangeMe", **rst_config},
+                }
+            )
+
+    return FakeConnectorSettings().rst_report_hub
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("20250101", "20250101"),
+        (20250101, "20250101"),
+        ("2025-01-01", "20250101"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_import_start_date_is_normalised(value, expected):
+    assert load(import_start_date=value).import_start_date == expected
+
+
+@pytest.mark.parametrize(
+    "rst_config",
+    [
+        {"import_start_date": "ChangeMe"},
+        {"retry_attempts": 0},
+        {"retry_delay": -1},
+        {"read_timeout": 0},
+        {"connection_timeout": 0},
+    ],
+)
+def test_wrong_values_are_refused_at_startup(rst_config):
+    with pytest.raises(ConfigValidationError):
+        load(**rst_config)

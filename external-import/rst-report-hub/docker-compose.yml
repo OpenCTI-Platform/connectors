@@ -9,18 +9,20 @@ services:
       - CONNECTOR_NAME=RST Report Hub
       - CONNECTOR_SCOPE=application/json,application/pdf
       - CONNECTOR_LOG_LEVEL=info
+      - CONNECTOR_DURATION_PERIOD=PT5M
       - RST_REPORT_HUB_BASE_URL=https://api.rstcloud.net/v1
       - RST_REPORT_HUB_API_KEY=ChangeMe
       - RST_REPORT_HUB_CONNECTION_TIMEOUT=30
       - RST_REPORT_HUB_READ_TIMEOUT=60
       - RST_REPORT_HUB_RETRY_DELAY=30
       - RST_REPORT_HUB_RETRY_ATTEMPTS=5
-      - RST_REPORT_HUB_IMPORT_START_DATE=ChangeMe
-      - RST_REPORT_HUB_FETCH_INTERVAL=300
+      # - RST_REPORT_HUB_IMPORT_START_DATE=20270101 # YYYYMMDD, default: 7 days ago
+      # - RST_REPORT_HUB_PROXY=http://proxy.example.com:8080
       - RST_REPORT_HUB_LANGUAGE=eng
       - RST_REPORT_HUB_CREATE_OBSERVABLES=false
       - RST_REPORT_HUB_CREATE_RELATED_TO=true
       - RST_REPORT_HUB_CREATE_CUSTOM_TTPS=true
       - RST_REPORT_HUB_SET_DETECTION_FLAG=false
-      # - RST_REPORT_HUB_NO_FILE_TRIGGER_IMPORT=true      
+      - RST_REPORT_HUB_REPORT_FILES=pdf # pdf, md or pdf,md
+      - RST_REPORT_HUB_NO_FILE_TRIGGER_IMPORT=true # do not let import connectors process the attached files
     restart: always
