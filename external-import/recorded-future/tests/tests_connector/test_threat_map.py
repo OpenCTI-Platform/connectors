@@ -94,6 +94,41 @@ def test_threat_map_failure_survives_a_failing_work_closing():
     threat_map.helper.connector_logger.warning.assert_called_once()
 
 
+# Scenario: When Links API returns None (all batches failed), ThreatMap marks work in_error=True
+def test_threat_map_marks_work_in_error_when_links_retrieval_returns_none():
+    helper = MagicMock()
+    helper.get_state.return_value = {}
+    rfapi = MagicMock()
+    rfapi.get_threat_maps.return_value = [
+        {"type": "malware", "url": "/threat/map/malware"}
+    ]
+    rfapi.get_entities_mapped.return_value = [{"id": "id-1"}]
+    rfapi.get_entities_links.return_value = None
+    rfapi.last_links_batch_failed = True
+
+    threat_map = ThreatMap(helper, rfapi, "amber+strict")
+    _when_threat_map_run(threat_map)
+
+    helper.send_stix2_bundle.assert_not_called()
+    helper.api.work.to_processed.assert_called_once()
+    assert helper.api.work.to_processed.call_args.kwargs.get("in_error") is True
+
+
+# Scenario: When some Links API batches fail, ThreatMap ingests partial data and marks work in_error=True
+def test_threat_map_marks_work_in_error_on_partial_links_batch_failure():
+    threat_map = _given_threat_map([_given_malware_with_hash("Malware A", SHA512_HASH)])
+    threat_map.rfapi.last_links_batch_failed = True
+
+    _when_threat_map_run(threat_map)
+
+    bundles = _sent_bundles(threat_map)
+    assert len(bundles) == 1
+    threat_map.helper.api.work.to_processed.assert_called_once()
+    assert (
+        threat_map.helper.api.work.to_processed.call_args.kwargs.get("in_error") is True
+    )
+
+
 # ── Given helpers ────────────────────────────────────────────────────────────
 
 
