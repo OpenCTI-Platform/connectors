@@ -1,0 +1,11 @@
+{
+ "status": 401,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "error": "unauthorized",
+  "code": "unauthorized",
+  "message": "Valid authentication is required."
+ }
+}

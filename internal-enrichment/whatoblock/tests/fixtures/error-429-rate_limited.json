@@ -1,0 +1,12 @@
+{
+ "status": 429,
+ "headers": {
+  "content-type": "application/json",
+  "retry-after": "1"
+ },
+ "body": {
+  "error": "rate_limited",
+  "code": "rate_limited",
+  "message": "Too many requests. Try again after the indicated delay."
+ }
+}

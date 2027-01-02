@@ -1,0 +1,12 @@
+{
+ "status": 503,
+ "headers": {
+  "content-type": "application/json",
+  "retry-after": "30"
+ },
+ "body": {
+  "error": "unavailable",
+  "code": "unavailable",
+  "message": "The IP Intelligence API is temporarily unavailable. Try again later."
+ }
+}
