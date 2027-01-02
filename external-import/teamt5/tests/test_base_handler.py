@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 from connectors_sdk import ProviderApiInvalidResponseError, ProviderApiServerError
-from teamt5_connector.base_handler import BaseHandler
+from teamt5_connector.base_handler import BaseHandler, bundle_ref_key
 from teamt5_services import Teamt5Client
 
 
@@ -291,14 +291,33 @@ class TestRetrieveBundleReferencesUsesThrottle:
             ), f"listing call missing throttle=True: {call}"
 
 
-class TestPushObjectsPartialPushFlag:
-    """``handler.partial_push`` reflects whether every retrieved bundle was pushed.
+class TestBundleRefKey:
+    @pytest.mark.parametrize(
+        "bundle_ref, key",
+        [
+            ({"id": 12, "stix_url": "https://example.invalid/12"}, "12"),
+            (
+                {"alias": "report-1", "stix_url": "https://example.invalid/1"},
+                "report-1",
+            ),
+            (
+                {"alias": "", "stix_url": "https://example.invalid/1"},
+                "https://example.invalid/1",
+            ),
+        ],
+        ids=["ioc-bundle-id", "report-alias", "url-as-last-resort"],
+    )
+    def test_key(self, bundle_ref, key):
+        assert bundle_ref_key(bundle_ref) == key
 
-    Consumed by ``TeamT5Connector.process_message`` to decide whether the
-    persisted ``last_run`` cursor can be advanced; a bundle that fell
-    through a ``continue`` branch (missing ``stix_url`` / transport error
-    / empty body) was skipped, not retried, so advancing past it would
-    silently drop it on the next cycle.
+
+class TestPushObjectsPartialPushFlag:
+    """``handler.partial_push`` reflects whether every retrieved bundle was pushed,
+    and ``handler.failed_refs`` holds the references of the ones that were not.
+
+    Consumed by ``TeamT5Connector.process_message``, which saves the failed
+    references in the state to retry them on the next runs: a failed bundle
+    missing from ``failed_refs`` would be silently dropped.
     """
 
     def _make_handler_for_push(self, bundle_responses):
@@ -345,7 +364,7 @@ class TestPushObjectsPartialPushFlag:
 
     def test_bundle_download_is_sent_once(self):
         # Retrying every bundle during an outage would block the run: a failed
-        # bundle holds ``last_run`` instead, and the next run retries it
+        # bundle is kept in ``failed_refs`` instead, and the next run retries it
         handler = self._make_handler_for_push([_failed_request()])
         bundle_refs = [
             {"stix_url": "https://example.invalid/a", "created_at": 1700000000}
@@ -383,6 +402,8 @@ class TestPushObjectsPartialPushFlag:
 
         assert pushed == 1  # only the third one made it through
         assert handler.partial_push is True
+        # The one without ``stix_url`` cannot be retried
+        assert handler.failed_refs == [bundle_refs[1]]
 
     def test_partial_push_resets_between_calls(self):
         """A clean push after a failed one must reset the flag."""
@@ -407,6 +428,7 @@ class TestPushObjectsPartialPushFlag:
         ]
         handler.push_objects(work_id="work--y", bundle_refs=clean_refs)
         assert handler.partial_push is False
+        assert handler.failed_refs == []
 
     def test_partial_push_false_when_only_missing_stix_url_refs_skipped(self):
         """Refs without ``stix_url`` are non-pushable, NOT partial failures.
@@ -416,16 +438,8 @@ class TestPushObjectsPartialPushFlag:
         legitimately surface bundle references without a ``stix_url``
         (e.g. IOC bundle entries that have not been promoted to a
         downloadable STIX dump yet). Counting those as failures
-        against the ``num_bundles_pushed < len(bundle_refs)``
-        denominator would (a) treat every cycle that sees one of
-        these refs as a partial failure, (b) freeze
-        ``last_run`` in place forever in
-        ``TeamT5Connector.process_message``, and (c) silently
-        re-process every bundle on every subsequent run.
-        ``partial_push`` is now computed against the count of refs
-        that DID carry a ``stix_url`` (the connector's "pushable"
-        set) so a listing dominated by non-pushable refs never
-        freezes the cursor.
+        would close the Work in error and save in the state refs
+        that can never be retried.
         """
         # Only the third ref carries a ``stix_url``; the other two
         # are non-pushable listing entries. Push side-effect therefore
@@ -446,21 +460,16 @@ class TestPushObjectsPartialPushFlag:
 
         assert pushed == 1
         # Only one ref was actually pushable, and it was pushed —
-        # so this is a clean run and the cursor should be allowed
-        # to advance.
+        # so this is a clean run.
         assert handler.partial_push is False
 
     def test_partial_push_false_when_every_ref_is_non_pushable(self):
         """A listing of only non-pushable refs is a clean run, not a failure.
 
         Edge case: the entire listing came back without ``stix_url``s.
-        ``num_bundles_pushed = 0`` and ``pushable_refs = 0``, so the
-        ``num_pushed < pushable_refs`` check evaluates ``0 < 0`` =
-        False and the cursor is allowed to advance on the next
-        cycle — exactly what we want, because none of those refs
-        will ever be retryable through this code path. Logging the
-        skip is enough; it is a listing-quality issue upstream, not
-        a connector failure.
+        None of those refs will ever be retryable through this code
+        path. Logging the skip is enough; it is a listing-quality
+        issue upstream, not a connector failure.
         """
         handler = self._make_handler_for_push([])
         bundle_refs = [
@@ -474,16 +483,12 @@ class TestPushObjectsPartialPushFlag:
         assert handler.partial_push is False
 
     def test_partial_push_true_when_pushable_ref_download_fails(self):
-        """Transport / decode failures on a *pushable* ref still hold the cursor.
+        """Transport / decode failures on a *pushable* ref are failures.
 
-        Mirrors the Copilot review intent: refs the connector
-        attempted but failed to download must still be retried on
-        the next cycle, so ``partial_push`` flips to ``True`` and
-        the persisted ``last_run`` is held at the previous value.
-        Refs without ``stix_url`` (non-pushable, see the test above)
-        are excluded from the denominator, but a transport failure
-        on a downloadable ``stix_url`` keeps the original
-        retry semantics.
+        Refs the connector attempted but failed to download must be
+        retried on the next cycle, so ``partial_push`` flips to
+        ``True`` and the ref is kept in ``failed_refs``. Refs without
+        ``stix_url`` (non-pushable, see the test above) are not.
         """
         handler = self._make_handler_for_push(
             [
@@ -500,14 +505,14 @@ class TestPushObjectsPartialPushFlag:
         pushed = handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
 
         assert pushed == 1
-        # Of the two pushable refs only one made it through —
-        # partial failure, hold the cursor.
+        # Of the two pushable refs only one made it through
         assert handler.partial_push is True
+        assert handler.failed_refs == [bundle_refs[1]]
 
 
 class TestPushObjectsRecordsSkippedBundles:
     """Each bundle skipped as a partial push is recorded as a ``data.not_found``
-    warning, so the run reports why ``last_run`` is held."""
+    warning, so the run reports why its Work is closed in error."""
 
     _make_handler_for_push = TestPushObjectsPartialPushFlag._make_handler_for_push
 
@@ -590,11 +595,12 @@ class TestPushObjectsRecordsSkippedBundles:
             "Stub report-1 skipped: its STIX bundle has no objects",
             "Stub report-2 skipped: its STIX bundle has no objects",
         ]
-        # A skipped bundle counts as a partial push, which holds ``last_run``
+        # A skipped bundle counts as a partial push, and is kept to be retried
         assert handler.partial_push is True
+        assert handler.failed_refs == bundle_refs
 
     def test_non_pushable_ref_records_nothing(self, empty_error_store):
-        # A reference without ``stix_url`` does not hold the cursor: no error
+        # A reference without ``stix_url`` is not a failure: no error
         handler = self._make_handler_for_push([])
 
         handler.push_objects(work_id="work--x", bundle_refs=[{"created_at": 0}])

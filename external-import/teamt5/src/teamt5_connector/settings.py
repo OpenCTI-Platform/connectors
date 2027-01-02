@@ -76,6 +76,11 @@ class TeamT5Config(BaseConfigModel):
         description="Unix timestamp indicating the earliest point in time from which intel should be retrieved from the TeamT5 API. Used only on the connector's first run to import previously published data. Defaults to 0 (i.e. the full TeamT5 catalogue) so existing deployments that never set this variable continue to start.",
         default=0,
     )
+    bundle_max_retries: int = Field(
+        description="Number of failed attempts, one per run, after which the connector gives up on a STIX bundle that cannot be retrieved.",
+        default=5,
+        ge=1,
+    )
 
     @staticmethod
     def _has_secret_value(secret: SecretStr | None) -> bool:

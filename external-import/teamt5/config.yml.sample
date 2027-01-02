@@ -22,3 +22,5 @@ teamt5:
   # Optional. Unix timestamp of the earliest intel to pull on the first run.
   # Defaults to 0 (full TeamT5 catalogue) when unset.
   first_run_retrieval_timestamp: 0
+  # Optional. Failed attempts (one per run) before giving up on a STIX bundle.
+  bundle_max_retries: 5
