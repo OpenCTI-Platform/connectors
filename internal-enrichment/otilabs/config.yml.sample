@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  # id: 'f41fc5bf-b270-4891-9da8-88b063d3efde'
+  name: 'OTI Labs'
+  # scope: 'Domain-Name,Hostname'
+  # log_level: 'error'
+  # auto: false # Each enrichment uses one lookup of the key's allowance
+  # max_tlp: 'green' # Available values: clear, white, green, amber, amber+strict, red
+
+otilabs:
+  api_key: 'ChangeMe'
+  # api_base_url: 'https://oti-labs.com'
+  # tlp_level: 'clear' # Available values: clear, white, green, amber, amber+strict, red

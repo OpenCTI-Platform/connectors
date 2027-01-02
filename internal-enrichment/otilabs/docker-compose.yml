@@ -1,0 +1,20 @@
+version: '3'
+services:
+  connector-otilabs:
+    image: opencti/connector-otilabs:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      # - CONNECTOR_ID=f41fc5bf-b270-4891-9da8-88b063d3efde
+      # - CONNECTOR_NAME=OTI Labs
+      # - CONNECTOR_SCOPE=Domain-Name,Hostname
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_AUTO=false # Each enrichment uses one lookup of the key's allowance
+      # - CONNECTOR_MAX_TLP=green # Available values: clear, white, green, amber, amber+strict, red
+      # Custom parameters for connector-otilabs
+      - OTILABS_API_KEY=ChangeMe
+      # - OTILABS_API_BASE_URL=https://oti-labs.com
+      # - OTILABS_TLP_LEVEL=clear # Available values: clear, white, green, amber, amber+strict, red
+    restart: always
