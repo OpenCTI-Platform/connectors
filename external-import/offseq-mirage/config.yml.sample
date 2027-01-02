@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe'
+  name: 'OffSeq Mirage'
+  scope: 'Indicator,IPv4-Addr,Url,StixFile,Attack-Pattern,Vulnerability'
+  log_level: 'info'
+  duration_period: 'PT6H'
+
+offseq_mirage:
+  feed_url: 'https://feeds.offseq.com/mirage-feed/latest/stix/mirage.json' # optional
+  import_relationships: true # optional (default: true)
+  create_observables: true # optional (default: true)
+  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  batch_size: 1000 # optional, 100 to 5000 (default: 1000)
