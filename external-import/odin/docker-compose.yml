@@ -1,0 +1,25 @@
+version: '3'
+services:
+  connector-odin:
+    image: opencti/connector-odin:latest
+    environment:
+      # OpenCTI parameters
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=0DIN Threat Feed # optional
+      # - CONNECTOR_SCOPE=Report,Vulnerability,Software,Indicator,AI-Prompt # optional
+      # - CONNECTOR_LOG_LEVEL=error # optional
+      # - CONNECTOR_DURATION_PERIOD=PT1H # optional
+      # 0DIN Threat Feed parameters
+      # - ODIN_API_URL=https://0din.ai # optional
+      # - ODIN_API_KEY=ChangeMe # optional: required only for the gated JSON threat feed
+      # - ODIN_TLP_LEVEL=clear # optional
+      # - ODIN_IMPORT_SINCE=P30D # optional
+      # - ODIN_IMPORT_PUBLIC_DISCLOSURES=true # optional
+      # - ODIN_IMPORT_THREAT_FEED=true # optional
+      # - ODIN_PAGE_SIZE=100 # optional
+      # - ODIN_MAX_PAGES=100 # optional
+      # - ODIN_REQUEST_TIMEOUT=60 # optional
+    restart: always
