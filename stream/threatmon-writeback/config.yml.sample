@@ -1,0 +1,19 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: '1bc79362-0a82-496b-a304-108a766e5673' # must differ from the ThreatMon import connector
+  name: 'ThreatMon Writeback'
+  scope: 'Incident,Case-Incident'
+  log_level: 'error'
+  live_stream_id: 'ChangeMe' # Data sharing > Live streams, or 'live' for the global stream
+  live_stream_listen_delete: false
+  live_stream_recover: false
+
+threatmon_writeback:
+  api_key: 'ChangeMe' # ThreatMon External API Key
+  import_user_ids: 'ChangeMe' # ID of the OpenCTI user the ThreatMon import connector runs as
+  # customer_name: '' # MSSP accounts only, same value as the import connector
+  # status_mapping: 'NEW:Open,IN_PROGRESS:In Progress,CLOSED:Resolved,DECLINED:Ignore,FALSE_POSITIVE:False Positive'
+  # api_url: 'https://external.threatmonit.io/api/threatmon/external'

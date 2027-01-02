@@ -1,0 +1,22 @@
+services:
+  connector-threatmon-writeback:
+    image: opencti/connector-threatmon-writeback:latest
+    environment:
+      # Connection with OpenCTI
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Connector (type STREAM)
+      # - CONNECTOR_ID=ChangeMe # optional, UUIDv4, must differ from the import connector (default: '1bc79362-0a82-496b-a304-108a766e5673')
+      # - CONNECTOR_NAME=ThreatMon Writeback # optional
+      # - CONNECTOR_SCOPE=Incident,Case-Incident # optional
+      # - CONNECTOR_LOG_LEVEL=error # optional
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # Data sharing > Live streams, or 'live' for the global stream
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=false # optional
+      # - CONNECTOR_LIVE_STREAM_RECOVER=false # optional
+      # ThreatMon
+      - THREATMON_WRITEBACK_API_KEY=ChangeMe # ThreatMon External API Key
+      - THREATMON_WRITEBACK_IMPORT_USER_IDS=ChangeMe # ID of the OpenCTI user the ThreatMon import connector runs as
+      # - THREATMON_WRITEBACK_CUSTOMER_NAME= # MSSP accounts only, same value as the import connector
+      # - THREATMON_WRITEBACK_STATUS_MAPPING=NEW:Open,IN_PROGRESS:In Progress,CLOSED:Resolved,DECLINED:Ignore,FALSE_POSITIVE:False Positive # optional
+      # - THREATMON_WRITEBACK_API_URL=https://external.threatmonit.io/api/threatmon/external # optional
+    restart: always

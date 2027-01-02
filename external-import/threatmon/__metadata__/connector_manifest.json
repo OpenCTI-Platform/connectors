@@ -1,0 +1,29 @@
+{
+  "title": "ThreatMon",
+  "slug": "threatmon",
+  "description": "The ThreatMon connector imports ThreatMon threat intelligence into OpenCTI. It reads the ThreatMon IOC feed (TAXII 2.1) and keeps ThreatMon's own context on every indicator: the score becomes the OpenCTI score, the IOC status drives revocation, the expiry sets valid_until, and severity, confidence, sources, categories and ports become labels. IP, domain, URL, hash, email and cryptocurrency wallet observables are created and IPs are linked to their country. Optionally, the connector also imports the alarms of your ThreatMon account (External API) as Incidents or Case-Incidents, with the related phishing, leak and stealer observables. Requires a ThreatMon subscription.",
+  "short_description": "Imports ThreatMon IOCs (TAXII 2.1, with score, status, expiry and context) and, optionally, ThreatMon alarms as Incidents or Cases. Requires a ThreatMon subscription.",
+  "logo": "external-import/threatmon/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Brand, Digital Risk & Underground Exposure"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed",
+    "Digital Risk Protection"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@threatmonit.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://threatmon.io",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/threatmon",
+  "manager_supported": true,
+  "error_observability": true,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-threatmon",
+  "container_type": "EXTERNAL_IMPORT"
+}

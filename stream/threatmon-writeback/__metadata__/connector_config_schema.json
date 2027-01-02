@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/._config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "ThreatMon Writeback",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "Incident",
+        "Case-Incident"
+      ],
+      "description": "The entity types this connector reacts to.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "STREAM",
+      "default": "STREAM",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_ID": {
+      "description": "The ID of the live stream to listen to (Data sharing > Live streams). A stream filtered on Incident and Case-Incident created by ThreatMon keeps the traffic low; `live` listens to the global stream.",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+      "default": false,
+      "description": "Listen to delete events. Off: deleting an Incident in OpenCTI never changes the ThreatMon alarm.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+      "default": true,
+      "description": "Whether to ignore dependencies when processing events from the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+      "default": null,
+      "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+      "type": "integer"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER": {
+      "default": false,
+      "description": "Replay the stream history on the first start. Off, so that only new analyst changes are written back.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+      "default": null,
+      "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "THREATMON_WRITEBACK_API_URL": {
+      "default": "https://external.threatmonit.io/api/threatmon/external",
+      "description": "The ThreatMon External API base URL (without `/v1`).",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "THREATMON_WRITEBACK_API_KEY": {
+      "description": "The ThreatMon External API Key (ThreatMon dashboard, Settings > Integrations > Settings).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "THREATMON_WRITEBACK_CUSTOMER_NAME": {
+      "default": "",
+      "description": "MSSP accounts only: the sub company the alarms belong to (exactly as in the ThreatMon dashboard, case-sensitive). Use the same value as the import connector.",
+      "type": "string"
+    },
+    "THREATMON_WRITEBACK_IMPORT_USER_IDS": {
+      "description": "The ID of the OpenCTI user the ThreatMon import connector runs as (comma-separated if several). Only Incidents and Cases created by this user are written back, and changes made by this user are never sent to ThreatMon.",
+      "type": "string"
+    },
+    "THREATMON_WRITEBACK_STATUS_MAPPING": {
+      "default": "NEW:Open,OPEN:Open,IN_PROGRESS:In Progress,CLOSED:Resolved,RESOLVED:Resolved,DONE:Resolved,DECLINED:Ignore,REJECTED:Ignore,CANCELED:Ignore,CANCELLED:Ignore,IGNORED:Ignore,FALSE_POSITIVE:False Positive",
+      "description": "OpenCTI workflow status names and the ThreatMon status each one sets, as `NAME:Status` pairs separated by commas. Names are matched without case, and spaces or dashes count as underscores. ThreatMon accepts Open, In Progress, Ignore, Resolved and False Positive. A workflow status that is not listed is not written back.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CONNECTOR_LIVE_STREAM_ID",
+    "THREATMON_WRITEBACK_API_KEY",
+    "THREATMON_WRITEBACK_IMPORT_USER_IDS"
+  ],
+  "additionalProperties": true
+}
