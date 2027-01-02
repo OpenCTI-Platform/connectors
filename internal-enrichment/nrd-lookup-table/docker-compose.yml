@@ -1,0 +1,16 @@
+version: '3'
+services:
+  connector-nrd-lookup-table:
+    image: opencti/connector-nrd-lookup-table:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=NRD Lookup Table # optional (default: 'NRD Lookup Table')
+      # - CONNECTOR_SCOPE=Domain-Name,Hostname # optional (default: 'Domain-Name,Hostname')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false)
+      # - CONNECTOR_MAX_TLP=red # optional (default: 'red'), the lookup runs inside the connector
+    restart: always

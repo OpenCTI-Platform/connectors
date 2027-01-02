@@ -1,0 +1,28 @@
+{
+  "title": "NRD Lookup Table",
+  "slug": "nrd-lookup-table",
+  "description": "The NRD Lookup Table, published by [DomainKits](https://domainkits.com), tells whether a domain was newly registered. It covers the last 7, 30 or 60 days and is rebuilt about every hour.\n\nThe connector downloads the table files and looks Domain-Name and Hostname observables up inside its own container, so the values are not sent to any service. A domain found in the table gets the label `newly-registered-7d`, `newly-registered-30d` or `newly-registered-60d`. Enrich one observable, or select many in the list. No account and no API key are needed.",
+  "short_description": "Labels domains and hostnames registered in the last 7, 30 or 60 days, looked up locally in the free NRD Lookup Table. No API key required.",
+  "logo": "internal-enrichment/nrd-lookup-table/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Free",
+  "contact": "info@domainkits.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://domainkits.com/download/nrd-lookup-table",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/nrd-lookup-table",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-nrd-lookup-table",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
