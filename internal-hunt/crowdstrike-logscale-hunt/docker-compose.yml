@@ -1,0 +1,26 @@
+version: '3'
+services:
+  connector-crowdstrike-logscale-hunt:
+    image: opencti/connector-crowdstrike-logscale-hunt:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_HUNT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=CrowdStrike LogScale # optional, the source name analysts see
+      # - CONNECTOR_SCOPE=ipv4,ipv6,domain,md5,sha256,sigma,logscale # optional, add url and sha1 if your logs hold them
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # Falcon Next-Gen SIEM
+      - CROWDSTRIKE_LOGSCALE_HUNT_BASE_URL=ChangeMe # the API of your Falcon cloud, e.g. https://api.us-2.crowdstrike.com
+      - CROWDSTRIKE_LOGSCALE_HUNT_CLIENT_ID=ChangeMe
+      - CROWDSTRIKE_LOGSCALE_HUNT_CLIENT_SECRET=ChangeMe
+      - CROWDSTRIKE_LOGSCALE_HUNT_RETENTION_DAYS=ChangeMe # required, how many days of events you keep
+      # - CROWDSTRIKE_LOGSCALE_HUNT_REPOSITORY=search-all # optional (default: 'search-all')
+      # LogScale cluster, instead of Falcon
+      # - CROWDSTRIKE_LOGSCALE_HUNT_DEPLOYMENT=logscale
+      # - CROWDSTRIKE_LOGSCALE_HUNT_BASE_URL=https://logscale.example.com
+      # - CROWDSTRIKE_LOGSCALE_HUNT_API_TOKEN=ChangeMe
+      # Your own Sigma mapping
+      # - CROWDSTRIKE_LOGSCALE_HUNT_SIGMA_MAPPING=/mapping.yml
+    restart: always

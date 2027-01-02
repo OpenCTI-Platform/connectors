@@ -1,0 +1,21 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_HUNT'
+  id: 'ChangeMe'
+  name: 'CrowdStrike LogScale' # optional, the source name analysts see
+  scope: 'ipv4,ipv6,domain,md5,sha256,sigma,logscale' # optional, add url and sha1 if your logs hold them
+  log_level: 'error' # optional (default: 'error')
+
+crowdstrike_logscale_hunt:
+  deployment: 'falcon' # optional, or 'logscale' (default: 'falcon')
+  base_url: 'https://api.crowdstrike.com' # the API of your Falcon cloud, or your LogScale cluster
+  client_id: 'ChangeMe' # deployment 'falcon'
+  client_secret: 'ChangeMe' # deployment 'falcon'
+  # api_token: 'ChangeMe' # deployment 'logscale'
+  retention_days: 7 # required, how many days of events you keep
+  repository: 'search-all' # optional (default: 'search-all')
+  # sigma_pipeline: 'crowdstrike_falcon' # optional, or 'crowdstrike_fdr' or 'none'
+  # sigma_mapping: '/mapping.yml' # optional, your own pySigma pipeline

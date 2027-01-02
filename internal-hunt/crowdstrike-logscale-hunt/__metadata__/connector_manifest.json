@@ -1,0 +1,27 @@
+{
+  "title": "CrowdStrike LogScale Hunt",
+  "slug": "crowdstrike-logscale-hunt",
+  "description": "Searches CrowdStrike Falcon Next-Gen SIEM or a LogScale cluster for the values, Sigma rules and LogScale queries of OpenCTI threat hunts, and reports which were seen, on which hosts and when. Sigma rules are translated with pySigma. The credentials stay in the connector.",
+  "short_description": "Hunt OpenCTI intelligence in CrowdStrike Falcon Next-Gen SIEM and LogScale",
+  "logo": "internal-hunt/crowdstrike-logscale-hunt/__metadata__/logo.png",
+  "use_cases": [
+    "Threat Hunting"
+  ],
+  "solution_categories": [
+    "SIEM & Analytics"
+  ],
+  "license_type": "Free",
+  "contact": "support@filigran.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=7.0.0",
+  "subscription_link": null,
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-hunt/crowdstrike-logscale-hunt",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-crowdstrike-logscale-hunt",
+  "container_type": "INTERNAL_HUNT"
+}

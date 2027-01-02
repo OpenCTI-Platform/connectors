@@ -31,6 +31,7 @@ CONNECTOR_TYPE_DIRS = [
     "internal-enrichment",
     "internal-export-file",
     "internal-import-file",
+    "internal-hunt",
     "stream",
 ]
 
