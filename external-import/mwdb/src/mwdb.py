@@ -20,7 +20,22 @@ from pycti import (
     get_config_variable,
 )
 from stix2 import URL, Bundle, File, IPv4Address, Relationship
+from stix2.exceptions import InvalidValueError
 from stix2.v21.vocab import HASHING_ALGORITHM_SHA_256
+
+
+def _value_pattern(object_path: str, value: str) -> str:
+    """Build the STIX pattern that matches a value.
+
+    stix2 escapes the value, backslashes first and single quotes second.
+    A raw value concatenated between single quotes gives an invalid pattern,
+    or a pattern that matches another value, when it holds one of them.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path(object_path),
+        stix2.StringConstant(value),
+    )
+    return f"[{comparison}]"
 
 
 class MWDB:
@@ -163,6 +178,25 @@ class MWDB:
     def next_run(self, seconds):
         return
 
+    def _create_indicator(self, pattern: str, **properties: Any):
+        """Create an indicator, or return None when stix2 rejects its pattern."""
+        try:
+            return stix2.Indicator(
+                id=Indicator.generate_id(pattern),
+                pattern_type="stix",
+                pattern=pattern,
+                **properties,
+            )
+        except InvalidValueError as err:
+            if err.prop_name != "pattern":
+                raise
+            # InvalidValueError is not a ValueError. Skip only the indicator.
+            self.helper.connector_logger.warning(
+                "[MWDB] Invalid STIX pattern, indicator skipped",
+                meta={"pattern": pattern, "error": str(err)},
+            )
+            return None
+
     def process_c2(self, value, virus, configtype):
         objects = []
         tags = []
@@ -184,31 +218,29 @@ class MWDB:
             description = "C2 IP Address: " + value
             if port:
                 description = description + " Port: " + port
-            pattern = "[ipv4-addr:value = '" + value + "']"
+            pattern = _value_pattern("ipv4-addr:value", value)
             relation_description = "Malware communicates with C2"
             tags = ["C2"]
             observable_type = "IPv4-Addr"
         elif configtype == "c2-url-ref":
             description = "C2 URL containing a list of possible references"
-            pattern = "[url:value = '" + value + "']"
+            pattern = _value_pattern("url:value", value)
             relation_description = "Malware communicates with this url"
             tags = ["C2 LIST"]
             observable_type = "Url"
         else:
             description = "C2 - URL" + value
-            pattern = "[url:value = '" + value + "']"
+            pattern = _value_pattern("url:value", value)
             relation_description = "Malware communicates with C2"
             tags = ["C2"]
             observable_type = "Url"
 
         if str(self.create_indicators).capitalize() == "True":
-            indicatorc2 = stix2.Indicator(
-                id=Indicator.generate_id(pattern),
+            indicatorc2 = self._create_indicator(
+                pattern,
                 name=value,
                 description=description,
                 indicator_types=["malicious-activity"],
-                pattern_type="stix",
-                pattern=pattern,
                 valid_from=parser.parse(virus["malware"]["upload_time"]),
                 labels=[x for x in virus["mal_tag"]["yara"] if x],
                 created_by_ref=self.identity["standard_id"],
@@ -221,7 +253,8 @@ class MWDB:
                     "x_opencti_main_observable_type": observable_type,
                 },
             )
-            objects.append(indicatorc2)
+            if indicatorc2:
+                objects.append(indicatorc2)
 
         if str(self.create_observables).capitalize() == "True":
             custom_properties = {
@@ -472,16 +505,14 @@ class MWDB:
             description = "A potential harming artifact"
 
         if str(self.create_indicators).capitalize() == "True":
-            pattern = "[file:hashes.'SHA-256' = '" + malware.sha256 + "']"
+            pattern = _value_pattern("file:hashes.'SHA-256'", malware.sha256)
 
             if str(self.create_indicators).capitalize() == "True":
-                virus["indicator"] = stix2.Indicator(
-                    id=Indicator.generate_id(pattern),
+                virus["indicator"] = self._create_indicator(
+                    pattern,
                     name=str(malware.file_name).replace("-" + malware.sha256, ""),
                     description=description,
                     indicator_types=["malicious-activity"],
-                    pattern_type="stix",
-                    pattern=pattern,
                     valid_from=malware.upload_time,
                     labels=[x for x in virus["mal_tag"]["yara"] if x],
                     created_by_ref=self.identity["standard_id"],
@@ -495,7 +526,8 @@ class MWDB:
                     },
                 )
 
-                bundle_objects.append(virus["indicator"])
+                if virus["indicator"]:
+                    bundle_objects.append(virus["indicator"])
 
             if str(self.create_observables).capitalize() == "True":
                 custom_properties = {
