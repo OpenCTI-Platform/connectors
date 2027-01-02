@@ -1,0 +1,27 @@
+{
+  "title": "RST Threat Library",
+  "slug": "rst-threat-library",
+  "description": "RST Threat Library is a naming reference for threats. The same group or malware reaches OpenCTI under different names, from open sources, commercial feeds, reports and analysts. Its reports, indicators and relationships are then spread over several entities. This connector brings the names together: one profile per threat, with the names that vendors and the community use for it.\n\nThe library covers more than 6,500 threats, including more than 1,100 intrusion sets, mapped across more than 80 threat taxonomies.\n\nWhat you get:\n\n- Intrusion sets, malware, tools and campaigns with their aliases, descriptions, labels and external references\n- Motivations, goals, malware types, capabilities, and first and last seen dates, when they are known\n- The whole catalogue on the first run, then new and changed profiles every hour\n- Optional `merge_split`: merges duplicate entities and splits wrongly grouped threats when the naming changes\n\n`merge_split` is off by default, because a merge cannot be undone in OpenCTI. Entities with a higher confidence than the connector are never merged or split, and you can protect others by label or author.\n\nThe connector does not import indicators, reports or relationships. An RST Cloud API key with access to Threat Library is required.",
+  "short_description": "One threat, many names: keeps intrusion sets, malware, tools and campaigns in OpenCTI consistent, with names mapped across 80+ threat taxonomies. Can also merge duplicates and split wrongly grouped threats.",
+  "logo": "external-import/rst-threat-library/__metadata__/logo.png",
+  "use_cases": [
+    "Adversary & Campaign Insights"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Commercial",
+  "contact": "trial@rstcloud.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 90,
+  "support_version": ">=7.261229.0",
+  "subscription_link": "https://www.rstcloud.com/rst-threat-library/",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/rst-threat-library",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-rst-threat-library",
+  "container_type": "EXTERNAL_IMPORT"
+}
