@@ -87,15 +87,15 @@ class MWDB:
         )
 
         self.org_name = get_config_variable(
-            "MWDB_ORG_NAME", ["mwdb", "org_name"], config, False, False
+            "MWDB_ORG_NAME", ["mwdb", "org_name"], config, False, None
         )
 
         self.org_description = get_config_variable(
-            "MWDB_ORG_DESCRIPTION", ["mwdb", "org_description"], config, False, False
+            "MWDB_ORG_DESCRIPTION", ["mwdb", "org_description"], config, False, None
         )
 
         self.tag_filter = get_config_variable(
-            "MWDB_TAG_FILTER", ["mwdb", "tag_filter"], config, False, False
+            "MWDB_TAG_FILTER", ["mwdb", "tag_filter"], config, False, None
         )
 
         self.score = get_config_variable(
