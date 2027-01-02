@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
+from unittest.mock import MagicMock
 
 import pytest
 import stix2
+from connector.data_processors import threat_feed
 from connector.data_processors.threat_feed import ThreatFeedProcessor
+from pycti import Indicator
 from whoisfreaks_client.models import ThreatFeedRecord
 
 
@@ -202,3 +205,152 @@ def test_transform_splits_bundles_at_object_limit(monkeypatch):
     assert [len(bundle) for bundle in bundles] == [6, 6]
     for bundle in bundles:
         assert any(obj.type == "marking-definition" for obj in bundle)
+
+
+def make_transform_processor() -> ThreatFeedProcessor:
+    processor = ThreatFeedProcessor("malware")
+    processor.logger = MagicMock()
+    processor._author = stix2.Identity(
+        id="identity--11111111-1111-4111-8111-111111111111",
+        name="WhoisFreaks",
+        identity_class="organization",
+    )
+
+    class FakeConfig:
+        class WhoisFreaks:
+            tlp_level = "clear"
+
+        whoisfreaks = WhoisFreaks()
+
+    processor.settings = FakeConfig()
+    return processor
+
+
+@pytest.mark.parametrize(
+    ("domain", "expected_pattern"),
+    [
+        pytest.param(
+            "o'neil.example",
+            r"[domain-name:value = 'o\'neil.example']",
+            id="quote",
+        ),
+        pytest.param(
+            r"back\slash.example",
+            r"[domain-name:value = 'back\\slash.example']",
+            id="backslash",
+        ),
+        pytest.param(
+            r"o'ne\il.example",
+            r"[domain-name:value = 'o\'ne\\il.example']",
+            id="quote-and-backslash",
+        ),
+        pytest.param(
+            r"quote\'d.example",
+            r"[domain-name:value = 'quote\\\'d.example']",
+            id="backslash-before-quote",
+        ),
+        pytest.param(
+            r"double\\slash.example",
+            r"[domain-name:value = 'double\\\\slash.example']",
+            id="double-backslash",
+        ),
+        pytest.param(
+            "trailing.example\\",
+            "[domain-name:value = 'trailing.example\\\\']",
+            id="trailing-backslash",
+        ),
+    ],
+)
+def test_indicator_pattern_escapes_backslashes_before_quotes(domain, expected_pattern):
+    processor = ThreatFeedProcessor("malware")
+
+    objects = processor._to_stix(make_record(domain), stix2.TLP_WHITE)
+
+    observable = next(obj for obj in objects if obj.type == "domain-name")
+    indicator = next(obj for obj in objects if obj.type == "indicator")
+    assert observable.value == domain
+    assert indicator.name == domain
+    assert indicator.pattern == expected_pattern
+    # The deterministic ID is computed from the pattern stored on the indicator.
+    assert indicator.id == Indicator.generate_id(expected_pattern)
+    # stix2 parses the pattern and raises InvalidValueError when it is invalid.
+    assert (
+        stix2.Indicator(
+            id=indicator.id,
+            pattern=indicator.pattern,
+            pattern_type="stix",
+            valid_from=indicator.valid_from,
+        ).pattern
+        == expected_pattern
+    )
+
+
+@pytest.mark.parametrize(
+    ("domain", "expected_pattern"),
+    [
+        ("line\nfeed.example", "[domain-name:value = 'line feed.example']"),
+        ("carriage\rreturn.example", "[domain-name:value = 'carriage return.example']"),
+        ("cr\r\nlf.example", "[domain-name:value = 'cr  lf.example']"),
+    ],
+)
+def test_indicator_pattern_replaces_line_breaks_with_spaces(domain, expected_pattern):
+    processor = ThreatFeedProcessor("malware")
+
+    objects = processor._to_stix(make_record(domain), stix2.TLP_WHITE)
+
+    indicator = next(obj for obj in objects if obj.type == "indicator")
+    assert indicator.pattern == expected_pattern
+    assert indicator.id == Indicator.generate_id(expected_pattern)
+
+
+def test_transform_imports_domain_with_quote_and_backslash():
+    processor = make_transform_processor()
+    domain = r"o'ne\il.example"
+    page = [make_record("one.example"), make_record(domain), make_record("two.example")]
+
+    bundles = list(processor.transform(iter([page])))
+
+    assert len(bundles) == 1
+    # author + TLP marking + 4 objects per record
+    assert len(bundles[0]) == 14
+    assert [obj.value for obj in bundles[0] if obj.type == "domain-name"] == [
+        "one.example",
+        domain,
+        "two.example",
+    ]
+    # No record was skipped, so the snapshot checkpoint is not frozen.
+    assert processor._page_conversion_failed is False
+    processor.logger.warning.assert_not_called()
+
+
+def test_transform_skips_only_the_record_with_an_invalid_pattern(monkeypatch):
+    original = threat_feed._domain_pattern
+
+    def invalid_pattern_for_bad_domain(domain: str) -> str:
+        if domain == "bad.example":
+            return "[domain-name:value = 'unterminated]"
+        return original(domain)
+
+    monkeypatch.setattr(threat_feed, "_domain_pattern", invalid_pattern_for_bad_domain)
+    processor = make_transform_processor()
+    page = [
+        make_record("one.example"),
+        make_record("bad.example"),
+        make_record("two.example"),
+    ]
+
+    # stix2 raises InvalidValueError, which is not a ValueError.
+    with pytest.raises(stix2.exceptions.InvalidValueError):
+        processor._to_stix(page[1], stix2.TLP_WHITE)
+
+    bundles = list(processor.transform(iter([page])))
+
+    assert len(bundles) == 1
+    assert [obj.value for obj in bundles[0] if obj.type == "domain-name"] == [
+        "one.example",
+        "two.example",
+    ]
+    assert sum(obj.type == "indicator" for obj in bundles[0]) == 2
+    assert processor._page_conversion_failed is True
+    processor.logger.warning.assert_called_once()
+    assert processor.logger.warning.call_args.kwargs["meta"]["domain"] == "bad.example"

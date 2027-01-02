@@ -9,6 +9,7 @@ from typing import Any
 import stix2
 from connector.author import AUTHOR_ID as _AUTHOR_ID
 from connector.author import SHARED_AUTHOR as _SHARED_AUTHOR
+from connector.patterns import domain_pattern as _domain_pattern
 from connectors_sdk import BaseDataProcessor
 from connectors_sdk.models import TLPMarking
 from pycti import Indicator, Note, StixCoreRelationship
@@ -280,7 +281,7 @@ class ThreatFeedProcessor(BaseDataProcessor):
     ) -> list[Any]:
         domain = record.domain.lower().rstrip(".")
 
-        pattern = "[domain-name:value = '" + domain.replace("'", "\\'") + "']"
+        pattern = _domain_pattern(domain)
 
         confidence = round(record.confidence_score * 100)
         first_seen = record.first_seen.isoformat()
