@@ -1,0 +1,28 @@
+{
+  "title": "Cyble Vision IOCs",
+  "slug": "cyble-vision-iocs",
+  "description": "The Cyble Vision IOCs connector imports indicators of compromise from the Cyble Vision threat intelligence platform into OpenCTI as STIX 2.1 objects.\n\nOn each run the connector fetches the IOCs Cyble has seen since the previous run (domains, IPv4 and IPv6 addresses, URLs, file hashes, email addresses and cryptocurrency wallets), filtered by IOC type, risk score, confidence, target region, industry, country, threat actor, malware and behaviour tag. Each IOC becomes an Indicator with Cyble's risk score, confidence and behaviour tags, linked to its Observable, and to the threat actors and malware it indicates along with the countries, regions and sectors they target.\n\nIOCs seen again update the existing Indicator and extend its validity, and IOCs Cyble whitelists are revoked. Progress is checkpointed per time slice so later runs are incremental.",
+  "short_description": "Imports Cyble Vision indicators of compromise (domains, IPs, URLs, file hashes, emails, wallets) into OpenCTI as STIX 2.1 indicators and observables, filtered by type, risk score, confidence and targeting.",
+  "logo": "external-import/cyble-vision-iocs/__metadata__/logo.png",
+  "use_cases": [
+    "Adversary & Campaign Insights",
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@cyble.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://cyble.com",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/cyble-vision-iocs",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-cyble-vision-iocs",
+  "container_type": "EXTERNAL_IMPORT"
+}

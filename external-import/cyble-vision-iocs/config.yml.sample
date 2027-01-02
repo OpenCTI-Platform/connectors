@@ -1,0 +1,30 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'a1087765-e3f1-45a2-9130-4e2edf238120'
+  name: 'Cyble Vision IOCs' # optional (default: 'Cyble Vision IOCs')
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT1H' # optional, ISO-8601 interval between runs (default: 'PT1H')
+
+cyble_vision_iocs:
+  api_token: 'ChangeMe'
+  api_base_url: 'https://api.cyble.ai' # optional
+  ioc_types: 'Domain,Email,FileHash-MD5,FileHash-SHA1,FileHash-SHA256,IPv4,IPv6,URL,Wallet-Address' # optional (default: all)
+  min_risk_score: 70 # optional
+  max_risk_score: 100 # optional
+  confidence_ratings: '' # optional, High, Medium, Low; empty = all
+  regions: '' # optional, empty = all
+  industries: '' # optional, empty = all
+  country_codes: '' # optional, two-letter ISO codes; empty = all
+  threat_actors: '' # optional, empty = all
+  malware: '' # optional, empty = all
+  behaviour_tags: '' # optional, empty = all
+  import_since: 'P1D' # optional, lookback on first run
+  window_size: 'PT1H' # optional
+  indicator_validity: 'P30D' # optional, empty = no expiry
+  create_observables: true # optional
+  fetch_profiles: true # optional, threat actor and malware details
+  profile_api_url: 'https://bifrost.cyble.ai' # optional
+  tlp_level: 'amber' # optional

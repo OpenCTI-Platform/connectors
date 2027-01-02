@@ -1,0 +1,42 @@
+{
+  "actor": {
+    "data": {
+      "name": "Example Actor ",
+      "key": "exampleactor",
+      "categories": ["APT"],
+      "sponsor": {"is_sponsored": true, "sponsor_name": "Example State"},
+      "first_seen": 1751328000,
+      "last_seen": 1797061758,
+      "aliases_info": [
+        {"key": "exampleactor", "name": "EXAMPLE ACTOR"},
+        {"key": "storm0000", "name": "Storm-0000"}
+      ],
+      "origin_country": "CN",
+      "origin_region": "Asia & Pacific (APAC)",
+      "target_countries": [],
+      "target_regions": [],
+      "target_industries": ["Aerospace & Defense", "Telecommunication"],
+      "ai_summary": "<p><strong>Example Actor</strong> is a synthetic test group.</p><ul><li>Uses &amp; abuses cloud apps</li></ul>",
+      "tools_malware_info": [{"key": "exampleloader", "name": "EXAMPLELOADER"}]
+    },
+    "success": true
+  },
+  "malware": {
+    "data": {
+      "name": "Example Stealer",
+      "key": "examplestealer",
+      "categories": ["Malware"],
+      "types": ["RAT", "Stealer"],
+      "platforms": ["Windows"],
+      "last_used": 1795996800,
+      "aliases_info": [],
+      "target_countries": ["IN"],
+      "target_regions": [],
+      "target_industries": [],
+      "ai_summary": "<p>Example Stealer is a synthetic test malware.</p>",
+      "threat_actor_info": [{"key": "otheractor", "name": "Other Actor"}],
+      "language": "js"
+    },
+    "success": true
+  }
+}

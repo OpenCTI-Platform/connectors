@@ -1,0 +1,130 @@
+{
+  "data": {
+    "iocs": [
+      {
+        "ioc": "tj.tajikistandip.com",
+        "ioc_type": "Domain",
+        "first_seen": 1785543241,
+        "last_seen": 1796338805,
+        "risk_score": 100,
+        "sources": [
+          "Cyble Research Intelligence Labs",
+          "threat_view_domain"
+        ],
+        "behaviour_tags": [
+          "Malicious",
+          "OS: WIN"
+        ],
+        "confidence_rating": "High",
+        "target_countries": [
+          "AF",
+          "KG",
+          "KZ",
+          "SY",
+          "TJ",
+          "UZ"
+        ],
+        "target_regions": [
+          "Asia & Pacific (APAC)",
+          "Middle East & Africa (MEA)"
+        ],
+        "target_industries": [
+          "Aerospace & Defense",
+          "Agriculture & Livestock",
+          "Automotive",
+          "BFSI",
+          "Chemicals",
+          "Construction",
+          "Consumer Goods",
+          "Critical Infrastructure",
+          "Education",
+          "Energy & Utilities",
+          "Food & Beverages",
+          "Government & LEA",
+          "Healthcare",
+          "Hospitality",
+          "IT & ITES",
+          "Manufacturing",
+          "Media & Entertainment",
+          "Metals Minerals & Mining",
+          "Organisation",
+          "Pharmaceuticals & Biotechnology",
+          "Professional Services",
+          "Real Estate",
+          "Retail",
+          "Technology",
+          "Telecommunication",
+          "Transportation & Logistics"
+        ],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false
+      },
+      {
+        "ioc": "ssl.blsouqs.com",
+        "ioc_type": "Domain",
+        "first_seen": 1785543216,
+        "last_seen": 1796338780,
+        "risk_score": 100,
+        "sources": [
+          "Cyble Research Intelligence Labs",
+          "threat_view_domain"
+        ],
+        "behaviour_tags": [
+          "Malicious",
+          "OS: WIN"
+        ],
+        "confidence_rating": "High",
+        "target_countries": [
+          "AF",
+          "KG",
+          "KZ",
+          "SY",
+          "TJ",
+          "UZ"
+        ],
+        "target_regions": [
+          "Asia & Pacific (APAC)",
+          "Middle East & Africa (MEA)"
+        ],
+        "target_industries": [
+          "Aerospace & Defense",
+          "Agriculture & Livestock",
+          "Automotive",
+          "BFSI",
+          "Chemicals",
+          "Construction",
+          "Consumer Goods",
+          "Critical Infrastructure",
+          "Education",
+          "Energy & Utilities",
+          "Food & Beverages",
+          "Government & LEA",
+          "Healthcare",
+          "Hospitality",
+          "IT & ITES",
+          "Manufacturing",
+          "Media & Entertainment",
+          "Metals Minerals & Mining",
+          "Organisation",
+          "Pharmaceuticals & Biotechnology",
+          "Professional Services",
+          "Real Estate",
+          "Retail",
+          "Technology",
+          "Telecommunication",
+          "Transportation & Logistics"
+        ],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false
+      }
+    ],
+    "pagination": {
+      "next": true,
+      "limit": 2,
+      "page": 1
+    }
+  },
+  "success": true
+}

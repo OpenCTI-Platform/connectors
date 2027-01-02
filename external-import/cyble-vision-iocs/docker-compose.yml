@@ -1,0 +1,34 @@
+version: '3'
+services:
+  connector-cyble-vision-iocs:
+    image: opencti/connector-cyble-vision-iocs:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      # - CONNECTOR_ID=ChangeMe # optional, UUIDv4 (default: 'a1087765-e3f1-45a2-9130-4e2edf238120')
+      # - CONNECTOR_NAME=Cyble Vision IOCs # optional (default: 'Cyble Vision IOCs')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_DURATION_PERIOD=PT1H # optional, ISO-8601 interval between runs (default: 'PT1H')
+      # Custom parameters for connector-cyble-vision-iocs
+      - CYBLE_VISION_IOCS_API_TOKEN=ChangeMe
+      # - CYBLE_VISION_IOCS_API_BASE_URL=https://api.cyble.ai # optional
+      # - CYBLE_VISION_IOCS_IOC_TYPES=Domain,IPv4,IPv6,URL # optional (default: all types)
+      # - CYBLE_VISION_IOCS_MIN_RISK_SCORE=70 # optional (default: 70)
+      # - CYBLE_VISION_IOCS_MAX_RISK_SCORE=100 # optional (default: 100)
+      # - CYBLE_VISION_IOCS_CONFIDENCE_RATINGS=High # optional, empty = all
+      # - CYBLE_VISION_IOCS_REGIONS=Europe & UK # optional, empty = all
+      # - CYBLE_VISION_IOCS_INDUSTRIES=BFSI,Healthcare # optional, empty = all
+      # - CYBLE_VISION_IOCS_COUNTRY_CODES=IN,US # optional, empty = all
+      # - CYBLE_VISION_IOCS_THREAT_ACTORS= # optional, empty = all
+      # - CYBLE_VISION_IOCS_MALWARE= # optional, empty = all
+      # - CYBLE_VISION_IOCS_BEHAVIOUR_TAGS= # optional, empty = all
+      # - CYBLE_VISION_IOCS_IMPORT_SINCE=P1D # optional, lookback on first run (default: 1 day ago)
+      # - CYBLE_VISION_IOCS_WINDOW_SIZE=PT1H # optional
+      # - CYBLE_VISION_IOCS_INDICATOR_VALIDITY=P30D # optional
+      # - CYBLE_VISION_IOCS_CREATE_OBSERVABLES=true # optional
+      # - CYBLE_VISION_IOCS_FETCH_PROFILES=true # optional, threat actor and malware details
+      # - CYBLE_VISION_IOCS_PROFILE_API_URL=https://bifrost.cyble.ai # optional
+      # - CYBLE_VISION_IOCS_TLP_LEVEL=amber # optional, 'clear', 'green', 'amber', 'amber+strict', 'red' (default: 'amber')
+    restart: always
