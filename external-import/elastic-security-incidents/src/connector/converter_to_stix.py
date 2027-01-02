@@ -289,6 +289,27 @@ class ConverterToStix:
 
         return note
 
+    @staticmethod
+    def _get_comment_author(comment: dict) -> str:
+        """
+        Extract a readable author name from a Kibana case comment.
+
+        The Cases API returns snake_case ``created_by`` with ``full_name``,
+        ``username`` and ``email``. Older payloads used camelCase ``createdBy``.
+
+        :param comment: Comment data from Elastic
+        :return: Author name, or "Unknown" when none is available
+        """
+        author = comment.get("created_by") or comment.get("createdBy") or {}
+        if not isinstance(author, dict):
+            return "Unknown"
+        return (
+            author.get("full_name")
+            or author.get("username")
+            or author.get("email")
+            or "Unknown"
+        )
+
     @handle_stix2_error
     def create_case_comment_note(
         self, case_id: str, comment: dict
@@ -316,7 +337,7 @@ class ConverterToStix:
         elif created_at and "Z" not in created_at and "+" not in created_at:
             created_at = created_at + "Z"
 
-        created_by = comment.get("createdBy", {}).get("username", "Unknown")
+        created_by = self._get_comment_author(comment)
         comment_id = comment.get("id", "")
 
         # Generate predictive ID for the note
@@ -477,15 +498,7 @@ class ConverterToStix:
         if owner:
             description += f"\nAssigned to: {owner}"
 
-        # Add comments if available
-        comments = case.get("comments", [])
-        if comments:
-            description += "\n\n--- Comments ---\n"
-            for comment in comments:
-                comment_date = comment.get("createdAt", "")
-                comment_user = comment.get("createdBy", {}).get("username", "Unknown")
-                comment_text = comment.get("comment", "")
-                description += f"\n[{comment_date}] {comment_user}: {comment_text}"
+        # Comments are emitted as Notes by create_case_comment_note, not here
 
         # Create external reference
         external_references = []
